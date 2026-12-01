@@ -1,0 +1,198 @@
+# Combined CI for the monorepo. Every action is pinned to a commit; the
+# workflow reads the repository and nothing else, and is given no secret.
+# Packages are unsigned: signing happens in a separate protected release
+# environment, never here.
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  go-checks:
+    name: go-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Install display and tray libraries
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0t64 libayatana-appindicator3-1
+      - name: Vet and test every Go module
+        run: python ci/gochecks.py
+  desktop-macos-arm64:
+    name: desktop-macos-arm64
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Build, package, install and smoke-test
+        run: python ci/desktop.py macos-arm64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-macos-arm64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ci/.artifact/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+  desktop-macos-amd64:
+    name: desktop-macos-amd64
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Build, package, install and smoke-test
+        run: python ci/desktop.py macos-amd64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-macos-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ci/.artifact/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+  desktop-windows-amd64:
+    name: desktop-windows-amd64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS"
+            $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Build, package, install and smoke-test
+        run: python ci/desktop.py windows-amd64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-windows-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ci/.artifact/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+  desktop-windows-arm64:
+    name: desktop-windows-arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS"
+            $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Build, package, install and smoke-test
+        run: python ci/desktop.py windows-arm64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-windows-arm64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ci/.artifact/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+  desktop-linux-amd64:
+    name: desktop-linux-amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Install display and tray libraries
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0t64 libayatana-appindicator3-1
+      - name: Build, package, install and smoke-test
+        run: python ci/desktop.py linux-amd64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ci/.artifact/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+  desktop-linux-arm64:
+    name: desktop-linux-arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+      - name: Install display and tray libraries
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0t64 libayatana-appindicator3-1
+      - name: Build, package, install and smoke-test
+        run: python ci/desktop.py linux-arm64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-linux-arm64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ci/.artifact/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
