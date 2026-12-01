@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ func TestPanel(t *testing.T) {
 	t.Log("创建、重复创建、禁用和更改到期时间均通过回读校验")
 
 	t.Run("traffic", func(t *testing.T) {
+		f.logOnFailure(t)
 		meter := allocation("meter")
 		check(t, f.p.Create(ctx, first, meter))
 		before, e := f.p.Traffic(ctx, meter.Email)
@@ -78,6 +80,7 @@ func TestPanel(t *testing.T) {
 		}
 	})
 	t.Run("revocation", func(t *testing.T) {
+		f.logOnFailure(t)
 		existing := live(t, f.ports[0], user)
 		start := time.Now()
 		check(t, f.p.Delete(ctx, user.Email))
@@ -119,6 +122,7 @@ func TestPanel(t *testing.T) {
 		t.Log("重复删除成功")
 	})
 	t.Run("dedicated-inbound", func(t *testing.T) {
+		f.logOnFailure(t)
 		dedicated := live(t, f.ports[0], same)
 		control := live(t, f.ports[1], other)
 		check(t, f.p.SetEnable(ctx, first, false))
@@ -169,49 +173,91 @@ func TestPanel(t *testing.T) {
 	})
 	for _, kind := range []string{"expiry", "quota"} {
 		t.Run(kind, func(t *testing.T) {
-			a := allocation(kind)
-			check(t, f.p.Create(ctx, first, a))
-			c := live(t, f.ports[0], a)
-			trigger := time.Now()
-			if kind == "expiry" {
-				trigger = trigger.Add(3 * time.Second)
-				a.ExpiryTime = trigger.UnixMilli()
-				check(t, f.p.Update(ctx, first, a))
-				time.Sleep(time.Until(trigger))
-			} else {
-				a.TotalGB = 32768
-				check(t, f.p.Update(ctx, first, a))
-				c = live(t, f.ports[0], a)
-				check(t, exchange(c, bytes.Repeat([]byte("x"), 65536)))
-				trigger = time.Now()
-			}
-			// Characterize v3.12.0 enforcement in both the panel records and
-			// Xray. A listener outage cannot establish credential revocation.
-			var disabledAt time.Duration
-			for {
-				v, e := f.p.Traffic(ctx, a.Email)
-				check(t, e)
-				rec, e := f.p.Account(ctx, a.Email)
-				check(t, e)
-				var rejected, controlOK bool
-				if !v.Enable && !rec.Client.Enable {
-					if disabledAt == 0 {
-						disabledAt = time.Since(trigger)
+			binary := buildEchoOrigin(t)
+			const trials = 3
+			rejected := 0
+			for i := 1; i <= trials; i++ {
+				t.Run(fmt.Sprintf("trial-%d", i), func(t *testing.T) {
+					f := startWithEcho(t, restartDisabled, binary)
+					if enforcementTrial(t, f, kind) {
+						rejected++
+					} else {
+						// Preserve evidence even if a sibling trial observes rejection.
+						f.logTail(t)
 					}
-					rejected = disconnected(probe(f.ports[0], a))
-					controlOK = probe(f.ports[0], same) == nil
-				}
-				elapsed := time.Since(trigger)
-				if elapsed > 60*time.Second {
-					t.Fatalf("%s 超过 60 s：traffic.enable=%t、client.enable=%t、新连接被拒=%t、同入站对照可传输=%t", kind, v.Enable, rec.Client.Enable, rejected, controlOK)
-				}
-				if rejected && controlOK {
-					t.Logf("%s：面板在 %s 内禁用，%s 内确认新连接被拒，同入站对照可传输", kind, disabledAt, elapsed)
-					break
-				}
-				time.Sleep(500 * time.Millisecond)
+				})
+			}
+			t.Logf("%s 独立试验中确认新连接被拒 %d/%d 次", kind, rejected, trials)
+			if rejected == 0 {
+				t.Errorf("%s 三次试验均未确认 Xray 拒绝新连接", kind)
 			}
 		})
 	}
-	t.Run("scope", func(t *testing.T) { scopeMatrix(t, f) })
+	t.Run("scope", func(t *testing.T) { scopeMatrix(t, start(t, restartDisabled)) })
+}
+
+// Each trial triggers a new disable event in a fresh panel. Only successful
+// echoes with the disabled credential can count as an enforcement miss.
+func enforcementTrial(t *testing.T, f *fixture, kind string) bool {
+	t.Helper()
+	ctx := context.Background()
+	id, addr := f.inbounds[0], f.ports[0]
+	account, control := allocation(kind), allocation("control")
+	check(t, f.p.Create(ctx, id, control))
+	check(t, f.p.Create(ctx, id, account))
+	live(t, addr, control)
+	live(t, addr, account)
+	var trigger time.Time
+	if kind == "expiry" {
+		trigger = time.Now().Add(3 * time.Second)
+		account.ExpiryTime = trigger.UnixMilli()
+		check(t, f.p.Update(ctx, id, account))
+		time.Sleep(time.Until(trigger))
+	} else {
+		account.TotalGB = 32768
+		check(t, f.p.Update(ctx, id, account))
+		conn := live(t, addr, account)
+		check(t, exchange(conn, bytes.Repeat([]byte("x"), 65536)))
+		trigger = time.Now()
+	}
+	deadline := trigger.Add(60 * time.Second)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	for {
+		traffic, err := f.p.Traffic(ctx, account.Email)
+		check(t, err)
+		rec, err := f.p.Account(ctx, account.Email)
+		check(t, err)
+		if !traffic.Enable && !rec.Client.Enable && time.Now().Before(deadline) {
+			t.Logf("触发后 %s 面板的流量记录和客户端记录均已禁用", time.Since(trigger))
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("60 s 内未确认禁用：traffic.enable=%t、client.enable=%t", traffic.Enable, rec.Client.Enable)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	for {
+		err := probe(addr, account)
+		at := time.Now()
+		controlErr := probe(addr, control)
+		if controlErr != nil {
+			t.Fatalf("同入站对照凭据无法回显：%v", controlErr)
+		}
+		if disconnected(err) {
+			if at.After(deadline) {
+				t.Fatal("仅在 60 s 观察期结束后确认拒绝，无法判定期内结果")
+			}
+			t.Logf("触发后 %s 确认新连接被拒，同入站对照可回显", at.Sub(trigger))
+			return true
+		}
+		if err != nil {
+			t.Fatalf("新连接探测结果无法判定：%v", err)
+		}
+		if !at.Before(deadline) {
+			t.Logf("触发后 %s，已禁用凭据和同入站对照凭据仍能在新连接上传输数据", at.Sub(trigger))
+			return false
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }

@@ -55,6 +55,23 @@ type fixture struct {
 	p               *xui.Panel
 }
 
+func (f *fixture) logOnFailure(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		if t.Failed() {
+			f.logTail(t)
+		}
+	})
+}
+
+func (f *fixture) logTail(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "logs", "--tail", "200", f.id).CombinedOutput()
+	t.Logf("docker logs --tail 200 %s (%v)\n%s", f.id, err, out)
+}
+
 func (f *fixture) token(t *testing.T, scope string) string {
 	t.Helper()
 	out := docker(t, "exec", f.id, "/app/x-ui", "setting", "-getApiToken", "-tokenName", "m0-"+scope, "-tokenScope", scope)
@@ -125,7 +142,7 @@ const (
 	restartDisabled
 )
 
-func start(t *testing.T, mode restartMode) *fixture {
+func buildEchoOrigin(t *testing.T) string {
 	t.Helper()
 	docker(t, "pull", image)
 	arch := docker(t, "image", "inspect", "--format", "{{.Architecture}}", image)
@@ -135,6 +152,11 @@ func start(t *testing.T, mode restartMode) *fixture {
 	if b, e := build.CombinedOutput(); e != nil {
 		t.Fatalf("build echo origin: %v: %s", e, b)
 	}
+	return binary
+}
+
+func startPanel(t *testing.T, mode restartMode, binary string) *fixture {
+	t.Helper()
 	// Initialize credentials before the panel starts listening. No host mounts.
 	const boot = `set -eu
 /app/x-ui migrate-db -restore /tmp/panel.sql -out /etc/x-ui/x-ui.db
@@ -143,6 +165,7 @@ func start(t *testing.T, mode restartMode) *fixture {
 exec /app/DockerEntrypoint.sh`
 	f := &fixture{id: docker(t, "create", "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", image, "-ec", boot)}
 	t.Cleanup(func() { docker(t, "rm", "-fv", f.id) })
+	f.logOnFailure(t)
 	docker(t, "cp", binary, f.id+":/tmp/echo-origin")
 	seedPath := "testdata/panel.sql"
 	if mode == restartDisabled {
@@ -188,6 +211,17 @@ exec /app/DockerEntrypoint.sh`
 	if *settings.Restart != (mode == panelDefault) {
 		t.Fatalf("restartXrayOnClientDisable=%t, want %t", *settings.Restart, mode == panelDefault)
 	}
+	return f
+}
+
+func start(t *testing.T, mode restartMode) *fixture {
+	t.Helper()
+	return startWithEcho(t, mode, buildEchoOrigin(t))
+}
+
+func startWithEcho(t *testing.T, mode restartMode, binary string) *fixture {
+	t.Helper()
+	f := startPanel(t, mode, binary)
 	for i := range f.ports {
 		f.setupRequest(t, "inbounds/add", map[string]any{
 			"enable": true, "remark": fmt.Sprintf("m0-%d", i), "port": 21001 + i, "protocol": "vless",
@@ -208,6 +242,6 @@ exec /app/DockerEntrypoint.sh`
 		}
 		f.inbounds[i] = r.ID
 	}
-	t.Logf("已同步两个 VLESS 入站 %v；restartXrayOnClientDisable=%t", f.inbounds, *settings.Restart)
+	t.Logf("已同步两个 VLESS 入站 %v；restartXrayOnClientDisable=%t", f.inbounds, mode == panelDefault)
 	return f
 }

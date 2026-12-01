@@ -14,6 +14,7 @@ func scopeMatrix(t *testing.T, f *fixture) {
 	id := f.inbounds[0]
 	for _, scope := range []string{"monitor", "node-sync"} {
 		t.Run(scope, func(t *testing.T) {
+			f.logOnFailure(t)
 			token := f.token(t, scope)
 			reader, e := xui.New(f.base, token)
 			check(t, e)
