@@ -1,11 +1,9 @@
 # 当前研发上下文
-当前功能：M0 可行性验证与工程骨架（feature ID `M0`，分支 `feature/m0-feasibility`）。
-当前计划/基线：`.devkit/plan.json`，7 个任务：M0-DT、M0-UI、M0-MH、M0-XUI、M0-PX、M0-CI、M0-RP。
-已完成：需求与方案确认；文档；ownership；MyGo 脚手架（apps/desktop）；3x-ui 契约（packages/contracts/xui）。
-进行中/待审核：见 devctl status。
-阻塞：Codex 工作进程在本机无法运行——bubblewrap 被 `kernel.apparmor_restrict_unprivileged_userns=1` 阻止，Codex 既不能执行命令也不能写文件。需产品经理以管理员权限放开后才能执行 M0-MH、M0-XUI、M0-PX。不得用 danger-full-access 绕过。
-其他环境事实：本机无 Xvfb，真实窗口渲染与六目标安装自检只能在 GitHub Runner 验证；`gh` 未登录。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
-下一步：Claude 任务 M0-DT → M0-UI → M0-CI；Codex 恢复后 M0-MH、M0-XUI → M0-PX；最后 M0-RP 与最终验证。
+当前功能：M0 可行性验证与工程骨架，feature ID `M0b`（`M0` 已于 2026-12-01 经产品经理同意废弃并重新批准），分支 `feature/m0-feasibility`。
+当前计划/基线：`.devkit/plan.json`，5 个任务：M0-UI、M0-XUI、M0-PX、M0-CI、M0-RP。M0-DT、M0-MH 已在 `M0` 中审核通过并合并。
+审核口径：`docs/plan/REVIEW-STANDARD.md`（审核输出必须是不带代码围栏的纯 JSON）。
+阻塞：无。Codex 沙箱已可用（产品经理已放开 `kernel.apparmor_restrict_unprivileged_userns`，重启后会恢复，需重新执行）。`gh` 已登录（账号 jumpsre）。
+流程备注：Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。
 
 ## 工作进程环境提示（主控 2026-12-01 实测，事实而非指令）
@@ -22,6 +20,6 @@
   - 不带令牌访问 API 返回 404；错误令牌返回 401。
   - `GET /panel/api/server/getXrayVersion` 会访问 GitHub API，可能因限流返回 `success:false`，不要依赖它判断版本。
   - 代理入站端口需要另行用 `-p 127.0.0.1:<宿主端口>:<容器端口>` 映射，或让测试客户端与容器共用网络。
-- 本机无图形显示环境（无 Xvfb）。
+- 本机没有 Xvfb，但可以打开真实窗口（MyGo 以 CPU 渲染，llvmpipe），也能创建系统托盘图标；真实窗口测试在本机应真实运行。
 - M0 范围说明：arm64 内核的实机执行、不同系统用户对控制 socket 的真实访问尝试、macOS/Windows 上的控制通道权限，均不在 M0-MH 的验收条件内（本机为 linux/amd64 单用户环境），由 M0-RP 在能力矩阵中列为未验证项，留待原生 Runner 或真机验证。
 - 审核输出格式提示：独立审核的最终输出必须是不带 Markdown 代码围栏的纯 JSON，否则 DevKit 无法解析。

@@ -5,7 +5,8 @@
 | # | 文档 | 内容 |
 |---|---|---|
 | — | [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) | 仍待确认的问题与已确认决定的记录 |
-| — | [plan/M0-plan.md](plan/M0-plan.md) | **M0 计划（待确认后启动）** |
+| — | [plan/M0-plan.md](plan/M0-plan.md) | M0 计划 |
+| — | [plan/REVIEW-STANDARD.md](plan/REVIEW-STANDARD.md) | 独立审核口径 |
 | 1 | [prd/01-PRD.md](prd/01-PRD.md) | 产品需求规格书 |
 | 2 | [prd/02-feature-priorities.md](prd/02-feature-priorities.md) | 功能清单及 P0 / P1 / P2 优先级 |
 | 3 | [architecture/03-architecture.md](architecture/03-architecture.md) | 客户端、管理后台、服务端总体架构 |

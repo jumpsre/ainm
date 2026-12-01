@@ -1,58 +1,19 @@
 {
-  "feature": "M0",
-  "requirements": "M0 可行性验证与工程骨架（产品经理 2026-12-01 确认 docs/plan/M0-plan.md，Q24 按建议）。用真实的 MyGo、真实的 Mihomo 二进制、真实的 3x-ui 容器验证三处关键不确定性，产出设计令牌、桌面最小应用、Mihomo 管理器原型、3x-ui 连接器原型、协议互通矩阵、组合式 CI 与能力矩阵文档。不实现业务功能。工程骨架（apps/desktop 的 MyGo 脚手架、3x-ui 接口契约）已由主控在批准前建立，故原计划中的 M0-SK 不再作为独立任务，go.work 由 M0-RP 创建。禁止使用 Mock 冒充真实结果；测试不得以跳过代替失败。",
+  "feature": "M0b",
+  "requirements": "M0 可行性验证与工程骨架（产品经理 2026-12-01 确认 docs/plan/M0-plan.md，Q24 按建议）。用真实的 MyGo、真实的 Mihomo 二进制、真实的 3x-ui 容器验证三处关键不确定性，产出设计令牌、桌面最小应用、Mihomo 管理器原型、3x-ui 连接器原型、协议互通矩阵、组合式 CI 与能力矩阵文档。不实现业务功能。工程骨架（apps/desktop 的 MyGo 脚手架、3x-ui 接口契约）已由主控在批准前建立，故原计划中的 M0-SK 不再作为独立任务，go.work 由 M0-RP 创建。禁止使用 Mock 冒充真实结果；测试不得以跳过代替失败。 本 feature 为 M0 的重新批准（产品经理 2026-12-01 同意）：检查命令加 -v，新增审核口径 docs/plan/REVIEW-STANDARD.md；M0 中已合并的 M0-DT、M0-MH 保留不重做；M0-UI、M0-XUI 以 M0 中未合并的候选为基础重新提交。",
   "tasks": [
     {
-      "id": "M0-DT",
+      "id": "M0-UI",
       "owner": "claude",
-      "objective": "建立设计令牌单一来源 packages/design-tokens：tokens.json 定义语义颜色（浅色/深色）、字号、间距、圆角；Go 生成器由它生成 Go 常量包与 CSS 变量文件；生成物入库。Go 模块路径 github.com/jumpsre/ainm/packages/design-tokens，只用标准库。",
+      "objective": "在已有 MyGo 脚手架 apps/desktop 上实现 M0 最小应用：主窗口（默认 1200x760，最小 960x640，关闭时隐藏到托盘）、系统托盘与菜单、圆形连接按钮与连接状态展示（M0 中状态机为本地演示状态机并在界面明确标注为演示）、实时上下行速率与最近 60 秒曲线（数据取自本机真实网卡计数）、浅色/深色/跟随系统主题、中英文切换；使用 packages/design-tokens 生成的令牌；实现 --devkit-smoke-test 启动自检协议。 前一 feature（M0）中未合并的候选实现位于提交 9d7dba0（工作区 /home/meteor/workspace/.devkit-worktrees-e52922e6ba/M0-M0-UI-0），以其为基础，并处理其最后一轮审核意见。",
       "paths": [
-        "packages/design-tokens"
+        "apps/desktop"
       ],
       "depends": [],
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M0-plan.md",
-        "docs/architecture/03-architecture.md",
-        "docs/design/10-ui-ux.md"
-      ],
-      "acceptance": [
-        "tokens.json 包含 docs/design/10-ui-ux.md 第 2.2、2.3 节的全部语义令牌，浅色与深色各一套",
-        "测试重新运行生成器并断言与入库的生成物逐字节一致（无漂移）",
-        "测试按 WCAG 公式计算对比度：两套主题下正文对背景不低于 4.5:1，状态色对背景不低于 3:1；不达标的令牌值必须调整到达标而不是放宽阈值",
-        "生成的 Go 包可被其他模块导入并编译"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/design-tokens",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "packages/design-tokens",
-          "test",
-          "-count=1",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M0-UI",
-      "owner": "claude",
-      "objective": "在已有 MyGo 脚手架 apps/desktop 上实现 M0 最小应用：主窗口（默认 1200x760，最小 960x640，关闭时隐藏到托盘）、系统托盘与菜单、圆形连接按钮与连接状态展示（M0 中状态机为本地演示状态机并在界面明确标注为演示）、实时上下行速率与最近 60 秒曲线（数据取自本机真实网卡计数）、浅色/深色/跟随系统主题、中英文切换；使用 packages/design-tokens 生成的令牌；实现 --devkit-smoke-test 启动自检协议。",
-      "paths": [
-        "apps/desktop"
-      ],
-      "depends": [
-        "M0-DT"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/03-architecture.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/14-cicd.md"
@@ -61,8 +22,9 @@
         "无头 UI 测试（ui.NewTester）覆盖：点击连接按钮后状态与按钮文案变化；主题切换；语言切换后文案变化",
         "速率数据来自真实网卡计数的读取函数，有单元测试；界面上没有任何写死的假速率、假 IP",
         "演示状态机在界面上有明确的演示标注，不冒充真实连接",
-        "--devkit-smoke-test 按 DevKit 协议实现：完成正常初始化与主窗口首帧渲染后，把 DEVKIT_SMOKE_TOKEN 写入 DEVKIT_SMOKE_READY 指定文件并以 0 退出；缺少环境变量或初始化失败时非零退出且不写标记。其写标记与失败路径逻辑有单元测试；真实窗口渲染路径只能在 CI 的原生 Runner 上验证，报告中如实说明",
-        "go vet 与全部测试通过"
+        "--devkit-smoke-test 按 DevKit 协议实现：完成正常初始化与主窗口首帧渲染后，把 DEVKIT_SMOKE_TOKEN 以 JSON {\"token\":…,\"status\":\"ready\"} 写入 DEVKIT_SMOKE_READY 指定文件并以 0 退出；缺少环境变量或初始化失败时非零退出且不写标记。其写标记与失败路径逻辑有单元测试；另有测试真实构建并运行程序验证真实窗口路径，该测试在检查日志中必须显示为 PASS 而不是 SKIP",
+        "go vet 与全部测试通过",
+        "模块内的说明文档对验证状态的陈述与事实一致：只把确实由测试或实际操作验证过的内容写成已验证"
       ],
       "checks": [
         [
@@ -78,46 +40,7 @@
           "apps/desktop",
           "test",
           "-count=1",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M0-MH",
-      "owner": "codex",
-      "objective": "在 packages/mihomo 建立 Go 模块（路径 github.com/jumpsre/ainm/packages/mihomo，只用标准库）验证 Mihomo 集成的关键点：按锁定版本 v1.19.34 与写死在代码中的 SHA256 从官方 GitHub Release 下载 linux 内核到测试缓存目录并校验；以独立子进程启动；通过 external-controller-unix（socket 位于 0700 私有目录）访问 REST API；mihomo -t 校验配置；PUT /configs 热加载与失败回滚；进程被 SIGKILL 后的检测与重启；停止后无残留进程。配置以 JSON 形式书写（YAML 的子集）。",
-      "paths": [
-        "packages/mihomo"
-      ],
-      "depends": [],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
-        "docs/architecture/03-architecture.md",
-        "docs/architecture/04-mihomo-integration.md"
-      ],
-      "acceptance": [
-        "测试使用真实下载并通过 SHA256 校验的 Mihomo 二进制；哈希不符时拒绝使用（有测试）；下载失败时测试失败而不是跳过",
-        "启动后经 Unix socket 调用 /version 成功；socket 所在目录权限为 0700；内核未监听任何非回环 TCP 控制端口（有断言）",
-        "加载非法配置：-t 校验拒绝，内核继续以旧配置运行（经 /configs 或 /proxies 断言）",
-        "SIGKILL 内核后，管理器在限定时间内检测到并重启成功",
-        "Stop 之后进程不存在、socket 被清理",
-        "go vet 与全部测试通过；测试不得无条件跳过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/mihomo",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "packages/mihomo",
-          "test",
-          "-count=1",
+          "-v",
           "./..."
         ]
       ]
@@ -125,7 +48,7 @@
     {
       "id": "M0-XUI",
       "owner": "codex",
-      "objective": "在 services/api 建立 Go 模块（路径 github.com/jumpsre/ainm/services/api，只用标准库）并实现 internal/xui：3x-ui v3.12.0 的最小 HTTP 客户端（Bearer 令牌；只调用 packages/contracts/xui/README.md 列出的接口子集）。在 tests/backend 建立独立 Go 模块（路径 github.com/jumpsre/ainm/tests/backend），用 docker 启动 README 中锁定摘要的真实 3x-ui 容器做集成验证，并把结论写入测试输出。",
+      "objective": "在 services/api 建立 Go 模块（路径 github.com/jumpsre/ainm/services/api，只用标准库）并实现 internal/xui：3x-ui v3.12.0 的最小 HTTP 客户端（Bearer 令牌；只调用 packages/contracts/xui/README.md 列出的接口子集）。在 tests/backend 建立独立 Go 模块（路径 github.com/jumpsre/ainm/tests/backend），用 docker 启动 README 中锁定摘要的真实 3x-ui 容器做集成验证，并把结论写入测试输出。 前一 feature（M0）中未合并的候选实现位于提交 5f18808（工作区 /home/meteor/workspace/.devkit-worktrees-e52922e6ba/M0-M0-XUI-0，其中 services/api 与 tests/backend 两个目录），其全部检查已在沙箱外真实通过；请以其为基础移植到本工作区（可直接复制这两个目录的文件），不要重写，并保持其特征化断言。",
       "paths": [
         "services/api",
         "tests/backend"
@@ -134,6 +57,7 @@
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M0-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/03-architecture.md",
         "docs/architecture/05-proxy-node-management.md",
         "packages/contracts/xui/README.md"
@@ -142,7 +66,7 @@
         "集成测试用 docker 启动锁定摘要的真实 3x-ui 容器（端口只绑定 127.0.0.1，测试结束后清理容器）；docker 不可用或镜像拉取失败时测试失败而不是跳过",
         "验证并断言：Bearer 令牌认证；入站列表同步；创建客户端后回读一致；更新（禁用、改到期时间）后回读一致；删除后回读不存在；重复执行创建与删除不报错（幂等）",
         "验证并用真实代理连接断言：客户端删除后新连接被拒，并记录从删除到被拒的耗时",
-        "验证并记录（作为测试日志输出的明确结论，成立与否都如实记录）：删除客户端后存量连接是否存活；对专属入站执行 setEnable 停用再启用后，该入站上的存量连接是否断开，同一 Xray 上另一入站的存量连接是否不受影响",
+        "验证并以特征化断言记录（对 3x-ui v3.12.0 的实测行为，成立与否都如实断言）：删除客户端后存量连接是否存活；对专属入站执行 setEnable 停用（确认停用生效并持续观察不少于 35 秒）再启用后，该入站上的存量连接是否断开，同一 Xray 上另一入站的存量连接是否不受影响；在面板默认设置（restartXrayOnClientDisable 为 true）下删除客户端后，被删客户端与其他客户端的存量连接各自的行为，以及其他客户端能否用原凭据重连",
         "验证并记录：客户端流量读数与实际传输字节数的误差；到期时间已过的客户端是否被面板禁用及耗时",
         "验证并记录：monitor、node-sync 范围的令牌分别能调用子集中的哪些接口",
         "services/api 的单元测试覆盖 {success,msg,obj} 封装解析、settings 字符串二次解析、错误映射",
@@ -162,6 +86,7 @@
           "services/api",
           "test",
           "-count=1",
+          "-v",
           "./..."
         ],
         [
@@ -177,6 +102,7 @@
           "tests/backend",
           "test",
           "-count=1",
+          "-v",
           "./..."
         ]
       ]
@@ -189,12 +115,12 @@
         "tests/backend"
       ],
       "depends": [
-        "M0-MH",
         "M0-XUI"
       ],
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M0-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/03-architecture.md",
         "docs/architecture/04-mihomo-integration.md",
         "docs/architecture/05-proxy-node-management.md",
@@ -220,6 +146,7 @@
           "tests/backend",
           "test",
           "-count=1",
+          "-v",
           "./..."
         ]
       ]
@@ -238,6 +165,7 @@
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M0-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/03-architecture.md",
         "docs/plan/14-cicd.md"
       ],
@@ -271,9 +199,7 @@
         "docs/m0"
       ],
       "depends": [
-        "M0-DT",
         "M0-UI",
-        "M0-MH",
         "M0-XUI",
         "M0-PX",
         "M0-CI"
@@ -281,6 +207,7 @@
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M0-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/03-architecture.md",
         "docs/architecture/05-proxy-node-management.md",
         "docs/architecture/04-mihomo-integration.md"
@@ -288,7 +215,7 @@
       "acceptance": [
         "go.work 包含 apps/desktop、packages/design-tokens、packages/mihomo、services/api、tests/backend，且各模块在工作区模式下 vet 通过",
         "docs/m0/capability-matrix.md 逐项列出 docs/plan/M0-plan.md 验收条件第 2 至 5 条要求的结论，每条注明依据的测试名称",
-        "明确写出未在本机验证的项目（真实窗口渲染、六目标打包安装、真实公网出口等）",
+        "明确写出未在本机验证的项目，并与 docs/plan/REVIEW-STANDARD.md 第 2 节的延后验证类别对应（其他平台的运行行为、六目标打包安装、人工桌面交互、真实公网环境、其他组件版本）",
         "对 Q24 给出结论：方案 A 成立，或不成立并退回重启 Xray"
       ],
       "checks": [
@@ -344,6 +271,7 @@
       "packages/design-tokens",
       "test",
       "-count=1",
+      "-v",
       "./..."
     ],
     [
@@ -359,6 +287,7 @@
       "apps/desktop",
       "test",
       "-count=1",
+      "-v",
       "./..."
     ],
     [
@@ -374,6 +303,7 @@
       "packages/mihomo",
       "test",
       "-count=1",
+      "-v",
       "./..."
     ],
     [
@@ -389,6 +319,7 @@
       "services/api",
       "test",
       "-count=1",
+      "-v",
       "./..."
     ],
     [
@@ -404,6 +335,7 @@
       "tests/backend",
       "test",
       "-count=1",
+      "-v",
       "./..."
     ],
     [
@@ -414,7 +346,8 @@
       "-s",
       "ci",
       "-p",
-      "test_*.py"
+      "test_*.py",
+      "-v"
     ]
   ],
   "locked_context": [
@@ -440,7 +373,8 @@
     "docs/plan/16-testing-acceptance.md",
     "docs/plan/M0-plan.md",
     "packages/contracts/xui/README.md",
-    "packages/contracts/xui/openapi-v3.12.0.json"
+    "packages/contracts/xui/openapi-v3.12.0.json",
+    "docs/plan/REVIEW-STANDARD.md"
   ],
   "locked_checks": []
 }
