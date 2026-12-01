@@ -1,19 +1,22 @@
 {
   "claude": [
-    "ui",
-    "frontend",
-    "internal/ui",
-    "internal/viewmodel",
-    "internal/app",
-    "main.go",
-    "docs/design",
-    "tests/integration"
+    "apps/desktop",
+    "apps/admin-web",
+    "packages/contracts",
+    "packages/design-tokens",
+    "tests/e2e",
+    "docs",
+    ".github",
+    "ci",
+    "go.work"
   ],
   "codex": [
-    "backend",
-    "internal/service",
-    "internal/engine",
-    "internal/repository",
-    "internal/platform"
+    "apps/helper",
+    "services/api",
+    "packages/clientcore",
+    "packages/mihomo",
+    "packages/diagnostics",
+    "deploy",
+    "tests/backend"
   ]
 }

@@ -1,0 +1,446 @@
+{
+  "feature": "M0",
+  "requirements": "M0 可行性验证与工程骨架（产品经理 2026-12-01 确认 docs/plan/M0-plan.md，Q24 按建议）。用真实的 MyGo、真实的 Mihomo 二进制、真实的 3x-ui 容器验证三处关键不确定性，产出设计令牌、桌面最小应用、Mihomo 管理器原型、3x-ui 连接器原型、协议互通矩阵、组合式 CI 与能力矩阵文档。不实现业务功能。工程骨架（apps/desktop 的 MyGo 脚手架、3x-ui 接口契约）已由主控在批准前建立，故原计划中的 M0-SK 不再作为独立任务，go.work 由 M0-RP 创建。禁止使用 Mock 冒充真实结果；测试不得以跳过代替失败。",
+  "tasks": [
+    {
+      "id": "M0-DT",
+      "owner": "claude",
+      "objective": "建立设计令牌单一来源 packages/design-tokens：tokens.json 定义语义颜色（浅色/深色）、字号、间距、圆角；Go 生成器由它生成 Go 常量包与 CSS 变量文件；生成物入库。Go 模块路径 github.com/jumpsre/ainm/packages/design-tokens，只用标准库。",
+      "paths": [
+        "packages/design-tokens"
+      ],
+      "depends": [],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/design/10-ui-ux.md"
+      ],
+      "acceptance": [
+        "tokens.json 包含 docs/design/10-ui-ux.md 第 2.2、2.3 节的全部语义令牌，浅色与深色各一套",
+        "测试重新运行生成器并断言与入库的生成物逐字节一致（无漂移）",
+        "测试按 WCAG 公式计算对比度：两套主题下正文对背景不低于 4.5:1，状态色对背景不低于 3:1；不达标的令牌值必须调整到达标而不是放宽阈值",
+        "生成的 Go 包可被其他模块导入并编译"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "packages/design-tokens",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "packages/design-tokens",
+          "test",
+          "-count=1",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M0-UI",
+      "owner": "claude",
+      "objective": "在已有 MyGo 脚手架 apps/desktop 上实现 M0 最小应用：主窗口（默认 1200x760，最小 960x640，关闭时隐藏到托盘）、系统托盘与菜单、圆形连接按钮与连接状态展示（M0 中状态机为本地演示状态机并在界面明确标注为演示）、实时上下行速率与最近 60 秒曲线（数据取自本机真实网卡计数）、浅色/深色/跟随系统主题、中英文切换；使用 packages/design-tokens 生成的令牌；实现 --devkit-smoke-test 启动自检协议。",
+      "paths": [
+        "apps/desktop"
+      ],
+      "depends": [
+        "M0-DT"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/design/10-ui-ux.md",
+        "docs/plan/14-cicd.md"
+      ],
+      "acceptance": [
+        "无头 UI 测试（ui.NewTester）覆盖：点击连接按钮后状态与按钮文案变化；主题切换；语言切换后文案变化",
+        "速率数据来自真实网卡计数的读取函数，有单元测试；界面上没有任何写死的假速率、假 IP",
+        "演示状态机在界面上有明确的演示标注，不冒充真实连接",
+        "--devkit-smoke-test 按 DevKit 协议实现：完成正常初始化与主窗口首帧渲染后，把 DEVKIT_SMOKE_TOKEN 写入 DEVKIT_SMOKE_READY 指定文件并以 0 退出；缺少环境变量或初始化失败时非零退出且不写标记。其写标记与失败路径逻辑有单元测试；真实窗口渲染路径只能在 CI 的原生 Runner 上验证，报告中如实说明",
+        "go vet 与全部测试通过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "apps/desktop",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "apps/desktop",
+          "test",
+          "-count=1",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M0-MH",
+      "owner": "codex",
+      "objective": "在 packages/mihomo 建立 Go 模块（路径 github.com/jumpsre/ainm/packages/mihomo，只用标准库）验证 Mihomo 集成的关键点：按锁定版本 v1.19.34 与写死在代码中的 SHA256 从官方 GitHub Release 下载 linux 内核到测试缓存目录并校验；以独立子进程启动；通过 external-controller-unix（socket 位于 0700 私有目录）访问 REST API；mihomo -t 校验配置；PUT /configs 热加载与失败回滚；进程被 SIGKILL 后的检测与重启；停止后无残留进程。配置以 JSON 形式书写（YAML 的子集）。",
+      "paths": [
+        "packages/mihomo"
+      ],
+      "depends": [],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/04-mihomo-integration.md"
+      ],
+      "acceptance": [
+        "测试使用真实下载并通过 SHA256 校验的 Mihomo 二进制；哈希不符时拒绝使用（有测试）；下载失败时测试失败而不是跳过",
+        "启动后经 Unix socket 调用 /version 成功；socket 所在目录权限为 0700；内核未监听任何非回环 TCP 控制端口（有断言）",
+        "加载非法配置：-t 校验拒绝，内核继续以旧配置运行（经 /configs 或 /proxies 断言）",
+        "SIGKILL 内核后，管理器在限定时间内检测到并重启成功",
+        "Stop 之后进程不存在、socket 被清理",
+        "go vet 与全部测试通过；测试不得无条件跳过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "packages/mihomo",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "packages/mihomo",
+          "test",
+          "-count=1",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M0-XUI",
+      "owner": "codex",
+      "objective": "在 services/api 建立 Go 模块（路径 github.com/jumpsre/ainm/services/api，只用标准库）并实现 internal/xui：3x-ui v3.12.0 的最小 HTTP 客户端（Bearer 令牌；只调用 packages/contracts/xui/README.md 列出的接口子集）。在 tests/backend 建立独立 Go 模块（路径 github.com/jumpsre/ainm/tests/backend），用 docker 启动 README 中锁定摘要的真实 3x-ui 容器做集成验证，并把结论写入测试输出。",
+      "paths": [
+        "services/api",
+        "tests/backend"
+      ],
+      "depends": [],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "packages/contracts/xui/README.md"
+      ],
+      "acceptance": [
+        "集成测试用 docker 启动锁定摘要的真实 3x-ui 容器（端口只绑定 127.0.0.1，测试结束后清理容器）；docker 不可用或镜像拉取失败时测试失败而不是跳过",
+        "验证并断言：Bearer 令牌认证；入站列表同步；创建客户端后回读一致；更新（禁用、改到期时间）后回读一致；删除后回读不存在；重复执行创建与删除不报错（幂等）",
+        "验证并用真实代理连接断言：客户端删除后新连接被拒，并记录从删除到被拒的耗时",
+        "验证并记录（作为测试日志输出的明确结论，成立与否都如实记录）：删除客户端后存量连接是否存活；对专属入站执行 setEnable 停用再启用后，该入站上的存量连接是否断开，同一 Xray 上另一入站的存量连接是否不受影响",
+        "验证并记录：客户端流量读数与实际传输字节数的误差；到期时间已过的客户端是否被面板禁用及耗时",
+        "验证并记录：monitor、node-sync 范围的令牌分别能调用子集中的哪些接口",
+        "services/api 的单元测试覆盖 {success,msg,obj} 封装解析、settings 字符串二次解析、错误映射",
+        "go vet 与全部测试通过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M0-PX",
+      "owner": "codex",
+      "objective": "在 tests/backend 增加协议互通矩阵测试：用 packages/mihomo 的管理器启动真实 Mihomo，经真实 3x-ui 容器管理的 Xray 入站传输数据并校验内容，覆盖 VLESS（TCP、WS、REALITY+Vision）、VMess（TCP、WS）、Trojan（TLS）、Shadowsocks（传统 AEAD 与 2022）。",
+      "paths": [
+        "tests/backend"
+      ],
+      "depends": [
+        "M0-MH",
+        "M0-XUI"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "packages/contracts/xui/README.md"
+      ],
+      "acceptance": [
+        "每个组合：在 3x-ui 中创建入站与客户端，生成 Mihomo 配置，经 Mihomo 的本地入站向容器内可达的回显服务发送随机数据并校验返回内容一致",
+        "测试输出一张矩阵，每个组合为 通过 或 不通过；不允许把不通过的组合改成跳过",
+        "首版承诺的四种协议各至少有一个组合通过，否则测试失败",
+        "go vet 与全部测试通过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M0-CI",
+      "owner": "claude",
+      "objective": "编写组合式 GitHub Actions 工作流与构建脚本：Linux Runner 上对各 Go 模块执行 vet 与测试；六个原生 Runner 目标（macOS ARM64/AMD64、Windows AMD64/ARM64、Linux AMD64/ARM64）上构建桌面应用、打包（DMG、NSIS EXE、DEB、TAR.GZ）、格式校验、真实安装、运行已安装程序的 --devkit-smoke-test、校验架构、输出 SHA256 清单。脚本用 Python 标准库编写，放在 ci/；工作流文件为 .github/workflows/ci.yml。",
+      "paths": [
+        ".github/workflows/ci.yml",
+        "ci"
+      ],
+      "depends": [
+        "M0-UI"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/plan/14-cicd.md"
+      ],
+      "acceptance": [
+        "工作流使用固定提交哈希的官方 Action，权限为 contents: read，用 push 与 pull_request 触发，不使用 pull_request_target，不引用任何密钥",
+        "构建脚本要求输出目录在构建前为空；每个目标缺少必需包格式时失败而不是跳过",
+        "ci/ 下的脚本带单元测试：包格式校验（DEB 的 ar 结构、TAR.GZ 成员路径安全、PE 与 Mach-O 头部与架构识别）对构造的正例与反例给出正确结论",
+        "工作流文件可被解析为合法 YAML 且六个目标齐全（有测试断言）",
+        "真实的六目标构建与安装自检只能在 GitHub 上运行，本任务不声称其已通过"
+      ],
+      "checks": [
+        [
+          "python3",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "ci",
+          "-p",
+          "test_*.py",
+          "-v"
+        ]
+      ]
+    },
+    {
+      "id": "M0-RP",
+      "owner": "claude",
+      "objective": "汇总 M0：创建 go.work 纳入全部 Go 模块；在 docs/m0/ 写能力矩阵与结论文档（MyGo、Mihomo、3x-ui 各项实测结论，Q24 方案 A 是否成立，协议矩阵，未验证项与阻断性问题）。结论必须来自前序任务的真实测试输出与代码，不得臆测。",
+      "paths": [
+        "go.work",
+        "docs/m0"
+      ],
+      "depends": [
+        "M0-DT",
+        "M0-UI",
+        "M0-MH",
+        "M0-XUI",
+        "M0-PX",
+        "M0-CI"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M0-plan.md",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/architecture/04-mihomo-integration.md"
+      ],
+      "acceptance": [
+        "go.work 包含 apps/desktop、packages/design-tokens、packages/mihomo、services/api、tests/backend，且各模块在工作区模式下 vet 通过",
+        "docs/m0/capability-matrix.md 逐项列出 docs/plan/M0-plan.md 验收条件第 2 至 5 条要求的结论，每条注明依据的测试名称",
+        "明确写出未在本机验证的项目（真实窗口渲染、六目标打包安装、真实公网出口等）",
+        "对 Q24 给出结论：方案 A 成立，或不成立并退回重启 Xray"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "apps/desktop",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "packages/design-tokens",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "packages/mihomo",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ]
+      ]
+    }
+  ],
+  "checks": [
+    [
+      "go",
+      "-C",
+      "packages/design-tokens",
+      "vet",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "packages/design-tokens",
+      "test",
+      "-count=1",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "apps/desktop",
+      "vet",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "apps/desktop",
+      "test",
+      "-count=1",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "packages/mihomo",
+      "vet",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "packages/mihomo",
+      "test",
+      "-count=1",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "services/api",
+      "vet",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "services/api",
+      "test",
+      "-count=1",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "tests/backend",
+      "vet",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "tests/backend",
+      "test",
+      "-count=1",
+      "./..."
+    ],
+    [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "ci",
+      "-p",
+      "test_*.py"
+    ]
+  ],
+  "locked_context": [
+    "require.md",
+    ".ai/PROJECT.md",
+    ".ai/DECISIONS.md",
+    "docs/OPEN-QUESTIONS.md",
+    "docs/prd/01-PRD.md",
+    "docs/prd/02-feature-priorities.md",
+    "docs/architecture/03-architecture.md",
+    "docs/architecture/04-mihomo-integration.md",
+    "docs/architecture/05-proxy-node-management.md",
+    "docs/architecture/06-ip-pool-allocation.md",
+    "docs/architecture/07-auth-rbac.md",
+    "docs/architecture/08-database.md",
+    "docs/contracts/09-api-contract.md",
+    "docs/design/10-ui-ux.md",
+    "docs/security/11-security.md",
+    "docs/plan/12-milestones.md",
+    "docs/plan/13-division-of-work.md",
+    "docs/plan/14-cicd.md",
+    "docs/plan/15-deployment.md",
+    "docs/plan/16-testing-acceptance.md",
+    "docs/plan/M0-plan.md",
+    "packages/contracts/xui/README.md",
+    "packages/contracts/xui/openapi-v3.12.0.json"
+  ],
+  "locked_checks": []
+}
