@@ -1,0 +1,9 @@
+go 1.27.4
+
+use (
+	./apps/desktop
+	./packages/design-tokens
+	./packages/mihomo
+	./services/api
+	./tests/backend
+)
