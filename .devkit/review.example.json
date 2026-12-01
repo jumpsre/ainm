@@ -1,0 +1,10 @@
+{
+  "task_id": "BE001",
+  "base_commit": "REPLACE_WITH_ACTUAL_BASE_SHA",
+  "candidate_commit": "REPLACE_WITH_ACTUAL_CANDIDATE_SHA",
+  "verdict": "FAIL",
+  "summary": "示例：错误路径未覆盖，不能通过",
+  "findings": [{"severity":"P1","location":"internal/service/example.go:42","description":"错误路径未处理"}],
+  "acceptance_results": [{"criterion":"必须与任务验收条件逐项完全一致","status":"FAIL","evidence":"实际文件、测试或日志证据"}],
+  "unverified_items": []
+}
