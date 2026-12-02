@@ -42,3 +42,4 @@
 - 客户端设计定稿（产品经理 2026-12-02 确认"其他地方没有问题"）：在第三版基础上，底部检测卡片随主题变化——浅色主题白底，深色主题用比背景亮一级的深蓝色底、浅色文字，均无边线；"未检测"的圆圈在深色主题下为浅色。M3 实现客户端时以 `design-preview` 分支的截图和设计稿为准。
 - M1-BE3 审核遗留：(P2) 创建用户的幂等重放语义（409 `ALREADY_EXISTS` + `details.user_id`）需在下次契约修订时写入契约（M2）；(P3，后续后端任务顺带处理，最迟 M1-BE6) `user.update` 的审计 before/after 增加非敏感字段白名单（device_limit、expires_at、display_name 等）；越权改写的失败审计 action 与成功审计统一命名（如 `user.disable`）；对已处于目标状态的用户或设备重复停用/启用应为空操作，不递增 version、不覆盖 disabled_reason。
 - M1-FE4 审核遗留，计划在端到端验收暴露的前端问题一并通过 `devctl reopen M1-FE4` 修复：(P2) 创建管理员与修改角色表单中取消重新验证会显示"服务器出错"的假错误——`FormDialog` 应忽略 `Cancelled`；(P3) 导出使用防抖前的动作筛选值；`ConfirmDialog` 在请求进行中仍可关闭；CSV 导出的真实 text/csv 路径缺测试。默认网络策略接口（BE5 实现）在 M1 没有前端页面，交付报告中列出，由产品经理决定是否补做。
+- M1-BE4 验收项中的"凭据详情"（契约解释，不改契约文件）：指创建、修改接口返回的单条 `Credential` 以及列表中的条目，均只带固定掩码。契约没有 `GET /credentials/{id}`，本任务不实现该接口；前端已按此实现（需要最新值时从列表中查找）。明文只通过 `POST /credentials/{id}/reveal-secret` 返回。
