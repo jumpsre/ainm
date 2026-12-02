@@ -12,11 +12,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jumpsre/ainm/services/api/internal/allocation"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
 	"github.com/jumpsre/ainm/services/api/internal/config"
 	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/httpx"
 	"github.com/jumpsre/ainm/services/api/internal/inventory"
+	"github.com/jumpsre/ainm/services/api/internal/jobs"
+	"github.com/jumpsre/ainm/services/api/internal/policy"
 	"github.com/jumpsre/ainm/services/api/internal/users"
 )
 
@@ -107,6 +110,12 @@ func serve(ctx context.Context) error {
 	sessions := auth.Register(handler, pool, cfg)
 	users.Register(handler, sessions)
 	inventory.Register(handler, sessions, cfg.Secrets)
+	allocation.Register(handler, sessions)
+	policy.Register(handler, sessions)
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() { defer close(workerDone); jobs.Run(workerCtx, pool) }()
+	defer func() { stopWorker(); <-workerDone }()
 	server := http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()

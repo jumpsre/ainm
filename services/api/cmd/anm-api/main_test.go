@@ -94,7 +94,7 @@ func TestPostgresLifecycle(t *testing.T) {
 	if got := tables(); !slices.Equal(got, expected) {
 		t.Fatalf("tables after up: %v", got)
 	}
-	for _, count := range []int{len(expected), 14, 10, 0} {
+	for _, count := range []int{len(expected), len(expected), 14, 10, 0} {
 		migrate("down")
 		if got := tables(); len(got) != count {
 			t.Fatalf("down: expected %d tables, got %v", count, got)

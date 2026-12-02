@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"net/netip"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,11 +14,14 @@ import (
 // Changes explicitly lists fields safe to serialize. Raw request bodies,
 // free-form notes, credential material and nested objects cannot be passed.
 type Changes struct {
-	Status             string `json:"status,omitempty"`
-	Version            int64  `json:"version,omitempty"`
-	MustChangePassword *bool  `json:"must_change_password,omitempty"`
-	Role               string `json:"role,omitempty"`
-	Default            *bool  `json:"is_default,omitempty"`
+	// A present outer pointer records an expiry change, including clearing it.
+	ExpiresAt          **time.Time `json:"expires_at,omitempty"`
+	Unchanged          bool        `json:"unchanged,omitempty"`
+	Status             string      `json:"status,omitempty"`
+	Version            int64       `json:"version,omitempty"`
+	MustChangePassword *bool       `json:"must_change_password,omitempty"`
+	Role               string      `json:"role,omitempty"`
+	Default            *bool       `json:"is_default,omitempty"`
 }
 
 type Event struct {

@@ -1,0 +1,2 @@
+DELETE FROM policies WHERE id='019aa000-0000-7000-8000-000000000001';
+ALTER TABLE users DROP COLUMN processed_expiry, DROP COLUMN disabled_at;

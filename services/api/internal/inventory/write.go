@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jumpsre/ainm/services/api/internal/audit"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
+	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/secret"
 )
 
@@ -169,7 +170,8 @@ func (k resource) edit(env *secret.Envelope) identified {
 			}
 			var protocol string
 			var encrypted []byte
-			if e = r.Tx.QueryRow(r, "SELECT n.protocol,c.secret_enc FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE c.id=$1", id).Scan(&protocol, &encrypted); e != nil {
+			var upstreamState string
+			if e = r.Tx.QueryRow(r, "SELECT n.protocol,c.secret_enc,c.upstream_state FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE c.id=$1", id).Scan(&protocol, &encrypted, &upstreamState); e != nil {
 				return nil, e
 			}
 			if e = validateCredential(protocol, f); e != nil {
@@ -184,8 +186,9 @@ func (k resource) edit(env *secret.Envelope) identified {
 				defer clear(current)
 				if !bytes.Equal(current, []byte(s)) {
 					f["secret_enc"] = env.Encrypt(id, []byte(s))
-					if e = bumpConfigs(r, id); e != nil {
-						return nil, e
+					if upstreamState == "disabled" {
+						f["upstream_enabled"] = nil
+						f["upstream_state"] = "unknown"
 					}
 				}
 			}
@@ -212,9 +215,29 @@ func (k resource) edit(env *secret.Envelope) identified {
 		return k.apply(r, id, f, old, "update")
 	}
 }
-func bumpConfigs(r *request, id uuid.UUID) error {
-	// Serialize with other configuration writers using the user row lock.
-	rows, e := r.Tx.Query(r, `SELECT id FROM users WHERE id IN (SELECT user_id FROM ip_allocations WHERE credential_id=$1 AND status IN ('pending','active','revoking')) ORDER BY id FOR UPDATE`, id)
+func (k resource) bumpChangedConfigs(r *request, id uuid.UUID, f fields) error {
+	columns, foreign := "name server_address server_port transport status expires_at", "node_id"
+	if k == ips {
+		columns, foreign = "label country region city asn isp ip_type status expires_at", "ip_id"
+	}
+	if k == credentials {
+		columns, foreign = "username", "credential_id"
+	}
+	_, changed := f["secret_enc"]
+	for _, col := range strings.Fields(columns) {
+		value, ok := f[col]
+		if !ok || changed {
+			continue
+		}
+		err := r.Tx.QueryRow(r, "SELECT "+col+" IS DISTINCT FROM $2 FROM "+k.table+" WHERE id=$1", id, value).Scan(&changed)
+		if err != nil {
+			return err
+		}
+	}
+	if !changed {
+		return nil
+	}
+	rows, e := r.Tx.Query(r, "SELECT id FROM users WHERE id IN (SELECT user_id FROM ip_allocations WHERE "+foreign+"=$1 AND status='active') ORDER BY id FOR UPDATE", id)
 	if e != nil {
 		return e
 	}
@@ -223,13 +246,16 @@ func bumpConfigs(r *request, id uuid.UUID) error {
 		return e
 	}
 	for _, user := range ids {
-		if _, e = r.Tx.Exec(r, `INSERT INTO config_versions(user_id,version,reason) SELECT $1::uuid,coalesce(max(version),0)+1,'credential.rotate' FROM config_versions WHERE user_id=$1`, user); e != nil {
-			return e
+		if err := db.BumpConfig(r, r.Tx, user, k.name+".update"); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 func (k resource) apply(r *request, id uuid.UUID, f fields, before audit.Changes, action string) (any, error) {
+	if err := k.bumpChangedConfigs(r, id, f); err != nil {
+		return nil, err
+	}
 	args := []any{id}
 	sets := []string{"updated_at=now()", "version=version+1"}
 	for _, key := range slices.Sorted(maps.Keys(f)) {

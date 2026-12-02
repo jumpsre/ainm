@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
+	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/httpx"
 )
 
@@ -56,13 +57,20 @@ func userAction(action string) auth.Handler {
 				after.Status = "disabled"
 				disabledReason = &reason
 			}
-			_, err = r.Tx.Exec(r, "UPDATE users SET status=$2,disabled_reason=$3,version=version+1,updated_at=now() WHERE id=$1", id, after.Status, disabledReason)
+			if before.Status == after.Status {
+				after.Unchanged = true
+				if err = r.Audit("user."+action, "user", id.String(), "success", &before, &after); err != nil {
+					return nil, err
+				}
+				return record(r, userList, "u.id=$1", id)
+			}
+			_, err = r.Tx.Exec(r, "UPDATE users SET status=$2,disabled_at=CASE WHEN $2='disabled' THEN now() END,disabled_reason=$3,version=version+1,updated_at=now() WHERE id=$1", id, after.Status, disabledReason)
 			after.Version++
 			if err == nil && action == "disable" {
-				_, err = r.Tx.Exec(r, `UPDATE ip_allocations SET status='revoking',is_default=false,revoked_by=$2,revoked_at=now(),revoke_reason=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND status='active'`, id, r.Admin.ID, reason)
+				_, err = r.Tx.Exec(r, `UPDATE ip_allocations SET status='revoking',is_default=false,revoked_by=$2,revoked_at=now(),revoke_reason=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND status='active' AND (SELECT user_ip_retention_days=0 FROM settings)`, id, r.Admin.ID, reason)
 			}
-			if err == nil && before.Status != after.Status {
-				_, err = r.Tx.Exec(r, `INSERT INTO config_versions(user_id,version,reason) SELECT $1::uuid,coalesce(max(version),0)+1,$2 FROM config_versions WHERE user_id=$1`, id, "user."+action)
+			if err == nil {
+				err = db.BumpConfig(r, r.Tx, id, "user."+action)
 			}
 		}
 		if err != nil {

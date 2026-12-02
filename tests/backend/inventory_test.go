@@ -124,6 +124,10 @@ func (f *inventoryAPI) scan(data []byte) {
 }
 func (f *inventoryAPI) call(method, path string, body payload, status int, code string) payload {
 	f.t.Helper()
+	return f.callWithKey(method, path, body, status, code, "")
+}
+func (f *inventoryAPI) callWithKey(method, path string, body payload, status int, code, key string) payload {
+	f.t.Helper()
 	var input []byte
 	var e error
 	if body != nil {
@@ -139,6 +143,9 @@ func (f *inventoryAPI) call(method, path string, body payload, status int, code 
 	req.AddCookie(&http.Cookie{Name: "anm_admin_session", Value: f.token})
 	if method == "POST" && path == "/ips" && body["label"] == "replay" {
 		req.Header.Set("Idempotency-Key", "inventory-replay")
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	res, e := f.client.Do(req)
 	check(f.t, e)

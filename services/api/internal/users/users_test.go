@@ -195,7 +195,8 @@ func (f fixture) password(id, password string) {
 	// in any of the existing unstructured fields of this fixture user.
 	f.check(`SELECT (to_jsonb(u) - ARRAY['id','password_hash','created_at','updated_at','version']) =
      '{"username":"replay","email":null,"display_name":"","must_change_password":true,
-       "status":"active","disabled_reason":null,"expires_at":null,"device_limit":3,
+       "status":"active","disabled_reason":null,"disabled_at":null,
+       "expires_at":null,"processed_expiry":null,"device_limit":3,
        "traffic_quota_bytes":null,"note":"","last_login_at":null}'::jsonb
       FROM users u WHERE id=$1`, id)
 	f.check("SELECT to_regclass('public.create_user_replays') IS NULL")
@@ -336,7 +337,19 @@ func lifecycle(f fixture) {
 		}
 	}
 	f.check("SELECT count(*)=1 FROM audit_logs WHERE action='user.disable' AND resource_id=$1 AND result='success'", user)
-	f.call("POST", path+"/enable", nil, "", 200, "")
+	disabled := f.call("POST", path+"/disable", object{"reason": "different"}, "", 200, "")
+	if disabled["disabled_reason"] != reason["reason"] {
+		f.Fatal("repeat disable changed reason")
+	}
+	enabled := f.call("POST", path+"/enable", nil, "", 200, "")
+	repeated := f.call("POST", path+"/enable", nil, "", 200, "")
+	if enabled["version"] != repeated["version"] {
+		f.Fatal("repeat enable changed version")
+	}
+	for _, action := range []string{"user.disable", "user.enable"} {
+		f.check(`SELECT count(*)=1 FROM audit_logs WHERE action=$2 AND resource_id=$1 AND result='success'
+        AND after->'unchanged'='true'::jsonb AND before=after-'unchanged'`, user, action)
+	}
 	s2 = f.session(user, two)
 	f.call("POST", path+"/force-logout", nil, "", 204, "")
 	f.check("SELECT revoked_at IS NOT NULL FROM user_sessions WHERE id=$1", s2)

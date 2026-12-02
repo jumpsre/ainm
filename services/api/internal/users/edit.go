@@ -110,7 +110,8 @@ func update(r *request) (any, error) {
 		return nil, stale
 	}
 	_, err = r.Tx.Exec(r, `UPDATE users SET email=CASE WHEN $2 THEN $3 ELSE email END,
- display_name=CASE WHEN $4 THEN $5 ELSE display_name END,expires_at=CASE WHEN $6 THEN $7 ELSE expires_at END,
+ display_name=CASE WHEN $4 THEN $5 ELSE display_name END,
+ processed_expiry=CASE WHEN $6 AND expires_at IS DISTINCT FROM $7 THEN NULL ELSE processed_expiry END,expires_at=CASE WHEN $6 THEN $7 ELSE expires_at END,
  device_limit=CASE WHEN $8 THEN $9 ELSE device_limit END,traffic_quota_bytes=CASE WHEN $10 THEN $11 ELSE traffic_quota_bytes END,
  note=CASE WHEN $12 THEN $13 ELSE note END,version=version+1,updated_at=now() WHERE id=$1`,
 		id, raw["email"] != nil, f.Email, raw["display_name"] != nil, f.Display, raw["expires_at"] != nil, f.Expires, raw["device_limit"] != nil, f.Limit,
