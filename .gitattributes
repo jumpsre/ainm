@@ -1,0 +1,5 @@
+# One line ending everywhere: generated files are compared byte for byte.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary

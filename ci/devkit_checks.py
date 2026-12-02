@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desktop  # noqa: E402
 import gochecks  # noqa: E402
-from lib import CIError, require  # noqa: E402
+from lib import CIError, ensure_go, require  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,6 +30,7 @@ def modules_for(target, found):
 
 
 def main():
+    ensure_go()
     target = desktop.native_target()
     found = gochecks.modules()
     missing = [m for m in gochecks.REQUIRED if m not in found]

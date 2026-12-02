@@ -11,13 +11,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desktop  # noqa: E402
-from lib import CIError, require  # noqa: E402
+from lib import CIError, ensure_go, require  # noqa: E402
 
 
 def main(argv):
     require(len(argv) == 2, "usage: devkit_build.py <output directory>")
     out = Path(argv[1])
     require(out.is_dir() and not any(out.iterdir()), f"{out}: DevKit's output directory must exist and be empty")
+    ensure_go()
     desktop.main([desktop.native_target()])
     produced = sorted(p for p in desktop.ARTIFACT_DIR.iterdir() if p.is_file())
     require(any(p.name == "manifest.json" for p in produced), "the desktop build wrote no manifest")

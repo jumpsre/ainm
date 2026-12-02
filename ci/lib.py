@@ -2,7 +2,9 @@
 executable architecture detection and hashing. Standard library only."""
 import gzip
 import hashlib
+import os
 import re
+import shutil
 import struct
 import tarfile
 from pathlib import Path
@@ -173,6 +175,35 @@ def _check_tar_gz(path):
     with gzip.open(path, "rb") as src:
         for _ in iter(lambda: src.read(1 << 20), b""):
             pass
+
+
+def go_bin_dir(environ=None, which=shutil.which):
+    """The directory of a Go toolchain to start from, or None when `go` is
+    already on PATH.
+
+    GitHub's runners ship several Go versions in a tool cache and name
+    each one in a variable such as GOROOT_1_24_X64, but do not all put one
+    on PATH. Any of them will do: the `go` command fetches the version a
+    module asks for.
+    """
+    environ = os.environ if environ is None else environ
+    if which("go"):
+        return None
+    found = []
+    for name, value in environ.items():
+        m = re.fullmatch(r"GOROOT_(\d+)_(\d+)_(X64|ARM64)", name)
+        if m and value:
+            found.append(((int(m.group(1)), int(m.group(2))), value))
+    require(found, "no Go toolchain: `go` is not on PATH and the runner names none in GOROOT_*")
+    return os.path.join(max(found)[1], "bin")
+
+
+def ensure_go():
+    """Puts a Go toolchain on this process's PATH, for itself and its children."""
+    d = go_bin_dir()
+    if d:
+        os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+        print(f"using the Go toolchain in {d}", flush=True)
 
 
 ELF_MACHINES = {62: "amd64", 183: "arm64"}

@@ -429,3 +429,17 @@ class DevKitAdapters(unittest.TestCase):
             os.environ.pop("GITHUB_ACTIONS", None)
             if old is not None:
                 os.environ["GITHUB_ACTIONS"] = old
+
+
+class GoToolchain(unittest.TestCase):
+    def test_on_path(self):
+        self.assertIsNone(lib.go_bin_dir({}, which=lambda _: "/usr/bin/go"))
+
+    def test_from_the_tool_cache(self):
+        env = {"GOROOT_1_22_X64": "/opt/go/1.22", "GOROOT_1_24_X64": "/opt/go/1.24", "GOROOT_1_9_X64": "/opt/go/1.9", "PATH": "/bin"}
+        self.assertEqual(lib.go_bin_dir(env, which=lambda _: None), os.path.join("/opt/go/1.24", "bin"))
+        self.assertEqual(lib.go_bin_dir({"GOROOT_1_23_ARM64": "/x"}, which=lambda _: None), os.path.join("/x", "bin"))
+
+    def test_none(self):
+        with self.assertRaisesRegex(CIError, "no Go toolchain"):
+            lib.go_bin_dir({"PATH": "/bin", "GOROOT": "/somewhere"}, which=lambda _: None)
