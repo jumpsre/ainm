@@ -148,7 +148,7 @@ SSE 断开不代表授权失效；客户端按 `poll_seconds` 定期拉取兜底
 | IP 资源 | `GET/POST /ips`；`GET/PATCH/DELETE /ips/{id}`；`POST /ips/import`（`?dry_run=true` 预检）；`POST /ips/{id}/check`、`/status`；`GET /ips/{id}/checks`、`/history` | `ip:read` / `ip:write` |
 | 分配 | `GET/POST /allocations`；`POST /allocations/auto`（按地区自动选取）；`POST /allocations/{id}/revoke`、`/replace`、`/set-default`；`PATCH /allocations/{id}`；`POST /allocations/batch`、`/batch-revoke`（P1） | `allocation:read` / `allocation:write` |
 | 节点 | `GET/POST /nodes`；`GET/PATCH/DELETE /nodes/{id}`；`POST /nodes/import/links`、`/import/mihomo`（P1）（均支持 `dry_run`）；`POST /nodes/{id}/probe`、`/enable`、`/disable`；`POST /nodes/{id}/reveal-secret` | `node:read` / `node:write` / `node:reveal`（需重新验证，写审计） |
-| 服务器 | `GET/POST /servers`；`GET/PATCH/DELETE /servers/{id}`；`PUT /servers/{id}/panel`（登记或更换 3x-ui 面板地址与令牌，需重新验证）；`POST /servers/{id}/panel/test`；`POST /servers/{id}/sync`（立即同步入站）；`GET /servers/{id}/status`；`GET /servers/{id}/drift`（对账差异） | `server:read` / `server:write` |
+| 服务器 | `GET/POST /servers`；`GET/PATCH/DELETE /servers/{id}`；`PUT /servers/{id}/panel`（登记或更换 3x-ui 面板地址与令牌，需重新验证）；`POST /servers/{id}/panel/test`；`POST /servers/{id}/sync`（立即同步入站）；`GET /servers/{id}/status`；`GET /servers/{id}/mismatches`（分配状态与上游状态不一致的项） | `server:read` / `server:write` |
 | 策略 | `GET/POST /policies`；`GET/PATCH/DELETE /policies/{id}`；`PUT /policies/{id}/bindings`；`POST /policies/validate` | `policy:read` / `policy:write` |
 | 模板（P1） | `GET/POST /templates`；`GET /templates/{id}/versions`；`POST /templates/{id}/versions`、`/rollback` | `policy:write` |
 | 监控 | `GET /online`；`GET /traffic?group_by=user|ip|node&granularity=day|month` | `monitor:read` |
@@ -160,23 +160,22 @@ SSE 断开不代表授权失效；客户端按 `poll_seconds` 定期拉取兜底
 
 关键行为：
 
-- `POST /allocations`：并发冲突返回 409 `IP_ALREADY_ALLOCATED`；3x-ui 同步节点上，分配在面板中创建客户端并回读确认前为 `pending`。
-- `POST /allocations/{id}/revoke`：必须带 `reason`；返回当前状态（`revoking` 或 `revoked`）及导入节点的"无法服务端失效"提示标志。
+- `POST /allocations`：并发冲突返回 409 `IP_ALREADY_ALLOCATED`；请求中指定要绑定的凭据（已同步且状态正常，或手动添加的）。
+- `POST /allocations/{id}/revoke`：必须带 `reason`；返回 `revoking`（待上游禁用）以及需要运维在 3x-ui 中禁用的客户端标识；手动添加的凭据另需 `POST /allocations/{id}/confirm-upstream-disabled`（写审计）才转为 `revoked`。
 - `POST /allocations/{id}/replace`：入参为新 IP 或地区条件；返回替换流程的状态，可轮询。
 - 列表与详情中的凭据字段一律返回掩码；明文只能通过 `reveal-secret` 获取。
 - 导出接口对以 `=`、`+`、`-`、`@` 开头的单元格转义，防止表格公式注入。
 
-## 4. 与 3x-ui 的对接（外部契约）
+## 4. 与 3x-ui 的对接（外部契约，只读）
 
-本平台不定义这部分接口，而是调用 3x-ui v3.12.x 的 HTTP API。为避免对方版本变动造成隐性故障：
+本平台不定义这部分接口，而是调用 3x-ui v3.12.x 的 HTTP API，且**只调用读取类接口**。
 
-- `packages/contracts/xui/` 保存本平台用到的接口子集（取自锁定版本面板的 `/panel/api/openapi.json`）及真实响应样例。
-- 连接器只调用这个子集：服务器状态与版本、入站列表与详情、入站启停、客户端增删改查、客户端流量、在线列表、读取 Xray 配置、网卡地址。
+- `packages/contracts/xui/` 保存锁定版本的接口定义与本平台使用的子集。按只读同步的决定，M2 开始时把子集收敛为读取类接口（服务器状态、入站列表、客户端信息、流量、在线），移除 M0 验证阶段用过的写接口。
 - 认证：`Authorization: Bearer <面板令牌>`。响应为 `{success, msg, obj}` 封装；入站的 `settings`、`streamSettings`、`sniffing` 是 JSON 字符串，需要二次解析。
-- 连接器对外（对本平台其他模块）暴露一个内部接口：`SyncInbounds`、`EnsureClient`、`RemoveClient`、`KickInbound`、`ReadTraffic`、`ReadOnline`、`ReadEgressBinding`、`Health`。所有写操作可重复执行，并在写后回读校验。
-- 契约测试对真实的 3x-ui 容器（锁定镜像摘要）运行。扩大支持的版本范围是一次有计划的变更。
+- 连接器对本平台其他模块暴露的内部接口：`Health`、`SyncInbounds`、`SyncClients`、`ReadTraffic`、`ReadOnline`。没有任何写操作。
+- 契约测试对真实的 3x-ui 容器（锁定镜像摘要）运行，并断言连接器没有发出写请求。
 
-本平台不向 3x-ui 下发任何命令或脚本，也不改写其 Xray 配置（首版只读取并核对）。
+后台另有凭据相关接口：`GET /credentials`（同步与手动的凭据及其上游状态）、`POST /credentials`（手动添加）、`POST /credentials/import/links`、`PATCH/DELETE /credentials/{id}`（仅手动凭据）、`POST /credentials/{id}/reveal-secret`。
 
 ## 5. 本机接口
 

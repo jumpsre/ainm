@@ -85,7 +85,7 @@ releases ─< release_artifacts          providers     login_logs
 |---|---|
 | id、server_id（唯一） | 每台代理服务器一个面板 |
 | base_url | 面板地址（含路径），必须为 HTTPS |
-| api_token_enc | API 令牌密文 |
+| api_token_enc、token_scope | API 令牌密文及其范围（只读同步使用够用的最低范围） |
 | panel_version、xray_version | 最近一次探测到的版本 |
 | status | `ok` / `unreachable` / `unsupported_version` / `auth_failed` |
 | last_sync_at、last_error | 最近同步时间与错误 |
@@ -134,6 +134,7 @@ ip_id、时间、结果、实测出口、延迟、错误信息。
 | status | `pending` / `active` / `revoking` / `revoked` / `expired` / `failed` |
 | is_default | |
 | starts_at、expires_at | |
+| credential_id | 绑定的代理凭据 |
 | replaces_allocation_id | 更换 IP 时指向旧分配 |
 | allocated_by、revoked_by、revoked_at、revoke_reason | |
 
@@ -153,16 +154,22 @@ CREATE UNIQUE INDEX uq_alloc_user_ip ON ip_allocations (user_id, ip_id)
   WHERE status IN ('pending', 'active', 'revoking');
 ```
 
-### `proxy_credentials` 每用户代理凭据（对应 3x-ui 中的一个客户端）
+### `proxy_credentials` 可分配的代理凭据
 | 列 | 说明 |
 |---|---|
-| id、allocation_id、node_id | |
-| principal | 3x-ui 客户端的 `email` 字段：带本平台前缀的内部标识，不含真实邮箱；唯一 |
+| id、node_id | |
+| source | `xui`（从 3x-ui 同步）/ `manual`（管理员手动添加） |
+| xui_panel_id、xui_inbound_id、xui_email | 同步凭据在 3x-ui 中的定位；三者组合唯一 |
 | secret_enc | UUID 或密码的密文（需要下发给客户端，故可解密） |
-| desired_state | `present` / `absent` |
-| applied_state、applied_at | 回读 3x-ui 得到的实际状态 |
-| expires_at、quota_bytes | 写入 3x-ui 客户端的到期时间与流量上限，由 3x-ui 在服务器侧强制 |
-| revoke_confirmed_at | 撤销（含断开存量连接）被确认的时间 |
+| upstream_enabled、upstream_expires_at、upstream_quota_bytes | 同步到的上游状态；手动凭据为空 |
+| upstream_state | `ok` / `disabled` / `expired` / `depleted` / `missing`（上游已不存在）/ `unknown`（手动） |
+| last_synced_at | |
+| purpose | `user`（可分配）/ `probe`（出口探测专用） |
+| note | |
+
+分配通过 `ip_allocations.credential_id` 引用凭据。独享模式下一个凭据同一时间至多一条占用态分配（部分唯一索引）。
+
+回收确认记录在分配上：`upstream_disabled_seen_at`（同步看到已禁用）或 `upstream_disabled_attested_by / _at`（管理员对手动凭据的声明）。
 
 ## 5. 配置与策略
 
@@ -217,7 +224,7 @@ CREATE UNIQUE INDEX uq_alloc_user_ip ON ip_allocations (user_id, ip_id)
 | source_ip、request_id、result | |
 
 ### `outbox`
-事务内写入的待处理事件（通知客户端、同步到 3x-ui、产生告警）。业务变更与事件在同一事务提交，由后台任务投递并支持重试，保证"数据库已改但通知未发"的情况可以自愈。
+事务内写入的待处理事件（通知客户端、产生待办、产生告警）。业务变更与事件在同一事务提交，由后台任务投递并支持重试，保证"数据库已改但通知未发"的情况可以自愈。
 
 ### `idempotency_keys`
 写接口的幂等键与请求摘要，防止重复提交造成重复分配。

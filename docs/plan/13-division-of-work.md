@@ -58,7 +58,7 @@ Claude：交付报告（含未验证项清单）→ 产品经理验收
 | 工作 | 归属 | 说明 |
 |---|---|---|
 | OpenAPI、配置包结构、SSE 事件、helper IPC、3x-ui 接口的锁定子集 | Claude | 先于实现 |
-| 3x-ui 连接器（同步、客户端管理、对账、流量） | Codex | 位于 `services/api` 内 |
+| 3x-ui 连接器（只读同步、流量、状态核对） | Codex | 位于 `services/api` 内 |
 | 数据库表结构与迁移 | Codex | 以 `08-database.md` 为准 |
 | API 处理器、业务服务、数据访问 | Codex | |
 | 后端单元、集成、并发测试 | Codex | |
