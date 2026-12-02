@@ -1,0 +1,238 @@
+// The console in a real browser, against the real API and database: an
+// admin signs in for the first time, sets up the resources, gives a user an
+// IP, reclaims it and confirms the upstream was disabled. Nothing is mocked.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { newPassword } from "../lib/accounts.mjs";
+import { freshCode } from "../lib/totp.mjs";
+
+const state = JSON.parse(readFileSync(process.env.E2E_STATE, "utf8"));
+const NUMBER = { light: 1, dark: 2, phone: 3 };
+
+/** Fails on accessibility problems that axe rates serious or critical. */
+async function scan(page, where) {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const grave = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(grave.map((v) => `${where}: ${v.id} (${v.impact}) — ${v.help}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
+}
+
+test("first sign-in, resources, allocation, reclaim and release", async ({ page }, info) => {
+  const layout = info.project.name;
+  const account = state.browser[layout];
+  const n = NUMBER[layout];
+  const names = { node: `web-node-${layout}`, credential: `web-cred-${layout}`, user: `web-user-${layout}`, ips: [`192.0.2.${n}1`, `192.0.2.${n}2`] };
+  const api = async (path) => {
+    const res = await page.request.get(`/admin/v1${path}`);
+    expect(res.status(), path).toBe(200);
+    return res.json();
+  };
+  const phone = layout === "phone";
+  // Moves through the console the way a person does: the side navigation, or the menu drawer on a phone.
+  const open = async (name, heading = name) => {
+    if (phone) {
+      await page.getByRole("button", { name: "Menu" }).click();
+      await page.getByRole("dialog").getByRole("link", { name, exact: true }).click();
+    } else {
+      await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name, exact: true }).click();
+    }
+    await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+  };
+  const dialog = (name) => page.getByRole("dialog", { name });
+
+  // ---- First sign-in: one-time password, new password, authenticator, recovery codes.
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await scan(page, "sign-in");
+  await page.getByLabel("Username").fill(account.username);
+  await page.getByLabel("Password").fill(account.initialPassword);
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+  await scan(page, "new password");
+  const password = newPassword(account.username);
+  await page.getByLabel("New password", { exact: true }).fill(password);
+  await page.getByLabel("Repeat the new password").fill(password);
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(page.getByRole("heading", { name: "Set up two-factor sign-in" })).toBeVisible();
+  const secret = (await page.getByTestId("totp-secret").textContent()).trim();
+  expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
+  await scan(page, "two-factor setup");
+  await page.getByLabel("6-digit code").fill(await freshCode(secret));
+  await page.getByRole("button", { name: "Verify" }).click();
+
+  await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  await expect(page.locator("code")).toHaveCount(8);
+  await scan(page, "recovery codes");
+  await page.getByRole("button", { name: "I have saved them" }).click();
+
+  // ---- The console, in the layout and theme of this run.
+  await expect(page.getByRole("heading", { name: "Operations console", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Overview" })).toBeVisible();
+  const background = await page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  });
+  if (layout === "dark") expect(background, "a dark page in the dark theme").toBeLessThan(0.25);
+  else expect(background, "a light page in the light theme").toBeGreaterThan(0.75);
+  if (phone) {
+    // No sideways scrolling at the width of a phone, and the navigation is behind the menu button.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeHidden();
+  }
+  await scan(page, "dashboard");
+
+  // ---- A node, and a credential on it.
+  await open("Nodes");
+  await page.getByRole("button", { name: "Add node" }).first().click();
+  let form = dialog("Add node");
+  await form.getByLabel("Name", { exact: true }).fill(names.node);
+  await form.getByLabel("Protocol").selectOption("shadowsocks");
+  await form.getByLabel("Server address").fill("node.example.test");
+  await form.getByLabel("Port").fill("8388");
+  // Shadowsocks has an encryption method and none of the TLS settings.
+  await expect(form.getByLabel("Transport security")).toHaveCount(0);
+  await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+  await form.getByLabel("Encryption method").selectOption("aes-256-gcm");
+  await scan(page, "node form");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("table", { name: "Nodes" }).getByText(names.node)).toBeVisible();
+
+  await open("Credentials");
+  await page.getByRole("button", { name: "Add credential" }).first().click();
+  form = dialog("Add credential");
+  await form.getByLabel("Node").selectOption({ label: names.node });
+  await form.getByLabel("Label").fill(names.credential);
+  await form.getByLabel("Secret").fill(`pw-${layout}-${Date.now()}`);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  const credentialRow = page.getByRole("row").filter({ hasText: names.credential });
+  await expect(credentialRow).toBeVisible();
+  // The secret is not on the page.
+  await expect(credentialRow.getByLabel("Hidden")).toBeVisible();
+  await expect(page.getByText(`pw-${layout}-`)).toHaveCount(0);
+  await scan(page, "credentials");
+
+  // ---- Import two IPs: the pre-check first, nothing stored until the confirmation.
+  await open("IP pool");
+  await page.getByRole("link", { name: "Import many" }).click();
+  await expect(page.getByRole("heading", { name: "Import IP resources" })).toBeVisible();
+  await page.getByLabel("Paste the rows").fill(`${names.ips[0]},Web ${layout} A,US\n${names.ips[1]},Web ${layout} B,US\nnot-an-address`);
+  await page.getByLabel("Link every row to a node").selectOption({ label: names.node });
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByRole("status")).toContainText("2 rows can be imported, 1 cannot");
+  await expect(page.getByRole("table", { name: "Pre-check report" }).getByRole("row")).toHaveCount(4);
+  expect((await api(`/ips?q=192.0.2.${n}`)).items, "the pre-check stored nothing").toEqual([]);
+  await scan(page, "import pre-check");
+  await page.getByRole("button", { name: "Import 2 rows" }).click();
+  await expect(page.getByRole("status")).toContainText("2 rows imported, 1 not imported");
+  expect((await api(`/ips?q=192.0.2.${n}`)).items.map((i) => i.address).sort()).toEqual(names.ips);
+  await page.getByRole("link", { name: "Back to the IP pool" }).click();
+
+  // The first one is marked available, as after a check of the line.
+  const ip = names.ips[0];
+  await page.getByLabel("Search").fill(ip);
+  await page.getByRole("button", { name: `Change status of ${ip}` }).click();
+  form = dialog(`Change the status of ${ip}`);
+  await form.getByLabel("New status").selectOption("available");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: ip }).getByText("Available")).toBeVisible();
+  await scan(page, "IP pool");
+
+  // ---- A user, whose initial password is shown once.
+  await open("Users");
+  await page.getByRole("button", { name: "Create user" }).first().click();
+  form = dialog("Create user");
+  await form.getByLabel("Username").fill(names.user);
+  await scan(page, "user form");
+  await form.getByRole("button", { name: "Save" }).click();
+  const shown = await page.getByTestId("one-time-secret").textContent();
+  expect(shown.length).toBeGreaterThanOrEqual(10);
+  await page.getByRole("button", { name: "I have saved it" }).click();
+  await expect(page.getByText(shown)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: names.user })).toBeVisible();
+  await scan(page, "users");
+  await page.getByRole("link", { name: names.user }).click();
+  await expect(page.getByRole("heading", { name: names.user, level: 1 })).toBeVisible();
+  await scan(page, "user detail");
+
+  // ---- Allocate the IP to the user through the wizard.
+  await open("IP allocations");
+  await page.getByRole("button", { name: "Allocate an IP" }).first().click();
+  const wizard = dialog("Allocate an IP");
+  await wizard.getByLabel("Find a user").fill(names.user);
+  await wizard.getByRole("radio", { name: new RegExp(`^${names.user}`) }).check();
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await wizard.getByLabel("Find an available IP").fill(ip);
+  await wizard.getByRole("radio", { name: new RegExp(ip.replaceAll(".", "\\.")) }).check();
+  await wizard.getByRole("radio", { name: names.credential }).check();
+  await scan(page, "allocation wizard");
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await wizard.getByRole("switch", { name: "Make this the user's default IP" }).check();
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await expect(wizard).toContainText(ip);
+  await wizard.getByRole("button", { name: "Allocate" }).click();
+  await expect(page.getByText(`${ip} is allocated to ${names.user}.`)).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: ip });
+  await expect(row.getByText("In effect")).toBeVisible();
+  expect((await api(`/ips?q=${ip}`)).items[0].status).toBe("allocated");
+
+  // ---- Reclaim: the allocation waits for the upstream, and the IP is still held.
+  await page.getByRole("button", { name: `Reclaim ${ip}` }).click();
+  const reclaim = dialog(`Reclaim ${ip} from ${names.user}?`);
+  await expect(reclaim.getByRole("button", { name: "Reclaim" })).toBeDisabled();
+  await reclaim.getByLabel("Reason (kept in the audit log)").fill(`browser run ${layout}`);
+  await reclaim.getByRole("button", { name: "Reclaim" }).click();
+  const after = dialog("Reclaimed. One step is left");
+  await expect(after).toContainText(`The credential was removed from the configuration of ${names.user}.`);
+  await expect(after).toContainText(`Now disable credential ${names.credential} on node ${names.node} on the proxy server.`);
+  await expect(after).toContainText(`${ip} stays held and cannot be allocated again.`);
+  await scan(page, "after reclaim");
+  await after.getByRole("button", { name: "Done" }).click();
+  await expect(row.getByText("Waiting for upstream")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "wait for the credential to be disabled upstream" })).toContainText("Only then is the IP released.");
+  let held = (await api(`/ips?q=${ip}`)).items[0];
+  expect(held.status, "the IP is not released by reclaiming alone").toBe("allocated");
+  expect((await api(`/allocations?ip_id=${held.id}`)).items.map((a) => a.status)).toEqual(["revoking"]);
+
+  // ---- An admin confirms the credential was disabled upstream: only now is the IP free.
+  await page.getByRole("button", { name: `Confirm disabled upstream: ${ip}` }).click();
+  const confirm = dialog(`Is credential ${names.credential} disabled on node ${names.node}?`);
+  await expect(confirm).toContainText("recorded in the audit log under your name");
+  await confirm.getByRole("button", { name: "Yes, it is disabled" }).click();
+  await expect(page.getByText(`${ip} is available again.`)).toBeVisible();
+  await expect(row.getByText("Reclaimed")).toBeVisible();
+  held = (await api(`/ips?q=${ip}`)).items[0];
+  expect(held.status, "the IP is released after the confirmation").toBe("available");
+  const allocation = (await api(`/allocations?ip_id=${held.id}`)).items[0];
+  expect([allocation.status, allocation.upstream_disabled_confirmed_by]).toEqual(["revoked", account.username]);
+  await scan(page, "allocations");
+
+  // The audit log has the reclaim, with the reason that was typed.
+  await open("Audit log");
+  await page.getByLabel("Action").fill("allocation.revoke");
+  await expect(page.getByRole("table", { name: "Audit log" }).getByText(account.username).first()).toBeVisible();
+  await scan(page, "audit log");
+
+  // ---- The remaining pages open with real data and pass the scan.
+  for (const [name, landmark] of [
+    // The contract suite, which ran before, left one device.
+    ["Devices", page.getByRole("table", { name: "Devices" })],
+    ["Sign-in log", page.getByRole("table", { name: "Sign-in log" })],
+    ["Admins and roles", page.getByRole("table", { name: "Admins and roles" })],
+    ["System settings", page.getByLabel("Site name")],
+    ["My account", page.getByRole("table", { name: "Where you are signed in" })],
+  ]) {
+    await open(name);
+    await expect(landmark).toBeVisible();
+    await scan(page, name);
+  }
+
+  // ---- Sign out: the console is closed again.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect((await page.request.get("/admin/v1/auth/me")).status()).toBe(401);
+});
