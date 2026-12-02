@@ -406,8 +406,13 @@ class DevKitAdapters(unittest.TestCase):
 
         found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
         self.assertEqual(devkit_checks.modules_for("linux-amd64", found), found)
-        for target in ("macos-arm64", "windows-amd64", "linux-arm64"):
-            self.assertEqual(devkit_checks.modules_for(target, found), ["apps/desktop", "packages/design-tokens", "services/api"])
+        self.assertEqual(devkit_checks.modules_for("linux-arm64", found), ["apps/desktop", "packages/design-tokens", "services/api"])
+        self.assertEqual(devkit_checks.vet_only_for("linux-arm64", found), [])
+        self.assertEqual(devkit_checks.vet_only_for("linux-amd64", found), [])
+        # The API's tests start PostgreSQL in Docker; macOS and Windows runners have none.
+        for target in ("macos-amd64", "macos-arm64", "windows-amd64", "windows-arm64"):
+            self.assertEqual(devkit_checks.modules_for(target, found), ["apps/desktop", "packages/design-tokens"])
+            self.assertEqual(devkit_checks.vet_only_for(target, found), ["services/api"])
 
     CONSOLE = [
         ["npm", "--prefix", "apps/admin-web", "ci"],
@@ -441,7 +446,15 @@ class DevKitAdapters(unittest.TestCase):
         self.assertEqual(sorted([*others, "linux-amd64"]), sorted(lib.TARGETS))
         for target, system in others.items():
             commands = devkit_checks.commands_for(target, found, system=system, have_xvfb=system == "Linux")
-            self.assertEqual(len(commands), 2 * 3, target)
+            api = [argv for argv in commands if "services/api" in argv]
+            if system == "Linux":
+                self.assertEqual(len(commands), 2 * 3, target)
+                self.assertEqual([argv[3] for argv in api], ["vet", "test"], target)
+            else:
+                # Vetted and tested: the desktop client and the tokens. Only vetted: the API, last.
+                self.assertEqual(len(commands), 2 * 2 + 1, target)
+                self.assertEqual(api, [["go", "-C", "services/api", "vet", "./..."]], target)
+                self.assertEqual(commands[-1], api[0], target)
             for argv in commands:
                 self.assertNotIn("npm", argv, target)
                 self.assertFalse(any("tests/e2e" in a or "admin-web" in a for a in argv), (target, argv))
@@ -557,13 +570,14 @@ class DevKitAdapters(unittest.TestCase):
             devkit_checks.ensure_go = lambda: calls.append("go")
             devkit_checks.ensure_node = lambda: calls.append("node")
             devkit_checks.gochecks.modules = lambda: found
-            for target, wants_node in (("linux-amd64", True), ("macos-arm64", False)):
+            for target, wants_node in (("linux-amd64", True), ("linux-arm64", False), ("macos-arm64", False), ("windows-amd64", False)):
                 calls.clear()
                 ran = []
                 devkit_checks.desktop.native_target = lambda target=target: target
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
                     devkit_checks.main(run=ran.append)
                 self.assertIn(f"{target}: checked", printed.getvalue())
+                self.assertEqual("only vetted, for want of Docker: services/api" in printed.getvalue(), target.split("-")[0] in ("macos", "windows"), target)
                 self.assertEqual(calls, ["go", "node"] if wants_node else ["go"], target)
                 self.assertEqual(ran, [devkit_checks.commands_for(target, found)], target)
                 self.assertEqual(any("tests/e2e/run.py" in argv for argv in ran[0]), wants_node)

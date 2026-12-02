@@ -5,7 +5,9 @@ including the backend tests that need Docker; then the admin console is
 type-checked, linted, tested and built; then the end-to-end acceptance runs
 against a real API, a real database and a real browser. The other targets
 run the Go modules that must work natively there: the desktop client and
-what it is built from.
+what it is built from. The API's tests start PostgreSQL in Docker, which
+GitHub's macOS and Windows runners do not offer: there the API is only
+vetted, which compiles it and its tests; on Linux arm64 it is tested too.
 
 The steps run in that order and the first one that fails ends the run.
 
@@ -35,8 +37,11 @@ ROOT = Path(__file__).resolve().parent.parent
 # The one target that has Docker and a browser, and so runs everything.
 FULL_TARGET = "linux-amd64"
 
-# Modules checked on every target. The rest need Linux, Docker or both.
-PORTABLE = ("apps/desktop", "packages/design-tokens", "services/api")
+# Modules vetted and tested on every target.
+PORTABLE = ("apps/desktop", "packages/design-tokens")
+# Modules whose tests start containers: tested where Docker runs Linux
+# containers (the Linux targets), only vetted elsewhere.
+NEEDS_DOCKER = ("services/api",)
 
 CONSOLE = "apps/admin-web"
 CONSOLE_CHECKS = (["ci"], ["run", "typecheck"], ["run", "lint"], ["run", "test"], ["run", "build"])
@@ -48,11 +53,22 @@ BUDGET_SECONDS = 1680
 GRACE_SECONDS = 60
 
 
+def has_docker(target):
+    """Whether the target's runner can run the Linux containers the tests start."""
+    return target.startswith("linux-")
+
+
 def modules_for(target, found):
-    """The modules a target checks: all of them on Linux amd64."""
+    """The modules a target vets and tests: all of them on Linux amd64."""
     if target == FULL_TARGET:
         return list(found)
-    return [m for m in found if m in PORTABLE]
+    tested = PORTABLE + NEEDS_DOCKER if has_docker(target) else PORTABLE
+    return [m for m in found if m in tested]
+
+
+def vet_only_for(target, found):
+    """The modules a target only vets, because their tests cannot run there."""
+    return [] if has_docker(target) else [m for m in found if m in NEEDS_DOCKER]
 
 
 def console_commands():
@@ -63,6 +79,8 @@ def console_commands():
 def commands_for(target, found, python=None, system=None, have_xvfb=None):
     """Every check of a target, in the order it runs, as argv lists."""
     commands = [argv for module in modules_for(target, found) for argv in gochecks.commands(module, system=system, have_xvfb=have_xvfb)]
+    # The first command of a module's checks is its `go vet`.
+    commands += [gochecks.commands(module, system=system, have_xvfb=have_xvfb)[0] for module in vet_only_for(target, found)]
     if target == FULL_TARGET:
         commands += console_commands()
         commands.append([python or sys.executable, END_TO_END])
@@ -135,7 +153,9 @@ def main(run=run_all):
         ensure_node()
     run(commands_for(target, found))
     extra = " and the admin console, then ran the end-to-end acceptance" if target == FULL_TARGET else ""
-    print(f"{target}: checked {len(chosen)} modules: {', '.join(chosen)}{extra}", flush=True)
+    vetted = vet_only_for(target, found)
+    only = f"; only vetted, for want of Docker: {', '.join(vetted)}" if vetted else ""
+    print(f"{target}: checked {len(chosen)} modules: {', '.join(chosen)}{extra}{only}", flush=True)
 
 
 if __name__ == "__main__":

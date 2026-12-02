@@ -22,7 +22,10 @@ anywhere else.
 ## What DevKit CI checks
 
 `devkit_checks.py` runs on each of the six targets. On five of them it vets
-and tests the Go modules that must work natively there. On **Linux amd64**
+and tests the Go modules that must work natively there: the desktop client
+and the design tokens. The API's tests start PostgreSQL in Docker, so the
+API is also tested on Linux arm64, and only vetted (compiled, with its
+tests) on macOS and Windows, whose runners cannot run Linux containers. On **Linux amd64**
 it runs everything, in this order, stopping at the first failure:
 
 1. `go vet` and `go test` of every Go module, including the backend tests
@@ -54,10 +57,14 @@ runner, which is thrown away. On the development machine the whole of it took 7 
   recorded in the M0 capability matrix once a run exists.
 
 - The console checks and the end-to-end acceptance were run on the
-  development machine (Linux amd64) on 2026-12-02 and passed. They have
-  **not yet been run on a GitHub runner** when this was written: whether the
-  runner has an accepted Node.js, and whether everything fits in the 30
-  minutes, is known only after the first run there.
+  development machine (Linux amd64) on 2026-12-02 and passed.
+- GitHub run 46906516444 (2026-12-02, commit 9c69b06): the Linux amd64 job,
+  with the console checks and the end-to-end acceptance, succeeded in under
+  14 minutes, and Linux arm64 succeeded. The four macOS and Windows jobs
+  failed at the API's tests, which need Docker there; this script then
+  still listed the API among the modules tested everywhere. That is what
+  the split into tested and only-vetted modules above corrects. The run
+  with the correction is recorded in the M1 delivery.
 
 Packages are unsigned. Signing and notarization belong to a separate,
 protected release environment.
