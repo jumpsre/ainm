@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ func TestComposeStartup(t *testing.T) {
 	t.Setenv("ADMIN_DOMAIN", ":80")
 	t.Setenv("ADMIN_DIST", dir+"/web")
 	t.Setenv("ANM_DB_NAME", "anm")
+	t.Setenv("PRE_MIGRATION_KEEP", "2")
 	check(t, os.Mkdir(dir+"/web", 0700))
 	initCmd := func() *exec.Cmd { return exec.CommandContext(t.Context(), "sh", filepath.Join(stack, "init.sh")) }
 	check(t, initCmd().Run())
@@ -88,28 +90,57 @@ func TestComposeStartup(t *testing.T) {
 	}
 	addr := compose("port", "caddy", "80")
 	client := &http.Client{Timeout: 3 * time.Second}
-	var health struct{ Status, Version string }
-	var res *http.Response
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
-		res, err = client.Get("http://" + addr + "/healthz")
-		if err == nil && res.StatusCode == 200 {
+	checkProxy := func() {
+		t.Helper()
+		var health struct{ Status, Version string }
+		var res *http.Response
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
+			res, err = client.Get("http://" + addr + "/healthz")
+			if err == nil && res.StatusCode == 200 {
+				break
+			}
+			if res != nil {
+				res.Body.Close()
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		check(t, err)
+		if res == nil || res.StatusCode != 200 {
+			t.Fatal("proxied health unavailable")
+		}
+		check(t, json.NewDecoder(res.Body).Decode(&health))
+		res.Body.Close()
+		if health.Status != "ok" || health.Version == "" {
+			t.Fatal("proxied health", health)
+		}
+	}
+	checkProxy()
+	api := id("api")
+	for _, service := range []string{"postgres", "api", "caddy"} {
+		if policy := docker("inspect", "-f", "{{.HostConfig.RestartPolicy.Name}}", id(service)); policy != "unless-stopped" {
+			t.Fatalf("%s restart policy = %q", service, policy)
+		}
+	}
+	restarts := func() int {
+		n, err := strconv.Atoi(docker("inspect", "-f", "{{.RestartCount}}", api))
+		check(t, err)
+		return n
+	}
+	before := restarts()
+	// The Go runtime exits on SIGQUIT. Signal the service itself so Docker
+	// observes a process failure rather than an operator stopping the container.
+	compose("exec", "-T", "api", "sh", "-c", "kill -QUIT 1")
+	for deadline := time.Now().Add(time.Minute); ; {
+		if restarts() > before && docker("inspect", "-f", "{{.State.Health.Status}}", api) == "healthy" {
 			break
 		}
-		if res != nil {
-			res.Body.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("API did not restart and become healthy")
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 	}
-	check(t, err)
-	if res == nil || res.StatusCode != 200 {
-		t.Fatal("proxied health unavailable")
-	}
-	check(t, json.NewDecoder(res.Body).Decode(&health))
-	res.Body.Close()
-	if health.Status != "ok" || health.Version == "" {
-		t.Fatal("proxied health", health)
-	}
-	res, err = client.Get("http://" + addr + "/admin/v1/auth/me")
+	checkProxy()
+	res, err := client.Get("http://" + addr + "/admin/v1/auth/me")
 	check(t, err)
 	defer res.Body.Close()
 	var failure struct {
@@ -127,4 +158,26 @@ func TestComposeStartup(t *testing.T) {
 	}
 	compose("exec", "-T", "backup", "bash", "-ec", `for i in {1..30}; do compgen -G '/backups/daily-*.dump.gpg' >/dev/null && break; sleep 1; done
  for kind in daily pre-migration; do files=(/backups/"$kind"-*.dump.gpg); test -s "${files[0]}"; done`)
+	archives := func() []string {
+		return strings.Fields(compose("exec", "-T", "backup", "sh", "-ec", "ls -1 /backups/pre-migration-*.dump.gpg"))
+	}
+	original := archives()
+	if len(original) != 1 {
+		t.Fatalf("initial archives = %v", original)
+	}
+	compose("run", "--rm", "--no-deps", "migrate")
+	next := archives()
+	if len(next) != 2 || !slices.Contains(next, original[0]) {
+		t.Fatalf("second migration archives = %v", next)
+	}
+	second := next[0]
+	if second == original[0] {
+		second = next[1]
+	}
+	compose("run", "--rm", "--no-deps", "migrate")
+	last := archives()
+	if len(last) != 2 || slices.Contains(last, original[0]) || !slices.Contains(last, second) {
+		t.Fatalf("unexpected retained archives %v after %v", last, next)
+	}
+	compose("exec", "-T", "backup", "sh", "-ec", "test -s /backups/daily-*.dump.gpg")
 }

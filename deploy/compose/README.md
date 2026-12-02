@@ -27,7 +27,7 @@ master_key 和 backup_key 另存离线副本。首次初始化后更换数据库
 
 ## 备份、升级与恢复
 
-migrate 每次执行迁移前都先将当前数据库加密全量备份到 backups 卷，备份失败时停止迁移。backup 启动时做一次全量备份，此后每 24 小时备份，成功后清理满 30 天的每日归档。迁移前归档由运维按回滚窗口清理。升级时运行 docker compose up -d --build --force-recreate；留存已验证的旧版镜像与静态文件。
+migrate 每次执行迁移前都先将当前数据库加密全量备份到 backups 卷，备份失败时停止迁移。backup 启动时做一次全量备份，此后每 24 小时备份，成功后清理满 30 天的每日归档。每次成功写入迁移前归档后，按修改时间保留最近的 `PRE_MIGRATION_KEEP` 份（默认 7，可设为正整数），自动删除更早的迁移前归档。升级时运行 docker compose up -d --build --force-recreate；留存已验证的旧版镜像与静态文件。
 
 用 docker compose cp 将归档复制到宿主机，定期同步到异地。也可使用宿主机 Bash、Docker 和 GnuPG 独立备份当前运行的数据库：
 

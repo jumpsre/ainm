@@ -6,13 +6,20 @@
   Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
   Referrer-Policy no-referrer
  }
- @api path /healthz /admin/v1/*
- handle @api {
-  reverse_proxy api:8080
- }
- handle {
-  root * /srv/admin
-  try_files {path} /index.html
-  file_server
+ route {
+  # For direct client connections, replace the example networks and uncomment
+  # both lines to restrict the admin site and API to those source addresses.
+  # @outside not remote_ip 192.0.2.0/24 2001:db8:1234::/48
+  # respond @outside "Forbidden" 403
+
+  @api path /healthz /admin/v1/*
+  handle @api {
+   reverse_proxy api:8080
+  }
+  handle {
+   root * /srv/admin
+   try_files {path} /index.html
+   file_server
+  }
  }
 }

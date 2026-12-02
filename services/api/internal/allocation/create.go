@@ -228,15 +228,15 @@ func allocate(r *request, f *input, op string, old *uuid.UUID) (json.RawMessage,
 			return nil, err
 		}
 	}
-	node, err := resources(r, *f)
-	if err != nil {
-		return nil, err
-	}
 	if old != nil {
-		err = r.Tx.QueryRow(r, "SELECT user_id FROM ip_allocations WHERE id=$1", old).Scan(&f.User)
+		err := r.Tx.QueryRow(r, "SELECT user_id FROM ip_allocations WHERE id=$1", old).Scan(&f.User)
 		if err != nil {
 			return nil, missingRow(err)
 		}
+	}
+	node, err := resources(r, *f)
+	if err != nil {
+		return nil, err
 	}
 	var enabled bool
 	err = r.Tx.QueryRow(r, "SELECT status='active' AND (expires_at IS NULL OR expires_at>clock_timestamp()) FROM users WHERE id=$1 FOR UPDATE", f.User).Scan(&enabled)

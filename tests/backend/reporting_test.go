@@ -111,17 +111,22 @@ func TestAuditAndLoginReports(t *testing.T) {
 	for _, query := range []string{"actor_id=no", "cursor=invalid", "page_size=101", "from=no"} {
 		f.call("GET", base+query, nil, 400, "VALIDATION_FAILED")
 	}
-	req, err := http.NewRequest("GET", f.endpoint+"/audit-logs/export?"+q.Encode(), nil)
-	check(t, err)
-	req.AddCookie(&http.Cookie{Name: "anm_admin_session", Value: f.token})
-	res, err := f.client.Do(req)
-	check(t, err)
-	defer res.Body.Close()
-	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/csv") {
-		t.Fatal(res.Status, res.Header)
+	export := func(query string) [][]string {
+		t.Helper()
+		req, err := http.NewRequest("GET", f.endpoint+"/audit-logs/export?"+query, nil)
+		check(t, err)
+		req.AddCookie(&http.Cookie{Name: "anm_admin_session", Value: f.token})
+		res, err := f.client.Do(req)
+		check(t, err)
+		defer res.Body.Close()
+		if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/csv") {
+			t.Fatal(res.Status, res.Header)
+		}
+		records, err := csv.NewReader(res.Body).ReadAll()
+		check(t, err)
+		return records
 	}
-	records, err := csv.NewReader(res.Body).ReadAll()
-	check(t, err)
+	records := export(q.Encode())
 	if len(records) != 5 || records[0][4] != "actor_name" {
 		t.Fatal("unexpected CSV")
 	}
@@ -138,7 +143,11 @@ func TestAuditAndLoginReports(t *testing.T) {
 		}
 	}
 	f.assertDB(`SELECT count(*)=1 FROM audit_logs WHERE action='audit.export' AND after->'export' = '{"rows":4,"action":"sample","from":"2026-01-01T00:00:00Z","to":"2026-01-03T00:00:00Z"}'::jsonb AND actor_id=$1 AND result='success'`, f.admin)
-	f.exec("INSERT INTO audit_logs(id,actor_type,actor_name,action,resource_type,request_id,result) SELECT gen_random_uuid(),'system','system','bulk','node',i::text,'success' FROM generate_series(1,5001) i")
+	f.exec("INSERT INTO audit_logs(id,actor_type,actor_name,action,resource_type,request_id,result) SELECT gen_random_uuid(),'system','system','bulk','node',i::text,'success' FROM generate_series(1,5000) i")
+	if rows := export("action=bulk"); len(rows) != 5001 {
+		t.Fatalf("export returned %d rows including header", len(rows))
+	}
+	f.exec("INSERT INTO audit_logs(id,actor_type,actor_name,action,resource_type,request_id,result) VALUES(gen_random_uuid(),'system','system','bulk','node','5001','success')")
 	limit := f.call("GET", "/audit-logs/export?action=bulk", nil, 400, "VALIDATION_FAILED")
 	if !strings.Contains(limit["error"].(payload)["details"].(payload)["hint"].(string), "time range") {
 		t.Fatal(limit)

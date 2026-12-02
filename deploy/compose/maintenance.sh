@@ -18,7 +18,19 @@ archive() (
 
 case "$1" in
   migrate)
+    keep=${PRE_MIGRATION_KEEP:-7}
+    if [[ ! $keep =~ ^[1-9][0-9]*$ ]]; then
+      echo "PRE_MIGRATION_KEEP must be a positive integer" >&2
+      exit 2
+    fi
     archive pre-migration
+    # Only completed pre-migration archives, newest modification time first.
+    cd /backups
+    TZ=UTC stat -c '%y %n' -- pre-migration-*.dump.gpg | LC_ALL=C sort -r |
+      awk -v keep="$keep" '$4 ~ /^pre-migration-[0-9]+T[0-9]+Z-[[:alnum:]]+\.dump\.gpg$/ && ++count > keep {print $4}' |
+      while IFS= read -r expired; do
+      rm -f -- "$expired"
+    done
     anm-api migrate up
     ;;
   daily)

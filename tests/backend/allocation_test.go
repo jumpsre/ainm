@@ -58,6 +58,7 @@ func TestAllocationLifecycle(t *testing.T) {
 	f.assertDB("SELECT pg_advisory_unlock(1768043094)")
 	f.exec("UPDATE ip_resources SET status='maintenance' WHERE id=$1", ip)
 	f.call("POST", "/allocations", input, 409, "IP_NOT_AVAILABLE")
+	f.call("POST", "/allocations/"+uuid.NewString()+"/replace", payload{"ip_id": ip, "credential_id": cred}, 404, "NOT_FOUND")
 	f.exec("UPDATE ip_resources SET status='available' WHERE id=$1", ip)
 	input["credential_id"] = wrong
 	f.call("POST", "/allocations", input, 409, "CREDENTIAL_NOT_AVAILABLE")
