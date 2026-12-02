@@ -50,7 +50,7 @@ function Body({ data }: { data: Summary }) {
 
       {data.allocations.revoking > 0 ? (
         <Card role="status" className="flex flex-col gap-2 border-(--color-warning) bg-(--tint-warning)">
-          <h2 className="m-0 text-md font-semibold text-(--color-warning)">{t("dashboard.revoking.title", { count: data.allocations.revoking })}</h2>
+          <h2 className="m-0 text-md font-semibold">{t("dashboard.revoking.title", { count: data.allocations.revoking })}</h2>
           <p className="m-0 text-sm">{t("dashboard.revoking.body")}</p>
         </Card>
       ) : null}

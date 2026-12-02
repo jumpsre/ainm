@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
@@ -18,7 +18,7 @@ type Device = Schemas["Device"];
 type Allocation = Schemas["Allocation"];
 type Tab = "overview" | "allocations" | "devices";
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
       <dt className="text-xs text-(--color-fg-muted)">{label}</dt>
@@ -63,7 +63,7 @@ function Devices({ userId }: { userId: string }) {
   );
 }
 
-function Detail({ user }: { user: User }) {
+function Detail({ user, onPassword }: { user: User; onPassword: (password: string) => void }) {
   const t = useT();
   const lang = useLang();
   const queryClient = useQueryClient();
@@ -71,7 +71,6 @@ function Detail({ user }: { user: User }) {
   const { run, busy } = useAction();
   const [tab, setTab] = useState<Tab>("overview");
   const [dialog, setDialog] = useState<"edit" | "disable" | "reset" | "logout" | null>(null);
-  const [password, setPassword] = useState<string | null>(null);
   const path = `/users/${user.id}`;
 
   const tabs: Array<{ id: Tab; label: string }> = [
@@ -203,7 +202,10 @@ function Detail({ user }: { user: User }) {
         onConfirm={() =>
           void run(async () => {
             const res = await api.post<{ initial_password: string }>(`${path}/reset-password`);
-            setPassword(res.initial_password);
+            // The confirmation closes first, so focus is not handed to the
+            // page behind the dialog that shows the password.
+            setDialog(null);
+            onPassword(res.initial_password);
           }).then(() => setDialog(null))
         }
       />
@@ -217,7 +219,6 @@ function Detail({ user }: { user: User }) {
         onCancel={() => setDialog(null)}
         onConfirm={() => void run(() => api.post(`${path}/force-logout`), t("users.forceLogout.done")).then(() => setDialog(null))}
       />
-      <OneTimeSecretDialog secret={password} title={t("users.initialPassword.title")} body={t("users.initialPassword.body", { username: user.username })} onClose={() => setPassword(null)} />
     </>
   );
 }
@@ -227,12 +228,16 @@ export function UserDetailPage() {
   const t = useT();
   const { id = "" } = useParams();
   const query = useQuery({ queryKey: ["/users", id], queryFn: ({ signal }) => api.get<User>(`/users/${id}`, { signal }) });
+  // Held here, above the data: a failed refresh of the page must not take
+  // the one-time password away before the admin has seen it.
+  const [password, setPassword] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-4">
       <Link to="/users" className="text-sm text-(--color-primary)">
         {t("users.back")}
       </Link>
-      <QueryState query={query}>{(user) => <Detail user={user} />}</QueryState>
+      <QueryState query={query}>{(user) => <Detail user={user} onPassword={setPassword} />}</QueryState>
+      <OneTimeSecretDialog secret={password} title={t("users.initialPassword.title")} body={t("users.initialPassword.body.generic")} onClose={() => setPassword(null)} />
     </div>
   );
 }

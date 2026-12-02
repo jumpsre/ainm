@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cn } from "./cn";
 
 const control =
@@ -40,6 +40,48 @@ export function TextField({ label, hint, error, className, ...rest }: Shared & I
         {...rest}
       />
     </Wrapper>
+  );
+}
+
+/** Several lines of text, such as a list to import. */
+export function TextAreaField({ label, hint, error, className, ...rest }: Shared & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const id = useId();
+  return (
+    <Wrapper id={id} label={label} hint={hint} error={error}>
+      <textarea
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        className={cn(control, "py-2 font-mono", className)}
+        {...rest}
+      />
+    </Wrapper>
+  );
+}
+
+/** One choice out of a few, each on its own line. */
+export function RadioGroup<Value extends string>({
+  legend,
+  value,
+  options,
+  onChange,
+}: {
+  legend: string;
+  value: Value | "";
+  options: Array<{ value: Value; label: ReactNode }>;
+  onChange: (value: Value) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+      <legend className="p-0 pb-2 text-sm font-medium">{legend}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-sm border border-(--color-border) bg-(--color-surface) px-3 py-2 text-sm">
+          <input type="radio" name={name} className="accent-(--color-primary)" checked={value === option.value} onChange={() => onChange(option.value)} />
+          <span className="min-w-0 flex-1">{option.label}</span>
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

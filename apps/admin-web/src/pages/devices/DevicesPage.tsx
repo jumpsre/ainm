@@ -24,7 +24,8 @@ export function DevicesPage() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState<{ op: Op; device: Device } | null>(null);
-  const list = useCursorList<Device>("/devices", { q: useDebounced(q.trim()), status });
+  const search = useDebounced(q.trim());
+  const list = useCursorList<Device>("/devices", { q: search, status });
 
   const columns: Array<Column<Device>> = [
     { key: "name", header: t("devices.name"), cell: (d) => d.name || "—" },
@@ -80,7 +81,7 @@ export function DevicesPage() {
       <QueryState
         query={list.query}
         isEmpty={(d) => d.items.length === 0}
-        empty={<EmptyState title={q || status ? t("common.noMatches") : t("devices.empty.title")} body={q || status ? undefined : t("devices.empty.body")} />}
+        empty={<EmptyState title={search || status ? t("common.noMatches") : t("devices.empty.title")} body={search || status ? undefined : t("devices.empty.body")} />}
       >
         {() => (
           <>

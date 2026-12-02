@@ -2,7 +2,7 @@ export { Badge, type Tone } from "./Badge";
 export { Button } from "./Button";
 export { Card } from "./Card";
 export { ConfirmDialog, Dialog, Drawer } from "./Dialog";
-export { SelectField, Switch, TextField } from "./Field";
+export { RadioGroup, SelectField, Switch, TextAreaField, TextField } from "./Field";
 export { SECRET_VISIBLE_MS, SecretField } from "./SecretField";
 export { EmptyState, ErrorState, ForbiddenState, Skeleton } from "./States";
 export { Pagination, Table, type Column } from "./Table";

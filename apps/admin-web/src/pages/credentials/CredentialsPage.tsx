@@ -1,0 +1,212 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api, type Schemas } from "../../api/client";
+import { useCan } from "../../auth/store";
+import { PageHeader } from "../../components/app/PageHeader";
+import { QueryState } from "../../components/app/QueryState";
+import { useReauth } from "../../components/app/Reauth";
+import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, SelectField, Table, TextField, type Column, type Tone } from "../../components/ui";
+import { useT, type MessageKey } from "../../i18n";
+import { Cancelled } from "../../lib/cancelled";
+import { useAction, useWriteGuard } from "../../lib/useAction";
+import { useCursorList } from "../../lib/useCursorList";
+import { useDebounced } from "../../lib/useDebounced";
+import { useNodes } from "../../lib/useNodes";
+import { CredentialFormDialog } from "./CredentialForm";
+
+type Credential = Schemas["Credential"];
+
+const upstreamTones: Record<Credential["upstream_state"], Tone> = {
+  unknown: "neutral",
+  ok: "success",
+  disabled: "warning",
+  expired: "warning",
+  depleted: "warning",
+  missing: "danger",
+};
+
+/** The accounts on the proxy servers that can be given to users. */
+export function CredentialsPage() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const guard = useWriteGuard(useCan("credential:write"));
+  const canReveal = useCan("credential:reveal");
+  const { run, busy } = useAction();
+  const { withReauth, dialog: reauthDialog } = useReauth();
+  const nodes = useNodes(useCan("node:read")).data ?? [];
+  const [q, setQ] = useState("");
+  const [nodeId, setNodeId] = useState("");
+  const [allocated, setAllocated] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Credential | null>(null);
+  const [removing, setRemoving] = useState<Credential | null>(null);
+  /** A secret the admin asked to see, waiting for them to accept that this is recorded. */
+  const [revealing, setRevealing] = useState<{ credential: Credential; resolve: (secret: string) => void; reject: (reason: unknown) => void } | null>(null);
+  const search = useDebounced(q.trim());
+  const list = useCursorList<Credential>("/credentials", { q: search, node_id: nodeId, allocated: allocated === "" ? undefined : allocated === "yes" });
+  const filtered = Boolean(search || nodeId || allocated);
+  const refresh = () => queryClient.invalidateQueries();
+
+  const columns: Array<Column<Credential>> = [
+    {
+      key: "label",
+      header: t("credentials.label"),
+      cell: (c) => (
+        <span className="flex flex-col gap-1">
+          <span className="font-semibold">{c.label || "—"}</span>
+          {c.username ? <span className="font-mono text-xs text-(--color-fg-muted)">{c.username}</span> : null}
+        </span>
+      ),
+    },
+    { key: "node", header: t("allocations.node"), cell: (c) => c.node_name },
+    {
+      key: "secret",
+      header: t("credentials.secret"),
+      // Asking to see a secret first says that it is recorded; the server then asks for a fresh confirmation of identity.
+      cell: (c) => <SecretField canReveal={canReveal} onReveal={() => new Promise<string>((resolve, reject) => setRevealing({ credential: c, resolve, reject }))} />,
+    },
+    { key: "source", header: t("credentials.source"), cell: (c) => <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>, from: "lg" },
+    { key: "upstream", header: t("credentials.upstream"), cell: (c) => <Badge tone={upstreamTones[c.upstream_state]}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>, from: "md" },
+    {
+      key: "user",
+      header: t("ips.allocatedTo"),
+      cell: (c) =>
+        c.allocated_to ? (
+          <Link to={`/users/${c.allocated_to.user_id}`} className="text-(--color-primary)">
+            {c.allocated_to.username}
+          </Link>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "actions",
+      header: t("common.actions"),
+      cell: (c) => (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setEditing(c)} disabledReason={guard ?? (c.source === "manual" ? undefined : t("credentials.synced"))} aria-label={t("credentials.edit.of", { label: c.label })}>
+            {t("common.edit")}
+          </Button>
+          <Button onClick={() => setRemoving(c)} disabledReason={guard} aria-label={t("credentials.delete.of", { label: c.label })}>
+            {t("common.delete")}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={t("nav.credentials")}
+        actions={
+          <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
+            {t("credentials.add")}
+          </Button>
+        }
+      />
+      <div className="flex flex-wrap items-end gap-3">
+        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("credentials.search.placeholder")} maxLength={100} />
+        {nodes.length > 0 ? (
+          <SelectField label={t("allocations.node")} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
+            <option value="">{t("common.all")}</option>
+            {nodes.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name}
+              </option>
+            ))}
+          </SelectField>
+        ) : null}
+        <SelectField label={t("credentials.allocated")} value={allocated} onChange={(e) => setAllocated(e.target.value)}>
+          <option value="">{t("common.all")}</option>
+          <option value="yes">{t("common.yes")}</option>
+          <option value="no">{t("common.no")}</option>
+        </SelectField>
+      </div>
+
+      <QueryState
+        query={list.query}
+        isEmpty={(d) => d.items.length === 0}
+        empty={
+          <EmptyState
+            title={filtered ? t("common.noMatches") : t("credentials.empty.title")}
+            body={filtered ? undefined : t("credentials.empty.body")}
+            action={
+              filtered ? undefined : (
+                <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
+                  {t("credentials.add")}
+                </Button>
+              )
+            }
+          />
+        }
+      >
+        {() => (
+          <>
+            <Table caption={t("nav.credentials")} columns={columns} rows={list.items} rowKey={(c) => c.id} />
+            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
+          </>
+        )}
+      </QueryState>
+
+      <CredentialFormDialog
+        open={adding}
+        nodes={nodes}
+        onClose={() => setAdding(false)}
+        onSubmit={async (body) => {
+          await api.post<Credential>("/credentials", body);
+          setAdding(false);
+          await refresh();
+        }}
+      />
+      <CredentialFormDialog
+        open={editing !== null}
+        credential={editing ?? undefined}
+        nodes={nodes}
+        onClose={() => setEditing(null)}
+        onSubmit={async (body, version) => {
+          if (!editing) return;
+          const { label, username, secret, note } = body;
+          try {
+            // The secret is replaced only when a new one was typed.
+            await api.patch(`/credentials/${editing.id}`, { version, label, username, note, ...(secret === "" ? {} : { secret }) });
+          } finally {
+            await refresh();
+          }
+          setEditing(null);
+        }}
+      />
+      <ConfirmDialog
+        open={revealing !== null}
+        title={t("credentials.reveal.title", { label: revealing?.credential.label ?? "" })}
+        body={t("credentials.reveal.body", { seconds: SECRET_VISIBLE_MS / 1000 })}
+        confirmLabel={t("secret.reveal")}
+        onCancel={() => {
+          revealing?.reject(new Cancelled());
+          setRevealing(null);
+        }}
+        onConfirm={() => {
+          if (!revealing) return;
+          const { credential, resolve, reject } = revealing;
+          setRevealing(null);
+          withReauth(() => api.post<{ secret: string }>(`/credentials/${credential.id}/reveal-secret`)).then((res) => resolve(res.secret), reject);
+        }}
+      />
+      {reauthDialog}
+      <ConfirmDialog
+        open={removing !== null}
+        title={t("credentials.delete.title", { label: removing?.label ?? "" })}
+        body={t("credentials.delete.body")}
+        confirmLabel={t("common.delete")}
+        danger
+        busy={busy}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (!removing) return;
+          void run(() => api.delete(`/credentials/${removing.id}`)).then(() => setRemoving(null));
+        }}
+      />
+    </div>
+  );
+}

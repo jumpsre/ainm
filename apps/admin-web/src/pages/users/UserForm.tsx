@@ -87,7 +87,10 @@ export function UserFormDialog({
           display_name: form.displayName.trim(),
           expires_at: expiryUnchanged ? (base.expires_at ?? null) : dateInputToIso(form.expires),
           device_limit: limit,
-          traffic_quota_bytes: form.quota.trim() === "" ? null : gibToBytes(form.quota),
+          // Likewise a quota the admin did not touch: the form shows it
+          // in GB to two decimals, and must not save that approximation.
+          traffic_quota_bytes:
+            base !== undefined && form.quota === bytesToGib(base.traffic_quota_bytes) ? (base.traffic_quota_bytes ?? null) : form.quota.trim() === "" ? null : gibToBytes(form.quota),
           note: form.note,
         },
         base?.version ?? 0,

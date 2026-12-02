@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../api/errors";
 import { useT } from "../../i18n";
+import { Cancelled } from "../../lib/cancelled";
 import { Button } from "./Button";
 
 export const SECRET_VISIBLE_MS = 30_000;
@@ -30,7 +31,8 @@ export function SecretField({ onReveal, canReveal }: { onReveal: () => Promise<s
       setSecret(await onReveal());
       setCopied(false);
     } catch (e) {
-      setError(errorMessage(t, e));
+      // Backing out of the confirmation is not a failure.
+      if (!(e instanceof Cancelled)) setError(errorMessage(t, e));
     } finally {
       setBusy(false);
     }

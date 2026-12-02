@@ -85,3 +85,66 @@ export function summary(over: Partial<Schemas["DashboardSummary"]> = {}): Schema
     ...over,
   };
 }
+
+export function ip(over: Partial<Schemas["Ip"]> = {}): Schemas["Ip"] {
+  return {
+    id: id(),
+    address: "203.0.113.10",
+    ip_version: 4,
+    label: "US West 01",
+    country: "US",
+    region: "California",
+    city: "Los Angeles",
+    asn: 64500,
+    isp: "Example Net",
+    ip_type: "residential",
+    node_id: null,
+    node_name: null,
+    status: "available",
+    allocation_mode: "exclusive",
+    allocated_to: null,
+    expires_at: "2027-06-30T23:59:59Z",
+    note: "",
+    version: 2,
+    created_at: "2026-11-01T08:00:00Z",
+    ...over,
+  };
+}
+
+export function node(over: Partial<Schemas["Node"]> = {}): Schemas["Node"] {
+  return {
+    id: id(),
+    name: "us-west-01",
+    group_name: "US",
+    protocol: "vless",
+    server_address: "edge.example.test",
+    server_port: 443,
+    transport: { network: "tcp", security: "reality", sni: "www.example.test", reality_public_key: "pubkey123", reality_short_id: "ab12" },
+    status: "enabled",
+    credential_count: 2,
+    ip_count: 3,
+    expires_at: null,
+    note: "",
+    version: 7,
+    created_at: "2026-11-01T08:00:00Z",
+    ...over,
+  };
+}
+
+export function credential(over: Partial<Schemas["Credential"]> = {}): Schemas["Credential"] {
+  return {
+    id: id(),
+    node_id: id(),
+    node_name: "us-west-01",
+    label: "ada-1",
+    source: "manual",
+    secret_masked: "••••••••",
+    username: null,
+    upstream_state: "unknown",
+    allocated_to: null,
+    note: "",
+    version: 1,
+    created_at: "2026-11-01T08:00:00Z",
+    ...over,
+  };
+}

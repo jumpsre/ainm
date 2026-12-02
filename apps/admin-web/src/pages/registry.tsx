@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import type { MessageKey } from "../i18n";
+import { AllocationsPage } from "./allocations/AllocationsPage";
+import { CredentialsPage } from "./credentials/CredentialsPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { DevicesPage } from "./devices/DevicesPage";
+import { IpImportPage } from "./ips/IpImportPage";
+import { IpsPage } from "./ips/IpsPage";
+import { NodesPage } from "./nodes/NodesPage";
 import { UserDetailPage } from "./users/UserDetailPage";
 import { UsersPage } from "./users/UsersPage";
 
@@ -28,6 +33,11 @@ export const pages: PageEntry[] = [
   { path: "/users", group: "users", label: "nav.users", permission: "user:read", element: <UsersPage /> },
   { path: "/users/:id", label: "nav.users", permission: "user:read", element: <UserDetailPage /> },
   { path: "/devices", group: "users", label: "nav.devices", permission: "device:read", element: <DevicesPage /> },
+  { path: "/ips", group: "resources", label: "nav.ips", permission: "ip:read", element: <IpsPage /> },
+  { path: "/ips/import", label: "nav.ips", permission: "ip:write", element: <IpImportPage /> },
+  { path: "/allocations", group: "resources", label: "nav.allocations", permission: "allocation:read", element: <AllocationsPage /> },
+  { path: "/nodes", group: "resources", label: "nav.nodes", permission: "node:read", element: <NodesPage /> },
+  { path: "/credentials", group: "resources", label: "nav.credentials", permission: "credential:read", element: <CredentialsPage /> },
 ];
 
 export const groupOrder: NavGroup[] = ["overview", "users", "resources", "system"];

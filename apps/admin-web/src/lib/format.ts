@@ -46,6 +46,14 @@ export function isoToDateInput(iso: string | null | undefined): string {
   return iso ? iso.slice(0, 10) : "";
 }
 
+/**
+ * The expiry to save for a date input. A date the admin did not touch is
+ * sent back exactly as the server had it, not moved to the end of its day.
+ */
+export function expiryToSend(input: string, original?: string | null): string | null {
+  return original !== undefined && input === isoToDateInput(original) ? original : dateInputToIso(input);
+}
+
 const GIB = 1024 ** 3;
 
 /** The largest quota the form accepts: far beyond any real one, and exact as a number. */

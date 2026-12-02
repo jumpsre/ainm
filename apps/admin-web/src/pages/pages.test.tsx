@@ -220,6 +220,28 @@ describe("users", () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
+  it("uses a new idempotency key once the admin has changed what is sent", async () => {
+    let attempt = 0;
+    const server = fakeServer({
+      "GET /users": () => ({ body: { items: [], next_cursor: null } }),
+      "POST /users": () => (++attempt === 1 ? apiError("ALREADY_EXISTS", 409) : { status: 201, body: { user: user({ username: "dave2" }), initial_password: "Init-Pass-9482" } }),
+    });
+    const ue = userEvent.setup();
+    renderPage(<UsersPage />, { session: admin, path: "/users" });
+    await screen.findByRole("heading", { name: "No users yet" });
+    await ue.click(screen.getAllByRole("button", { name: "Create user" })[0]!);
+    const dialog = screen.getByRole("dialog", { name: "Create user" });
+    await ue.type(within(dialog).getByLabelText("Username"), "dave");
+    await ue.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByRole("alert");
+    await ue.type(within(dialog).getByLabelText("Username"), "2");
+    await ue.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByTestId("one-time-secret");
+    const keys = server.calls.filter((c) => c.key === "POST /users").map((c) => c.headers.get("Idempotency-Key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it("keeps the form open and says why when creating fails", async () => {
     fakeServer({
       "GET /users": () => ({ body: { items: [], next_cursor: null } }),
@@ -406,6 +428,41 @@ describe("user detail", () => {
     await ue.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.calls.find((c) => c.key === `PATCH /users/${ada.id}`)!.body).toMatchObject({ expires_at: "2027-06-30T08:15:00Z", note: "VIP!" });
+  });
+
+  it("sends a quota the admin did not touch back to the byte", async () => {
+    const odd = { ...ada, traffic_quota_bytes: 1431297720 };
+    const server = fakeServer({ ...base, [`GET /users/${ada.id}`]: () => ({ body: odd }), [`PATCH /users/${ada.id}`]: () => ({ body: odd }) });
+    const ue = userEvent.setup();
+    open();
+    await ue.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit user" });
+    expect(within(dialog).getByLabelText("Traffic quota (GB)")).toHaveValue("1.33");
+    await ue.type(within(dialog).getByLabelText("Note"), "!");
+    await ue.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(server.calls.find((c) => c.key === `PATCH /users/${ada.id}`)!.body).toMatchObject({ traffic_quota_bytes: 1431297720 });
+  });
+
+  it("keeps the new password on screen when the page cannot be refreshed after the reset", async () => {
+    let down = false;
+    fakeServer({
+      ...base,
+      [`GET /users/${ada.id}`]: () => (down ? apiError("SERVICE_UNAVAILABLE", 503) : { body: ada }),
+      [`POST /users/${ada.id}/reset-password`]: () => {
+        down = true;
+        return { body: { initial_password: "New-Pass-1177" } };
+      },
+    });
+    const ue = userEvent.setup();
+    open();
+    await ue.click(await screen.findByRole("button", { name: "Reset password" }));
+    await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset password" }));
+    expect(await screen.findByTestId("one-time-secret")).toHaveTextContent("New-Pass-1177");
+    // The page behind fails to reload; the password is still there, in the only dialog.
+    expect(await screen.findByText("The service is temporarily unavailable.")).toBeInTheDocument();
+    expect(screen.getByTestId("one-time-secret")).toHaveTextContent("New-Pass-1177");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
   it("moves between tabs with the arrow keys, and each tab labels its panel", async () => {

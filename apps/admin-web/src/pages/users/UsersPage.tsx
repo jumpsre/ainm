@@ -12,6 +12,7 @@ import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
 import { useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
+import { useIdempotent } from "../../lib/useIdempotencyKey";
 import { UserStatusBadge } from "./shared";
 import { UserFormDialog } from "./UserForm";
 
@@ -26,14 +27,12 @@ export function UsersPage() {
   const guard = useWriteGuard(canWrite);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  // One key per time the form is opened: a retry after a lost response
-  // returns the first result, with its initial password, instead of failing.
-  const [createKey, setCreateKey] = useState<string | null>(null);
-  const creating = createKey !== null;
-  const setCreating = (open: boolean) => setCreateKey(open ? crypto.randomUUID() : null);
+  const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
+  const idempotent = useIdempotent();
+  const search = useDebounced(q.trim());
 
-  const list = useCursorList<User>("/users", { q: useDebounced(q.trim()), status });
+  const list = useCursorList<User>("/users", { q: search, status });
 
   const columns: Array<Column<User>> = [
     {
@@ -78,10 +77,10 @@ export function UsersPage() {
         isEmpty={(d) => d.items.length === 0}
         empty={
           <EmptyState
-            title={q || status ? t("common.noMatches") : t("users.empty.title")}
-            body={q || status ? undefined : t("users.empty.body")}
+            title={search || status ? t("common.noMatches") : t("users.empty.title")}
+            body={search || status ? undefined : t("users.empty.body")}
             action={
-              q || status ? undefined : (
+              search || status ? undefined : (
                 <Button variant="primary" onClick={() => setCreating(true)} disabledReason={guard}>
                   {t("users.create")}
                 </Button>
@@ -102,11 +101,8 @@ export function UsersPage() {
         open={creating}
         onClose={() => setCreating(false)}
         onSubmit={async (username, fields) => {
-          const res = await api.post<Schemas["UserWithInitialPassword"]>(
-            "/users",
-            { username, ...fields },
-            { headers: { "Idempotency-Key": createKey ?? "" } },
-          );
+          const body = { username, ...fields };
+          const res = await idempotent(body, (key) => api.post<Schemas["UserWithInitialPassword"]>("/users", body, { headers: { "Idempotency-Key": key } }));
           setCreating(false);
           setCreated({ username: res.user.username, password: res.initial_password });
           await queryClient.invalidateQueries();

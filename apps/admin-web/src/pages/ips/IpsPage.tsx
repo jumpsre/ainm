@@ -1,0 +1,282 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api, type Schemas } from "../../api/client";
+import { useCan } from "../../auth/store";
+import { FormDialog } from "../../components/app/FormDialog";
+import { PageHeader } from "../../components/app/PageHeader";
+import { QueryState } from "../../components/app/QueryState";
+import { Button, ConfirmDialog, Drawer, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
+import { useLang, useT, type MessageKey } from "../../i18n";
+import { formatDate, formatDateTime } from "../../lib/format";
+import { useAction, useWriteGuard } from "../../lib/useAction";
+import { useCursorList } from "../../lib/useCursorList";
+import { useDebounced } from "../../lib/useDebounced";
+import { useIdempotent } from "../../lib/useIdempotencyKey";
+import { useNodes } from "../../lib/useNodes";
+import { AllocationStatusBadge } from "../users/shared";
+import { IpFormDialog } from "./IpForm";
+import { ADMIN_IP_STATUSES, IP_STATUSES, IpStatusBadge, ipPlace, type Ip } from "./shared";
+
+type AdminStatus = (typeof ADMIN_IP_STATUSES)[number];
+
+/** Moves an IP to another of the states an admin controls. */
+function StatusDialog({ ip, onClose, onDone }: { ip: Ip | null; onClose: () => void; onDone: () => Promise<void> }) {
+  const t = useT();
+  const [status, setStatus] = useState<AdminStatus | "">("");
+  const [note, setNote] = useState("");
+  const [shown, setShown] = useState(ip);
+  if (ip !== shown) {
+    setShown(ip);
+    setStatus("");
+    setNote("");
+  }
+  return (
+    <FormDialog
+      open={ip !== null}
+      title={t("ips.status.title", { address: ip?.address ?? "" })}
+      invalid={status === ""}
+      onClose={onClose}
+      onSubmit={async () => {
+        if (!ip) return;
+        try {
+          await api.post(`/ips/${ip.id}/status`, { status, note: note.trim() });
+        } finally {
+          await onDone();
+        }
+        onClose();
+      }}
+    >
+      <p className="m-0 text-sm">{t("ips.status.body")}</p>
+      <SelectField label={t("ips.status.new")} value={status} onChange={(e) => setStatus(e.target.value as AdminStatus | "")}>
+        <option value="">{t("common.choose")}</option>
+        {ADMIN_IP_STATUSES.filter((s) => s !== ip?.status).map((s) => (
+          <option key={s} value={s}>
+            {t(`ip.status.${s}` as MessageKey)}
+          </option>
+        ))}
+      </SelectField>
+      <TextField label={t("users.note")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+    </FormDialog>
+  );
+}
+
+/** Who held an IP, and when. */
+function History({ ip, onClose }: { ip: Ip | null; onClose: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const query = useQuery({
+    queryKey: ["/ips", ip?.id, "history"],
+    queryFn: ({ signal }) => api.get<Schemas["AllocationList"]>(`/ips/${ip!.id}/history`, { signal }),
+    enabled: ip !== null,
+  });
+  return (
+    <Drawer open={ip !== null} title={t("ips.history.title", { address: ip?.address ?? "" })} onClose={onClose}>
+      {ip ? (
+        <QueryState query={query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={t("ips.history.empty")} />}>
+          {(data) => (
+            <ul className="m-0 flex list-none flex-col gap-3 p-0">
+              {data.items.map((a) => (
+                <li key={a.id} className="flex flex-col gap-1 border-b border-(--color-border) pb-3 text-sm">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{a.username}</span>
+                    <AllocationStatusBadge status={a.status} />
+                  </span>
+                  <span className="text-xs text-(--color-fg-muted)">{t("ips.history.from", { time: formatDateTime(lang, a.starts_at) })}</span>
+                  {a.revoked_at ? <span className="text-xs text-(--color-fg-muted)">{t("ips.history.until", { time: formatDateTime(lang, a.revoked_at) })}</span> : null}
+                  {a.revoke_reason ? <span className="text-xs">{t("ips.history.reason", { reason: a.revoke_reason })}</span> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </QueryState>
+      ) : null}
+    </Drawer>
+  );
+}
+
+/** The pool of egress IPs that can be allocated to users. */
+export function IpsPage() {
+  const t = useT();
+  const lang = useLang();
+  const queryClient = useQueryClient();
+  const guard = useWriteGuard(useCan("ip:write"));
+  const { run, busy } = useAction();
+  const idempotent = useIdempotent();
+  const nodes = useNodes(useCan("node:read")).data ?? [];
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [country, setCountry] = useState("");
+  const [nodeId, setNodeId] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Ip | null>(null);
+  const [changing, setChanging] = useState<Ip | null>(null);
+  const [removing, setRemoving] = useState<Ip | null>(null);
+  const [history, setHistory] = useState<Ip | null>(null);
+  const search = useDebounced(q.trim());
+  const countryFilter = /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : "";
+  const list = useCursorList<Ip>("/ips", { q: search, status, country: countryFilter, node_id: nodeId });
+  const filtered = Boolean(search || status || countryFilter || nodeId);
+  const refresh = () => queryClient.invalidateQueries();
+
+  const columns: Array<Column<Ip>> = [
+    {
+      key: "address",
+      header: t("ips.address"),
+      cell: (ip) => (
+        <span className="flex flex-col gap-1">
+          <span className="font-mono font-semibold">{ip.address}</span>
+          {ip.label ? <span className="text-xs text-(--color-fg-muted)">{ip.label}</span> : null}
+        </span>
+      ),
+    },
+    { key: "status", header: t("common.status"), cell: (ip) => <IpStatusBadge status={ip.status} /> },
+    { key: "place", header: t("ips.place"), cell: ipPlace, from: "md" },
+    { key: "type", header: t("ips.type"), cell: (ip) => t(`ips.type.${ip.ip_type}` as MessageKey), from: "lg" },
+    { key: "node", header: t("ips.node"), cell: (ip) => ip.node_name ?? "—", from: "md" },
+    {
+      key: "user",
+      header: t("ips.allocatedTo"),
+      cell: (ip) =>
+        ip.allocated_to ? (
+          <Link to={`/users/${ip.allocated_to.user_id}`} className="text-(--color-primary)">
+            {ip.allocated_to.username}
+          </Link>
+        ) : (
+          "—"
+        ),
+    },
+    { key: "expires", header: t("ips.expires"), cell: (ip) => formatDate(lang, ip.expires_at), from: "lg" },
+    {
+      key: "actions",
+      header: t("common.actions"),
+      cell: (ip) => (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setEditing(ip)} disabledReason={guard} aria-label={t("ips.edit.of", { address: ip.address })}>
+            {t("common.edit")}
+          </Button>
+          <Button onClick={() => setChanging(ip)} disabledReason={guard} aria-label={t("ips.status.of", { address: ip.address })}>
+            {t("ips.status.change")}
+          </Button>
+          <Button onClick={() => setHistory(ip)} aria-label={t("ips.history.of", { address: ip.address })}>
+            {t("ips.history")}
+          </Button>
+          <Button onClick={() => setRemoving(ip)} disabledReason={guard} aria-label={t("ips.delete.of", { address: ip.address })}>
+            {t("common.delete")}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={t("nav.ips")}
+        actions={
+          <>
+            {guard ? (
+              <Button disabledReason={guard}>{t("ips.import")}</Button>
+            ) : (
+              <Link to="/ips/import" className="inline-flex min-h-11 items-center rounded-md border border-(--color-border) bg-(--color-surface) px-4 text-sm text-(--color-fg) no-underline">
+                {t("ips.import")}
+              </Link>
+            )}
+            <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
+              {t("ips.add")}
+            </Button>
+          </>
+        }
+      />
+      <div className="flex flex-wrap items-end gap-3">
+        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ips.search.placeholder")} maxLength={100} />
+        <SelectField label={t("common.status")} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">{t("common.all")}</option>
+          {IP_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {t(`ip.status.${s}` as MessageKey)}
+            </option>
+          ))}
+        </SelectField>
+        <TextField label={t("ips.country")} value={country} onChange={(e) => setCountry(e.target.value)} placeholder={t("ips.country.placeholder")} maxLength={2} />
+        {nodes.length > 0 ? (
+          <SelectField label={t("ips.node")} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
+            <option value="">{t("common.all")}</option>
+            {nodes.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name}
+              </option>
+            ))}
+          </SelectField>
+        ) : null}
+      </div>
+
+      <QueryState
+        query={list.query}
+        isEmpty={(d) => d.items.length === 0}
+        empty={
+          <EmptyState
+            title={filtered ? t("common.noMatches") : t("ips.empty.title")}
+            body={filtered ? undefined : t("ips.empty.body")}
+            action={
+              filtered ? undefined : (
+                <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
+                  {t("ips.add")}
+                </Button>
+              )
+            }
+          />
+        }
+      >
+        {() => (
+          <>
+            <Table caption={t("nav.ips")} columns={columns} rows={list.items} rowKey={(ip) => ip.id} />
+            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
+          </>
+        )}
+      </QueryState>
+
+      <IpFormDialog
+        open={adding}
+        nodes={nodes}
+        onClose={() => setAdding(false)}
+        onSubmit={async (address, fields) => {
+          const body = { address, ...fields };
+          await idempotent(body, (key) => api.post<Ip>("/ips", body, { headers: { "Idempotency-Key": key } }));
+          setAdding(false);
+          await refresh();
+        }}
+      />
+      <IpFormDialog
+        open={editing !== null}
+        ip={editing ?? undefined}
+        nodes={nodes}
+        onClose={() => setEditing(null)}
+        onSubmit={async (_address, fields, version) => {
+          if (!editing) return;
+          try {
+            await api.patch(`/ips/${editing.id}`, { version, ...fields });
+          } finally {
+            await refresh();
+          }
+          setEditing(null);
+        }}
+      />
+      <StatusDialog ip={changing} onClose={() => setChanging(null)} onDone={refresh} />
+      <History ip={history} onClose={() => setHistory(null)} />
+      <ConfirmDialog
+        open={removing !== null}
+        title={t("ips.delete.title", { address: removing?.address ?? "" })}
+        body={t("ips.delete.body")}
+        confirmLabel={t("common.delete")}
+        danger
+        busy={busy}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (!removing) return;
+          void run(() => api.delete(`/ips/${removing.id}`), t("ips.deleted")).then(() => setRemoving(null));
+        }}
+      />
+    </div>
+  );
+}
