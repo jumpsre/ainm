@@ -26,3 +26,6 @@
 - M1 后端依赖已预先下载到本机 Go 模块缓存（gin v1.12.0、pgx v5.13.0、x/crypto v0.59.0、pquerna/otp v1.5.0、google/uuid v1.6.0，及其间接依赖）。Codex 沙箱内解析依赖用 `GOFLAGS=-mod=mod GOPROXY=off`，已实测可从缓存离线解析并构建。
 - PostgreSQL 测试镜像 `postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73` 已拉取到本机。
 - Windows 检出曾因 CRLF 使"生成物逐字节比对"失败；仓库已用 `.gitattributes` 统一为 LF。新增的生成物比对测试无需再处理换行。
+
+## 契约解释
+- 契约解释（契约维护者 Claude，2026-12-02，针对 M1-BE2 提出的问题）：`admin-v1.yaml` 开头"改写类请求必须携带 X-CSRF-Token"一句，适用范围是**以会话 Cookie 认证的接口**，即 `security` 为 `session` 的操作（含 x-permission 为 authenticated 或具体权限的全部改写接口，例如 /auth/logout、/auth/password、/auth/reauth、DELETE /auth/sessions/{id}）。`security` 为空（/auth/login）或为 `preauth`（/auth/password/initial、/auth/totp/setup、/auth/totp/confirm、/auth/totp、/auth/recovery）的登录流程接口**不要求** CSRF 令牌：此时还没有会话，令牌首次出现在登录完成后返回的 SessionInfo.csrf_token 中。这些接口的防护依靠：Cookie 为 SameSite=Strict；请求体必须是 `Content-Type: application/json`，否则返回 400（表单类跨站请求因此无法构造）；严格 JSON 解码。CSRF 令牌与会话绑定，随 SessionInfo 返回；缺少或不匹配时返回 403 CSRF_FAILED。前端（M1-FE1，已合并）即按此实现。这是对已冻结契约文字的解释，不改变任何接口的路径、请求体或响应结构；契约文字在下一次契约修订（M2）时改写得更明确。验收条件"改写类请求缺少或带错 X-CSRF-Token 返回 403 CSRF_FAILED"针对的是会话认证的接口。
