@@ -29,3 +29,8 @@
 
 ## 契约解释
 - 契约解释（契约维护者 Claude，2026-12-02，针对 M1-BE2 提出的问题）：`admin-v1.yaml` 开头"改写类请求必须携带 X-CSRF-Token"一句，适用范围是**以会话 Cookie 认证的接口**，即 `security` 为 `session` 的操作（含 x-permission 为 authenticated 或具体权限的全部改写接口，例如 /auth/logout、/auth/password、/auth/reauth、DELETE /auth/sessions/{id}）。`security` 为空（/auth/login）或为 `preauth`（/auth/password/initial、/auth/totp/setup、/auth/totp/confirm、/auth/totp、/auth/recovery）的登录流程接口**不要求** CSRF 令牌：此时还没有会话，令牌首次出现在登录完成后返回的 SessionInfo.csrf_token 中。这些接口的防护依靠：Cookie 为 SameSite=Strict；请求体必须是 `Content-Type: application/json`，否则返回 400（表单类跨站请求因此无法构造）；严格 JSON 解码。CSRF 令牌与会话绑定，随 SessionInfo 返回；缺少或不匹配时返回 403 CSRF_FAILED。前端（M1-FE1，已合并）即按此实现。这是对已冻结契约文字的解释，不改变任何接口的路径、请求体或响应结构；契约文字在下一次契约修订（M2）时改写得更明确。验收条件"改写类请求缺少或带错 X-CSRF-Token 返回 403 CSRF_FAILED"针对的是会话认证的接口。
+
+## 界面设计反馈（产品经理 2026-12-02）
+- Web 管理后台的设计稿：已确认，没有问题。
+- 桌面客户端：第一版颜色偏单调，要求美化并增加科技感。已出第二版（深色为默认：深蓝底与细网格、青蓝紫渐变连接环与光晕、等宽数字出口 IP、分色指标、速率曲线、带状态色条的诊断卡），截图在 GitHub 分支 `design-preview`，画布 https://claude.ai/artifact/C8V57sUDgfhhW1FqKcRpeN 。待产品经理确认。客户端界面在 M3 实现，届时需要为客户端增加相应的设计令牌（青、紫强调色，面板与网格色），并更新 `docs/design/10-ui-ux.md`（M1 期间该文档被锁定）。
+- M1-FE1 审核遗留、需在 M1-FE2 中处理：间距改用令牌刻度并加约束测试；预认证过期时登录各步骤提供回到密码步骤的入口；退出时会话已过期不应提示"退出失败"；圆角语义按设计（输入 4、卡片 8、面板 12）；README 关于尺寸约束的说法改准确。
