@@ -29,6 +29,7 @@ type penalty struct {
 type limiter struct {
 	mu      sync.Mutex
 	entries map[string]penalty
+	active  map[string]chan struct{}
 	sweep   time.Time
 }
 
@@ -45,6 +46,45 @@ func (l *limiter) deadline(account, ip string) time.Time {
 		return ipDeadline
 	}
 	return accountDeadline
+}
+
+// Serialize password attempts sharing either dimension. The service-wide
+// admission bound also covers requests waiting on the expensive hash workers.
+func (l *limiter) acquire(ctx context.Context, account, ip string) (func(), error) {
+	keys := []string{"account/" + strings.ToLower(account), "ip/" + ip}
+	for {
+		l.mu.Lock()
+		var busy chan struct{}
+		for _, key := range keys {
+			if busy = l.active[key]; busy != nil {
+				break
+			}
+		}
+		if busy == nil {
+			if l.active == nil {
+				l.active = make(map[string]chan struct{})
+			}
+			done := make(chan struct{})
+			for _, key := range keys {
+				l.active[key] = done
+			}
+			l.mu.Unlock()
+			return func() {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				for _, key := range keys {
+					delete(l.active, key)
+				}
+				close(done)
+			}, nil
+		}
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-busy:
+		}
+	}
 }
 func waitUntil(ctx context.Context, deadline time.Time) error {
 	if delay := time.Until(deadline); delay > 0 {
@@ -122,7 +162,7 @@ func length(s string, min, max int) bool {
 	return n >= min && n <= max && !strings.ContainsRune(s, 0)
 }
 func strong(s string) bool {
-	return length(s, 10, 256) && len(strings.TrimSpace(s)) > 0 && !slices.Contains([]string{"password123", "password1234", "1234567890", "qwerty12345", "administrator", "letmein12345", "12345678901", "123456789012", "qwertyuiop"}, strings.ToLower(s))
+	return length(s, 10, 256) && len(strings.TrimSpace(s)) > 0 && !slices.Contains([]string{"password123", "password1234", "1234567890", "qwerty12345", "administrator", "letmein12345", "12345678901", "123456789012", "qwertyuiop", "password12345", "admin123456", "welcome123", "iloveyou123", "changeme123", "letmein1234", "password123!"}, strings.ToLower(s))
 }
 
 const logSQL = `INSERT INTO login_logs(id,subject_type,subject_id,login_name,result,reason,source_ip,user_agent) VALUES ($1,'admin',$2,$3,$4,$5,$6,$7)`
@@ -160,6 +200,17 @@ func (s *Service) login(r *Request) (any, error) {
 	if !length(body.Username, 1, 64) || !length(body.Password, 1, 256) {
 		return nil, invalid
 	}
+	select {
+	case s.loginSlots <- struct{}{}:
+		defer func() { <-s.loginSlots }()
+	default:
+		return nil, problem{429, "RATE_LIMITED"}
+	}
+	release, err := s.limits.acquire(r, body.Username, r.C.ClientIP())
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	r.loginName = body.Username
 	if err = s.limits.begin(r); err != nil {
 		return nil, err
@@ -246,7 +297,7 @@ func (s *Service) initial(r *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !strong(body.Password) {
+	if !strong(body.Password) || strings.EqualFold(body.Password, r.Admin.Username) {
 		return nil, invalid
 	}
 	var old string

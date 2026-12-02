@@ -14,14 +14,34 @@ import (
 // Changes explicitly lists fields safe to serialize. Raw request bodies,
 // free-form notes, credential material and nested objects cannot be passed.
 type Changes struct {
+	*SystemSettings
+	Export *ExportSummary `json:"export,omitempty"`
 	// A present outer pointer records an expiry change, including clearing it.
 	ExpiresAt          **time.Time `json:"expires_at,omitempty"`
 	Unchanged          bool        `json:"unchanged,omitempty"`
 	Status             string      `json:"status,omitempty"`
 	Version            int64       `json:"version,omitempty"`
 	MustChangePassword *bool       `json:"must_change_password,omitempty"`
+	Roles              []string    `json:"roles,omitempty"`
+	Source             string      `json:"source,omitempty"`
+	DeviceLimit        *int        `json:"device_limit,omitempty"`
+	DisplayName        *string     `json:"display_name,omitempty"`
+	TOTPEnabled        *bool       `json:"totp_enabled,omitempty"`
 	Role               string      `json:"role,omitempty"`
 	Default            *bool       `json:"is_default,omitempty"`
+}
+
+type SystemSettings struct {
+	SiteName            string `json:"site_name"`
+	ExpiryReminderDays  int    `json:"expiry_reminder_days"`
+	RevokeAlertMinutes  int    `json:"revoke_alert_minutes"`
+	UserIPRetentionDays int    `json:"user_ip_retention_days"`
+}
+type ExportSummary struct {
+	From   *string `json:"from,omitempty"`
+	To     *string `json:"to,omitempty"`
+	Action *string `json:"action,omitempty"`
+	Rows   int     `json:"rows"`
 }
 
 type Event struct {

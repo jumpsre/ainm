@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"io"
@@ -42,6 +43,7 @@ type Service struct {
 	dummyHash       string
 	limits          limiter
 	now             func() time.Time
+	loginSlots      chan struct{}
 	passwordWorkers chan struct{}
 }
 
@@ -79,6 +81,10 @@ type Request struct {
 	failureDeadline time.Time
 	signedIn        bool
 }
+
+// CSVRows holds a bounded result set, encoded only after the transaction commits.
+type CSVRows [][]string
+
 type Handler func(*Request) (any, error)
 type problem struct {
 	status int
@@ -107,7 +113,7 @@ var credentials = problem{401, "INVALID_CREDENTIALS"}
 var badCode = problem{401, "TOTP_INVALID"}
 
 func Register(router *gin.Engine, pool *pgxpool.Pool, cfg config.Service) *Service {
-	s := &Service{pool: pool, secrets: cfg.Secrets, secure: cfg.CookieSecure, dummyHash: HashPassword(rand.Text()), now: time.Now, passwordWorkers: make(chan struct{}, 2)}
+	s := &Service{pool: pool, secrets: cfg.Secrets, secure: cfg.CookieSecure, dummyHash: HashPassword(rand.Text()), now: time.Now, loginSlots: make(chan struct{}, 18), passwordWorkers: make(chan struct{}, 2)}
 	g := router.Group("/admin/v1")
 	g.POST("/auth/login", s.wrap("public", "", false, 200, s.login))
 	for _, route := range []struct {
@@ -174,7 +180,19 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 							return denied
 						}
 						resource, _, _ := strings.Cut(permission, ":")
-						return r.Audit(c.Request.Method+" "+c.FullPath(), resource, c.Param("id"), "failure", nil, nil)
+						action := c.Request.Method + " " + c.FullPath()
+						if resource == "user" || resource == "device" {
+							op := "update"
+							if c.Request.Method == "POST" {
+								op = "create"
+								if c.Param("id") != "" {
+									path := c.FullPath()
+									op = path[strings.LastIndex(path, "/")+1:]
+								}
+							}
+							action = resource + "." + op
+						}
+						return r.Audit(action, resource, c.Param("id"), "failure", nil, nil)
 					}
 					if fresh && !r.recent {
 						return problem{403, "REAUTH_REQUIRED"}
@@ -232,7 +250,14 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 		for _, cookie := range r.cookies {
 			http.SetCookie(c.Writer, cookie)
 		}
-		if status == 204 {
+		if records, ok := body.(CSVRows); ok {
+			c.Header("Content-Disposition", `attachment; filename="audit.csv"`)
+			c.Header("Content-Type", "text/csv; charset=utf-8")
+			c.Status(status)
+			if err := csv.NewWriter(c.Writer).WriteAll(records); err != nil {
+				c.Abort()
+			}
+		} else if status == 204 {
 			c.Status(status)
 		} else {
 			c.JSON(status, body)

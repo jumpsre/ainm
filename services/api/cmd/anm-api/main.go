@@ -20,6 +20,8 @@ import (
 	"github.com/jumpsre/ainm/services/api/internal/inventory"
 	"github.com/jumpsre/ainm/services/api/internal/jobs"
 	"github.com/jumpsre/ainm/services/api/internal/policy"
+	"github.com/jumpsre/ainm/services/api/internal/reporting"
+	"github.com/jumpsre/ainm/services/api/internal/settings"
 	"github.com/jumpsre/ainm/services/api/internal/users"
 )
 
@@ -112,6 +114,8 @@ func serve(ctx context.Context) error {
 	inventory.Register(handler, sessions, cfg.Secrets)
 	allocation.Register(handler, sessions)
 	policy.Register(handler, sessions)
+	reporting.Register(handler, sessions)
+	settings.Register(handler, sessions)
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() { defer close(workerDone); jobs.Run(workerCtx, pool) }()

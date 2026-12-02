@@ -2,6 +2,7 @@ package auth
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -37,7 +38,7 @@ func (s *Service) password(r *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b.Current == nil || !length(*b.Current, 0, 256) || !strong(b.New) || *b.Current == b.New {
+	if b.Current == nil || !length(*b.Current, 0, 256) || !strong(b.New) || strings.EqualFold(b.New, r.Admin.Username) || *b.Current == b.New {
 		return nil, invalid
 	}
 	if err = s.checkPassword(r, *b.Current); err != nil {

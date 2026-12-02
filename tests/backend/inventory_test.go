@@ -27,6 +27,7 @@ import (
 
 type payload = map[string]any
 type inventoryAPI struct {
+	instance                               testpg.Instance
 	t                                      *testing.T
 	db                                     *pgx.Conn
 	endpoint, password, admin, token, csrf string
@@ -59,7 +60,7 @@ func inventoryFixture(t *testing.T) *inventoryAPI {
 	conn, e := pgx.Connect(t.Context(), instance.URL)
 	check(t, e)
 	t.Cleanup(func() { conn.Close(context.Background()) })
-	f := &inventoryAPI{t: t, db: conn, client: &http.Client{Timeout: 5 * time.Second}, endpoint: "http://" + addr + "/admin/v1", password: strings.TrimSpace(string(password)), token: rand.Text()}
+	f := &inventoryAPI{instance: instance, t: t, db: conn, client: &http.Client{Timeout: 5 * time.Second}, endpoint: "http://" + addr + "/admin/v1", password: strings.TrimSpace(string(password)), token: rand.Text()}
 	check(t, conn.QueryRow(t.Context(), "SELECT id::text FROM admins WHERE username='admin'").Scan(&f.admin))
 	hash := sha256.Sum256([]byte(f.token))
 	csrf := sha256.Sum256([]byte("csrf/" + f.token))
@@ -213,6 +214,7 @@ func TestInventoryAPI(t *testing.T) {
 	np := "/nodes/" + node["id"].(string)
 	f.call("PATCH", np, payload{"version": 1, "transport": payload{"network": "invalid", "secret": secretA}}, 400, "VALIDATION_FAILED")
 	f.call("PATCH", np, payload{"version": 1, "group_name": "test"}, 200, "")
+	f.assertDB("SELECT count(*)=1 FROM audit_logs WHERE action='node.update' AND resource_id=$1 AND result='success'", node["id"])
 	f.call("PATCH", np, payload{"version": 1}, 409, "VERSION_CONFLICT")
 	f.call("GET", np, nil, 200, "")
 	f.call("GET", "/nodes?q="+secretA, nil, 200, "")

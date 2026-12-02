@@ -25,7 +25,7 @@ const holder = "(SELECT json_build_object('allocation_id',a.id,'user_id',u.id,'u
 
 var ips = resource{"ip", "ip_resources", "/ips", `SELECT i.id,host(i.address) AS address,i.ip_version,i.label,i.country,i.region,i.city,i.asn,i.isp,i.ip_type,i.node_id,n.name AS node_name,i.status,i.allocation_mode,` + holder + `a.ip_id=i.id) AS allocated_to,i.expires_at,i.note,i.version,i.created_at FROM ip_resources i LEFT JOIN nodes n ON i.node_id=n.id`, "concat_ws(' ',v.address,v.label,v.country,v.region,v.city,v.isp,v.node_name)"}
 var nodes = resource{"node", "nodes", "/nodes", `SELECT n.id,n.name,n.group_name,n.protocol,n.server_address,n.server_port,n.transport,n.status,n.expires_at,n.note,n.version,n.created_at,
- (SELECT count(*) FROM proxy_credentials c WHERE c.node_id=n.id AND c.deleted_at IS NULL) AS credential_count,
+ (SELECT count(*) FROM proxy_credentials c WHERE c.node_id=n.id) AS credential_count,
  (SELECT count(*) FROM ip_resources i WHERE i.node_id=n.id) AS ip_count FROM nodes n`, "concat_ws(' ',v.name,v.group_name,v.server_address)"}
 var credentials = resource{"credential", "proxy_credentials", "/credentials", `SELECT c.id,c.node_id,n.name AS node_name,c.label,c.source,'********' AS secret_masked,c.username,c.upstream_state,` + holder + `a.credential_id=c.id) AS allocated_to,c.note,c.version,c.created_at FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE c.deleted_at IS NULL`, "concat_ws(' ',v.label,v.username,v.node_name)"}
 var invalid = auth.Problem(400, "VALIDATION_FAILED")
@@ -170,8 +170,9 @@ func (k resource) page(r *request) (any, error) {
 	return gin.H{"items": items, "next_cursor": next}, rows.Err()
 }
 func history(r *request, id uuid.UUID) (any, error) {
-	if _, e := ips.lock(r, id); e != nil {
-		return nil, e
+	var exists int
+	if e := r.Tx.QueryRow(r, "SELECT 1 FROM ip_resources WHERE id=$1", id).Scan(&exists); e != nil {
+		return nil, sqlError(e)
 	}
 	rows, e := r.Tx.Query(r, "SELECT row_to_json(v) FROM ("+allocation.Projection+") v WHERE v.ip_id=$1 AND v.status IN ('active','revoking','expired','revoked') ORDER BY v.id DESC", id)
 	if e != nil {

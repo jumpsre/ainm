@@ -360,6 +360,12 @@ func TestAdminAuthenticationAndManagement(t *testing.T) {
 	op.call("DELETE", "/auth/sessions/"+b.sessionID(), nil, 404, "NOT_FOUND")
 	target := "/admins/" + operator.id
 	b.call("PUT", target+"/roles", object{"roles": []string{"auditor"}}, 200, "")
+	for _, event := range []struct{ action, actor string }{{"auth.totp_confirm", operator.id}, {"auth.totp", root.id}, {"auth.recovery", root.id}, {"admin.set_roles", root.id}} {
+		var found bool
+		if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM audit_logs WHERE action=$1 AND actor_id=$2 AND result='success')", event.action, event.actor).Scan(&found); err != nil || !found {
+			t.Fatalf("missing %s: %v", event.action, err)
+		}
+	}
 	updated := op.call("GET", "/auth/me", nil, 200, "")
 	if !slices.Contains(updated["permissions"].([]any), any("audit:export")) {
 		t.Fatal("role change not effective on existing session")

@@ -116,6 +116,13 @@ func deviceAction(action string) auth.Handler {
 		case "unbind":
 			after.Status = "unbound"
 		}
+		if after.Status == before.Status {
+			after.Unchanged = true
+			if err = r.Audit("device."+action, "device", id.String(), "success", &before, &after); err != nil {
+				return nil, err
+			}
+			return record(r, deviceList, "d.id=$1", id)
+		}
 		after.Version++
 		_, err = r.Tx.Exec(r, "UPDATE devices SET status=$2,version=version+1,updated_at=now() WHERE id=$1", id, after.Status)
 		if err != nil {

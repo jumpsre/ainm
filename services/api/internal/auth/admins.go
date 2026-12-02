@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jumpsre/ainm/services/api/internal/audit"
 )
 
 func (s *Service) roles(r *Request) (any, error) {
@@ -86,7 +87,7 @@ func (s *Service) create(r *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return gin.H{"admin": a, "initial_password": password}, r.event("admin.create", "admin", id)
+	return gin.H{"admin": a, "initial_password": password}, r.Audit("admin.create", "admin", id.String(), "success", nil, &audit.Changes{Roles: a.Roles, Status: a.Status})
 }
 func protectLast(r *Request, a Admin) error {
 	if a.Status != "active" || !slices.Contains(a.Roles, "super_admin") {
@@ -123,6 +124,7 @@ func (s *Service) setRoles(r *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	before := &audit.Changes{Roles: a.Roles}
 	if err = replaceRoles(r, a.ID, b.Roles); err != nil {
 		return nil, err
 	}
@@ -138,7 +140,7 @@ func (s *Service) setRoles(r *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a, r.event("admin.set_roles", "admin", a.ID)
+	return a, r.Audit("admin.set_roles", "admin", a.ID.String(), "success", before, &audit.Changes{Roles: a.Roles})
 }
 func (s *Service) enable(r *Request) (any, error)  { return setStatus(r, "active") }
 func (s *Service) disable(r *Request) (any, error) { return setStatus(r, "disabled") }
@@ -161,8 +163,9 @@ func setStatus(r *Request, status string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	before := &audit.Changes{Status: a.Status}
 	a.Status = status
-	return a, r.event(action, "admin", a.ID)
+	return a, r.Audit(action, "admin", a.ID.String(), "success", before, &audit.Changes{Status: a.Status})
 }
 func (s *Service) reset(r *Request) (any, error) {
 	a, err := targetAdmin(r)
@@ -179,5 +182,6 @@ func (s *Service) reset(r *Request) (any, error) {
 	if err = revokeAll(r, a.ID); err != nil {
 		return nil, err
 	}
-	return gin.H{"initial_password": password}, r.event("admin.reset_credentials", "admin", a.ID)
+	enabled, change := false, true
+	return gin.H{"initial_password": password}, r.Audit("admin.reset_credentials", "admin", a.ID.String(), "success", &audit.Changes{TOTPEnabled: &a.Enabled}, &audit.Changes{TOTPEnabled: &enabled, MustChangePassword: &change})
 }

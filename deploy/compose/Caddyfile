@@ -1,0 +1,18 @@
+{$ADMIN_DOMAIN} {
+ header {
+  Strict-Transport-Security "max-age=31536000"
+  X-Content-Type-Options nosniff
+  X-Frame-Options DENY
+  Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  Referrer-Policy no-referrer
+ }
+ @api path /healthz /admin/v1/*
+ handle @api {
+  reverse_proxy api:8080
+ }
+ handle {
+  root * /srv/admin
+  try_files {path} /index.html
+  file_server
+ }
+}

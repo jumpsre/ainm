@@ -102,7 +102,11 @@ func update(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	before, err := lock(r, "users", id)
+	var before audit.Changes
+	var expiry *time.Time
+	err = r.Tx.QueryRow(r, "SELECT status,version,display_name,device_limit,expires_at FROM users WHERE id=$1 FOR UPDATE", id).Scan(&before.Status, &before.Version, &before.DisplayName, &before.DeviceLimit, &expiry)
+	before.ExpiresAt = &expiry
+	err = dbError(err)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +125,15 @@ func update(r *request) (any, error) {
 	}
 	after := before
 	after.Version++
+	if raw["display_name"] != nil {
+		after.DisplayName = &f.Display
+	}
+	if raw["expires_at"] != nil {
+		after.ExpiresAt = &f.Expires
+	}
+	if raw["device_limit"] != nil {
+		after.DeviceLimit = &f.Limit
+	}
 	if err = r.Audit("user.update", "user", id.String(), "success", &before, &after); err != nil {
 		return nil, err
 	}

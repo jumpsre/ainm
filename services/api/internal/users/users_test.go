@@ -270,6 +270,9 @@ func versions(f fixture) {
 	f.call("POST", "/users", object{"username": "occupied", "email": "occupied@example.org"}, "", 201, "")
 	f.call("PATCH", path, object{"version": 1, "email": "OCCUPIED@example.org"}, "", 409, "ALREADY_EXISTS")
 	updated := f.call("PATCH", path, object{"version": 1, "email": nil, "note": "edited"}, "", 200, "")
+	for _, action := range []string{"user.create", "user.update"} {
+		f.check("SELECT count(*)=1 FROM audit_logs WHERE action=$1 AND resource_id=$2 AND result='success'", action, user["id"])
+	}
 	if updated["email"] != nil || updated["note"] != "edited" || updated["device_limit"] != 5.0 || updated["traffic_quota_bytes"] != 0.0 || updated["version"] != 2.0 {
 		f.Fatal("invalid patch semantics")
 	}
@@ -300,6 +303,9 @@ func lifecycle(f fixture) {
 	f.call("POST", "/devices/"+one+"/enable", nil, "", 200, "")
 	s1 = f.session(user, one)
 	f.call("POST", "/devices/"+one+"/unbind", nil, "", 200, "")
+	for _, action := range []string{"device.disable", "device.unbind"} {
+		f.check("SELECT count(*)=1 FROM audit_logs WHERE action=$1 AND resource_id=$2 AND result='success'", action, one)
+	}
 	f.check("SELECT revoked_at IS NOT NULL FROM user_sessions WHERE id=$1", s1)
 	if f.call("GET", path, nil, "", 200, "")["device_count"] != 1.0 {
 		f.Fatal("unbound device retained slot")

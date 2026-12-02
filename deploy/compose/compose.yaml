@@ -1,0 +1,97 @@
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_DB: anm
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets: [db_owner_password, db_api_password]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./init.sql.sh:/docker-entrypoint-initdb.d/10-login.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "anm"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  migrate:
+    build: &maintenance_build
+      context: ../../services/api
+      target: maintenance
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: &maintenance_env
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: ${ANM_DB_NAME:-anm}
+      ANM_DATABASE_URL: postgres://postgres@postgres/${ANM_DB_NAME:-anm}?sslmode=disable
+    entrypoint: ["/bin/bash", "/maintenance.sh"]
+    command: ["migrate"]
+    secrets: [db_owner_password, backup_key]
+    volumes: &backup_volumes
+      - backups:/backups
+      - ./maintenance.sh:/maintenance.sh:ro
+    read_only: true
+    tmpfs: [/tmp]
+  backup:
+    build: *maintenance_build
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment: *maintenance_env
+    entrypoint: ["/bin/bash", "/maintenance.sh"]
+    command: ["daily"]
+    secrets: [db_owner_password, backup_key]
+    volumes: *backup_volumes
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+  api:
+    build: ../../services/api
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      ANM_DATABASE_URL: postgres://anm_service@postgres/${ANM_DB_NAME:-anm}?sslmode=disable
+      ANM_MASTER_KEY_FILE: /run/secrets/master_key
+      ANM_TRUSTED_PROXIES: ${CADDY_IP:-172.28.71.2}
+    secrets: [db_api_password, master_key]
+    entrypoint: ["/bin/sh", "/app-entry.sh"]
+    volumes: ["./app-entry.sh:/app-entry.sh:ro"]
+    command: ["serve"]
+    read_only: true
+    tmpfs: [/tmp]
+    networks:
+      default: {}
+      edge: {ipv4_address: "${API_IP:-172.28.71.3}"}
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["80:80", "443:443"]
+    environment:
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?set admin domain}
+    networks:
+      edge: {ipv4_address: "${CADDY_IP:-172.28.71.2}"}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${ADMIN_DIST:?set admin build directory}:/srv/admin:ro
+      - caddy_data:/data
+      - caddy_config:/config
+networks:
+  default: {internal: true}
+  edge:
+    ipam:
+      config: [{subnet: "${EDGE_SUBNET:-172.28.71.0/24}"}]
+volumes:
+  backups: {}
+  database: {}
+  caddy_data: {}
+  caddy_config: {}
+secrets:
+  db_owner_password: {file: "${SECRETS_DIR:?set secrets directory}/db_owner_password"}
+  db_api_password: {file: "${SECRETS_DIR}/db_api_password"}
+  backup_key: {file: "${SECRETS_DIR}/backup_key"}
+  master_key: {file: "${SECRETS_DIR}/master_key"}

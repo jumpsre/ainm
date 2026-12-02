@@ -50,7 +50,7 @@ func (k resource) create(env *secret.Envelope) auth.Handler {
 			if op == "createIp" && bytes.Equal(stored, hash[:]) {
 				return response, nil
 			}
-			return nil, duplicate
+			return nil, auth.ProblemWithDetails(409, "ALREADY_EXISTS", map[string]string{"field": "Idempotency-Key"})
 		}
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return nil, e
@@ -60,7 +60,7 @@ func (k resource) create(env *secret.Envelope) auth.Handler {
 			return nil, e
 		}
 		_, e = r.Tx.Exec(r, "INSERT INTO idempotency_keys(admin_id,key,operation,request_hash,response_status,response_body) VALUES($1,$2,'createIp',$3,201,$4)", r.Admin.ID, keys[0], hash[:], result)
-		return result, e
+		return result, sqlError(e)
 	}
 }
 func (k resource) insert(r *request, env *secret.Envelope, f fields) (any, error) {
@@ -133,6 +133,10 @@ func (k resource) lock(r *request, id uuid.UUID) (audit.Changes, error) {
 	}
 	var current audit.Changes
 	e := r.Tx.QueryRow(r, "SELECT "+status+",version FROM "+k.table+" WHERE id=$1"+extra+" FOR UPDATE", id).Scan(&current.Status, &current.Version)
+	if k == credentials {
+		current.Source = current.Status
+		current.Status = ""
+	}
 	return current, sqlError(e)
 }
 func (k resource) edit(env *secret.Envelope) identified {
@@ -165,7 +169,7 @@ func (k resource) edit(env *secret.Envelope) identified {
 				}
 			}
 		case credentials:
-			if old.Status != "manual" {
+			if old.Source != "manual" {
 				return nil, inUse
 			}
 			var protocol string
@@ -288,6 +292,9 @@ func changeStatus(r *request, id uuid.UUID) (any, error) {
 	if json.Unmarshal(raw["status"], &status) != nil || string(raw["status"]) == "null" {
 		return nil, invalid
 	}
+	if !adminState(status) && !oneOf(status, "expired allocated") {
+		return nil, invalid
+	}
 	if !adminState(status) {
 		return nil, transition
 	}
@@ -308,7 +315,16 @@ func changeStatus(r *request, id uuid.UUID) (any, error) {
 	}
 	// Allocation and expiry have their own lifecycles. An operator can
 	// disable or flag an allocated exit without releasing the allocation.
-	if old.Status == "expired" || old.Status == "allocated" && !oneOf(status, "abnormal disabled") {
+	if old.Status == "expired" {
+		var renewed bool
+		if e = r.Tx.QueryRow(r, "SELECT expires_at IS NULL OR expires_at>now() FROM ip_resources WHERE id=$1", id).Scan(&renewed); e != nil {
+			return nil, e
+		}
+		if !renewed {
+			return nil, transition
+		}
+	}
+	if old.Status == "allocated" && !oneOf(status, "abnormal disabled") {
 		return nil, transition
 	}
 	if status == "pending_check" || status == "available" {
@@ -335,7 +351,7 @@ func (k resource) remove(r *request, id uuid.UUID) (any, error) {
 		if e != nil {
 			return nil, e
 		}
-		if held || before.Status != "manual" {
+		if held || before.Source != "manual" {
 			return nil, inUse
 		}
 		if history {

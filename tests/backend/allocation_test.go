@@ -95,6 +95,9 @@ func TestAllocationLifecycle(t *testing.T) {
 	f.call("POST", path+"/set-default", nil, 200, "")
 	f.version(user, 5)
 	f.call("POST", path+"/revoke", payload{"reason": "closed"}, 200, "")
+	for _, action := range []string{"allocation.create", "allocation.revoke"} {
+		f.assertDB("SELECT count(*)=1 FROM audit_logs WHERE action=$1 AND resource_id=$2 AND result='success'", action, old)
+	}
 	f.version(user, 6)
 	f.assertDB("SELECT a.status='revoking' AND i.status='allocated' FROM ip_allocations a JOIN ip_resources i ON i.id=a.ip_id WHERE a.id=$1", old)
 	f.call("POST", "/allocations", input, 409, "IP_ALREADY_ALLOCATED")
