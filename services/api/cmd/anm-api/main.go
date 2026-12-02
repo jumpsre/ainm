@@ -102,6 +102,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	auth.Register(handler, pool, cfg)
 	server := http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
