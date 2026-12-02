@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jumpsre/ainm/services/api/internal/allocation"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
 )
 
@@ -24,13 +25,7 @@ const deviceList = `SELECT d.id,d.user_id,u.username,d.name,d.os,d.arch,d.client
  (d.status='active' AND u.status='active' AND coalesce(d.last_seen_at>=now()-interval '5 minutes',false)) AS online,
  d.last_seen_at,d.created_at FROM devices d JOIN users u ON u.id=d.user_id`
 
-const allocationList = `SELECT a.id,a.user_id,u.username,a.ip_id,host(i.address) AS ip_address,
- a.node_id,n.name AS node_name,a.credential_id,c.label AS credential_label,c.source AS credential_source,
- a.mode,a.status,a.is_default,a.starts_at,a.expires_at,actor.username AS allocated_by,a.revoked_at,a.revoke_reason,
- witness.username AS upstream_disabled_confirmed_by,a.upstream_disabled_attested_at AS upstream_disabled_confirmed_at
- FROM ip_allocations a JOIN users u ON u.id=a.user_id JOIN ip_resources i ON i.id=a.ip_id
- JOIN nodes n ON n.id=a.node_id JOIN proxy_credentials c ON c.id=a.credential_id
- JOIN admins actor ON actor.id=a.allocated_by LEFT JOIN admins witness ON witness.id=a.upstream_disabled_attested_by`
+const allocationList = allocation.Projection
 
 func getUser(r *request) (any, error) {
 	id, err := target(r)
