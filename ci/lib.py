@@ -2,9 +2,11 @@
 executable architecture detection and hashing. Standard library only."""
 import gzip
 import hashlib
+import json
 import os
 import re
 import shutil
+import subprocess
 import struct
 import tarfile
 from pathlib import Path
@@ -204,6 +206,137 @@ def ensure_go():
     if d:
         os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
         print(f"using the Go toolchain in {d}", flush=True)
+
+
+# The lock files whose tools run on Node.js in the Linux amd64 checks.
+NODE_LOCK_FILES = ("apps/admin-web/package-lock.json", "tests/e2e/package-lock.json")
+
+_COMPARATOR = re.compile(r"\s*(\^|~|>=|<=|>|<|=)?\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+
+
+def parse_node_version(text):
+    """`v22.14.0` or `22.14.0` as a tuple, or None when it is not a version."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text.strip())
+    return tuple(int(g) for g in m.groups()) if m else None
+
+
+def satisfies(version, expression):
+    """Whether a version is in an npm range such as `^20.19.0 || >=22.12.0`.
+
+    Understands what the lock files use: alternatives joined by `||`, each a
+    set of comparators (`^`, `~`, `>=`, `>`, `<=`, `<`, `=` or none) on full or
+    partial versions, and `*`. Anything else is an error, not a guess.
+    """
+    for alternative in expression.split("||"):
+        text = alternative.strip()
+        if text in ("", "*"):
+            return True
+        position, holds = 0, True
+        while position < len(text):
+            m = _COMPARATOR.match(text, position)
+            require(m is not None and m.end() > position, f"cannot read the Node.js range {expression!r}")
+            position = m.end()
+            operator = m.group(1) or "="
+            given = [int(g) for g in m.groups()[1:] if g is not None]
+            low = tuple(given + [0] * (3 - len(given)))
+            if operator in ("=", "^", "~"):
+                if operator == "=" or len(given) == 1:
+                    # `20` and `~20` mean any 20.x; so does `^20`.
+                    keep = len(given) if operator == "=" else 1
+                elif operator == "~":
+                    keep = 2
+                else:
+                    # A caret keeps the leftmost non-zero part.
+                    keep = next((i + 1 for i, part in enumerate(low) if part), 3)
+                holds = holds and version >= low and version[:keep] == low[:keep]
+            else:
+                holds = holds and {">=": version >= low, ">": version > low, "<=": version <= low, "<": version < low}[operator]
+        if holds:
+            return True
+    return False
+
+
+def node_ranges(root=None):
+    """Every Node.js range the tools in the lock files declare, without repeats."""
+    root = Path(__file__).resolve().parent.parent if root is None else Path(root)
+    ranges = set()
+    for name in NODE_LOCK_FILES:
+        path = root / name
+        require(path.is_file(), f"{name} is missing")
+        for package in json.loads(path.read_text(encoding="utf-8")).get("packages", {}).values():
+            engines = package.get("engines")
+            if isinstance(engines, dict) and isinstance(engines.get("node"), str):
+                ranges.add(engines["node"])
+    require(ranges, "the lock files declare no Node.js range")
+    return sorted(ranges)
+
+
+def node_accepted(version, ranges):
+    """Whether every tool accepts the version."""
+    return version is not None and all(satisfies(version, r) for r in ranges)
+
+
+def node_version(executable):
+    """The version a `node` executable reports, or None when it cannot be asked."""
+    try:
+        done = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return parse_node_version(done.stdout) if done.returncode == 0 else None
+
+
+def node_bin_dir(environ=None, which=shutil.which, version_of=node_version, listdir=os.listdir, isfile=os.path.isfile, ranges=None):
+    """The directory of a Node.js that every tool in the lock files accepts,
+    or None when the `node` on PATH already is one.
+
+    The tools do not agree on one lower bound: several accept only certain
+    lines of Node.js (for instance 22 from 22.22.2, 24 from 24.15, not 23).
+    So a version is accepted only if it is inside every declared range.
+
+    GitHub's runners keep several Node.js versions in the tool cache, as
+    $RUNNER_TOOL_CACHE/node/<version>/<arch>/bin, and put one of them on
+    PATH; which one changes with the runner image. The newest accepted one
+    in the cache is used when the one on PATH is not accepted.
+    """
+    environ = os.environ if environ is None else environ
+    ranges = node_ranges() if ranges is None else ranges
+    on_path = which("node")
+    if on_path and node_accepted(version_of(on_path), ranges):
+        return None
+    found, seen = [], []
+    cache = environ.get("RUNNER_TOOL_CACHE")
+    if cache:
+        base = os.path.join(cache, "node")
+        try:
+            versions = listdir(base)
+        except OSError:
+            versions = []
+        for name in versions:
+            version = parse_node_version(name)
+            if version is None:
+                continue
+            seen.append(name)
+            if not node_accepted(version, ranges):
+                continue
+            try:
+                arches = sorted(listdir(os.path.join(base, name)))
+            except OSError:
+                continue
+            for arch in arches:
+                d = os.path.join(base, name, arch, "bin")
+                if isfile(os.path.join(d, "node")):
+                    found.append((version, d))
+    have = f"on PATH: {version_of(on_path) if on_path else None}; in the tool cache: {', '.join(sorted(seen)) or 'none'}"
+    require(found, f"no Node.js that every tool of the lock files accepts ({have})")
+    return max(found)[1]
+
+
+def ensure_node():
+    """Puts an accepted Node.js on this process's PATH, for itself and its children."""
+    d = node_bin_dir()
+    if d:
+        os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+        print(f"using the Node.js in {d}", flush=True)
 
 
 ELF_MACHINES = {62: "amd64", 183: "arm64"}

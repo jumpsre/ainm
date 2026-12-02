@@ -2,6 +2,7 @@
 
     python3 -m unittest discover -s ci -p "test_*.py" -v
 """
+import contextlib
 import gzip
 import io
 import json
@@ -12,7 +13,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import yaml
@@ -392,6 +395,14 @@ if __name__ == "__main__":
 
 
 class DevKitAdapters(unittest.TestCase):
+    def setUp(self):
+        # The same result on a developer's machine and on a runner: the one
+        # test about runners sets the variable itself.
+        environment = unittest.mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("GITHUB_ACTIONS", None)
+
     def test_modules_per_target(self):
         import devkit_checks
 
@@ -399,6 +410,165 @@ class DevKitAdapters(unittest.TestCase):
         self.assertEqual(devkit_checks.modules_for("linux-amd64", found), found)
         for target in ("macos-arm64", "windows-amd64", "linux-arm64"):
             self.assertEqual(devkit_checks.modules_for(target, found), ["apps/desktop", "packages/design-tokens", "services/api"])
+
+    CONSOLE = [
+        ["npm", "--prefix", "apps/admin-web", "ci"],
+        ["npm", "--prefix", "apps/admin-web", "run", "typecheck"],
+        ["npm", "--prefix", "apps/admin-web", "run", "lint"],
+        ["npm", "--prefix", "apps/admin-web", "run", "test"],
+        ["npm", "--prefix", "apps/admin-web", "run", "build"],
+    ]
+
+    def test_linux_amd64_runs_go_then_the_console_then_the_end_to_end_acceptance(self):
+        import devkit_checks
+
+        found = ["apps/desktop", "packages/mihomo", "services/api", "tests/backend"]
+        # The same on any machine: what the host has is passed in, not looked up.
+        for have_xvfb in (True, False):
+            commands = devkit_checks.commands_for("linux-amd64", found, python="python3", system="Linux", have_xvfb=have_xvfb)
+            go = [argv for module in found for argv in gochecks.commands(module, system="Linux", have_xvfb=have_xvfb)]
+            self.assertEqual(len(go), 2 * len(found))
+            # Go first, in full; then the console's five checks in their order; the acceptance run last.
+            self.assertEqual(commands, go + self.CONSOLE + [["python3", "tests/e2e/run.py"]])
+            # On a runner the window test of the desktop client runs under xvfb.
+            desktop_test = [c for c in commands if "apps/desktop" in c and "test" in c][0]
+            self.assertEqual(desktop_test[:2] == ["xvfb-run", "-a"], have_xvfb)
+        self.assertEqual(devkit_checks.commands_for("linux-amd64", found, system="Linux", have_xvfb=True)[-1][0], sys.executable)
+
+    def test_other_targets_run_neither_the_console_nor_the_acceptance(self):
+        import devkit_checks
+
+        found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
+        others = {"linux-arm64": "Linux", "macos-amd64": "Darwin", "macos-arm64": "Darwin", "windows-amd64": "Windows", "windows-arm64": "Windows"}
+        self.assertEqual(sorted([*others, "linux-amd64"]), sorted(lib.TARGETS))
+        for target, system in others.items():
+            commands = devkit_checks.commands_for(target, found, system=system, have_xvfb=system == "Linux")
+            self.assertEqual(len(commands), 2 * 3, target)
+            for argv in commands:
+                self.assertNotIn("npm", argv, target)
+                self.assertFalse(any("tests/e2e" in a or "admin-web" in a for a in argv), (target, argv))
+                self.assertFalse(any("tests/backend" in a or "packages/mihomo" in a for a in argv), (target, argv))
+
+    def test_the_first_failing_step_ends_the_run(self):
+        import devkit_checks
+
+        commands = devkit_checks.commands_for("linux-amd64", ["services/api"], python="python3", system="Linux", have_xvfb=False)
+        self.assertEqual(len(commands), 2 + 5 + 1)
+        quiet = lambda *_: None  # noqa: E731
+        for failing in range(len(commands)):
+            ran = []
+
+            def step(argv, timeout, failing=failing, ran=ran):
+                ran.append(argv)
+                self.assertGreater(timeout, 0)
+                return 1 if len(ran) - 1 == failing else 0
+
+            with self.assertRaisesRegex(CIError, "exit code 1"):
+                devkit_checks.run_all(commands, step=step, out=quiet)
+            # Everything before it ran, it ran, and nothing after it did.
+            self.assertEqual(ran, commands[: failing + 1])
+        ran = []
+        lines = []
+        devkit_checks.run_all(commands, step=lambda argv, timeout: ran.append(argv) or 0, out=lines.append)
+        self.assertEqual(ran, commands)
+        self.assertIn("time per step", lines[-1])
+
+    def test_the_time_budget_stops_the_run_and_says_where_the_time_went(self):
+        import devkit_checks
+
+        commands = [["a"], ["b"], ["c"]]
+        quiet = lambda *_: None  # noqa: E731
+
+        # A step that had to be stopped (None) fails the run and names the times.
+        now = [0.0]
+
+        def slow(argv, timeout):
+            self.assertAlmostEqual(timeout, 100 - now[0])
+            if argv == ["b"]:
+                now[0] += timeout
+                return None
+            now[0] += 30
+            return 0
+
+        with self.assertRaisesRegex(CIError, r"b: stopped, the time budget of 100s ran out \(a: 30s; b: 70s\)"):
+            devkit_checks.run_all(commands, step=slow, budget=100, clock=lambda: now[0], out=quiet)
+
+        # A step is not even started once the budget is gone.
+        now = [0.0]
+        ran = []
+
+        def exact(argv, timeout):
+            ran.append(argv)
+            now[0] += 60
+            return 0
+
+        with self.assertRaisesRegex(CIError, "used up before `c`"):
+            devkit_checks.run_all(commands, step=exact, budget=120, clock=lambda: now[0], out=quiet)
+        self.assertEqual(ran, [["a"], ["b"]])
+        # The budget leaves room inside the 1800 seconds DevKit's runner allows, grace included.
+        self.assertLess(devkit_checks.BUDGET_SECONDS + devkit_checks.GRACE_SECONDS + 10, 1800)
+        runner = (ROOT / ".devkit" / "ci_runner.py").read_text(encoding="utf-8")
+        self.assertIn("timeout=1800", runner)
+
+    @unittest.skipUnless(os.name == "posix", "process groups are a POSIX feature")
+    def test_a_step_that_overruns_is_stopped_with_its_children(self):
+        import devkit_checks
+
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "child.pid"
+            script = (
+                "import subprocess, sys, time\n"
+                f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+                f"open({str(marker)!r}, 'w').write(str(child.pid))\n"
+                "time.sleep(300)\n"
+            )
+            began = time.monotonic()
+            self.assertIsNone(devkit_checks.run_step([sys.executable, "-c", script], timeout=3))
+            self.assertLess(time.monotonic() - began, 30)
+            child = int(marker.read_text())
+            for _ in range(50):
+                if not Path(f"/proc/{child}").exists() or "Z" in Path(f"/proc/{child}/stat").read_text().split(")")[-1].split()[:1]:
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("the step's child process is still running")
+        self.assertEqual(devkit_checks.run_step([sys.executable, "-c", "raise SystemExit(7)"], timeout=30), 7)
+
+    def test_main_wires_the_target_to_its_checks(self):
+        import devkit_checks
+
+        calls = []
+        saved = (devkit_checks.ensure_go, devkit_checks.ensure_node, devkit_checks.desktop.native_target, devkit_checks.gochecks.modules)
+        found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
+        try:
+            devkit_checks.ensure_go = lambda: calls.append("go")
+            devkit_checks.ensure_node = lambda: calls.append("node")
+            devkit_checks.gochecks.modules = lambda: found
+            for target, wants_node in (("linux-amd64", True), ("macos-arm64", False)):
+                calls.clear()
+                ran = []
+                devkit_checks.desktop.native_target = lambda target=target: target
+                with contextlib.redirect_stdout(io.StringIO()) as printed:
+                    devkit_checks.main(run=ran.append)
+                self.assertIn(f"{target}: checked", printed.getvalue())
+                self.assertEqual(calls, ["go", "node"] if wants_node else ["go"], target)
+                self.assertEqual(ran, [devkit_checks.commands_for(target, found)], target)
+                self.assertEqual(any("tests/e2e/run.py" in argv for argv in ran[0]), wants_node)
+            devkit_checks.gochecks.modules = lambda: ["services/api"]
+            with self.assertRaisesRegex(CIError, "missing"):
+                devkit_checks.main(run=ran.append)
+        finally:
+            devkit_checks.ensure_go, devkit_checks.ensure_node, devkit_checks.desktop.native_target, devkit_checks.gochecks.modules = saved
+
+    def test_what_the_full_target_runs_exists(self):
+        import devkit_checks
+
+        scripts = json.loads((ROOT / devkit_checks.CONSOLE / "package.json").read_text(encoding="utf-8"))["scripts"]
+        for arguments in devkit_checks.CONSOLE_CHECKS:
+            if arguments[0] == "run":
+                self.assertIn(arguments[1], scripts)
+        self.assertTrue((ROOT / devkit_checks.CONSOLE / "package-lock.json").is_file())
+        self.assertTrue((ROOT / devkit_checks.END_TO_END).is_file())
 
     def test_devkit_config(self):
         config = json.loads((ROOT / ".devkit" / "ci.json").read_text(encoding="utf-8"))
@@ -429,6 +599,94 @@ class DevKitAdapters(unittest.TestCase):
             os.environ.pop("GITHUB_ACTIONS", None)
             if old is not None:
                 os.environ["GITHUB_ACTIONS"] = old
+
+
+class NodeToolchain(unittest.TestCase):
+    RANGES = ["^20.19.0 || >=22.12.0", "^22.12.0 || ^24.0.0 || >=26.0.0", "^22.22.2 || ^24.15.0 || >=26.0.0", ">=22.19.0", ">= 14"]
+    CACHE = {
+        "/cache/node": ["18.20.8", "20.19.5", "22.14.0", "22.22.3", "23.11.0", "24.14.1", "notes.txt"],
+        "/cache/node/18.20.8": ["x64"],
+        "/cache/node/20.19.5": ["x64"],
+        "/cache/node/22.14.0": ["x64"],
+        "/cache/node/22.22.3": ["x64", "x64.complete"],
+        "/cache/node/23.11.0": ["x64"],
+        "/cache/node/24.14.1": ["x64"],
+    }
+
+    def find(self, on_path, cache=None, env=None):
+        cache = self.CACHE if cache is None else cache
+
+        def listdir(d):
+            if d.replace(os.sep, "/") not in cache:
+                raise FileNotFoundError(d)
+            return cache[d.replace(os.sep, "/")]
+
+        return lib.node_bin_dir(
+            {"RUNNER_TOOL_CACHE": "/cache"} if env is None else env,
+            which=lambda _: "/usr/bin/node" if on_path else None,
+            version_of=lambda _: on_path,
+            listdir=listdir,
+            isfile=lambda f: f.replace(os.sep, "/").endswith("/x64/bin/node"),
+            ranges=self.RANGES,
+        )
+
+    def test_versions(self):
+        self.assertEqual(lib.parse_node_version("v22.14.0\n"), (22, 14, 0))
+        self.assertEqual(lib.parse_node_version("20.19.5"), (20, 19, 5))
+        for bad in ("", "v22", "22.x", "node 22.1.0"):
+            self.assertIsNone(lib.parse_node_version(bad))
+        self.assertIsNone(lib.node_version(str(ROOT / "no-such-node")))
+
+    def test_ranges_as_npm_reads_them(self):
+        cases = {
+            "^20.19.0 || >=22.12.0": {(20, 19, 0): True, (20, 18, 9): False, (21, 5, 0): False, (22, 11, 9): False, (22, 12, 0): True, (25, 0, 0): True},
+            "^22.12.0 || ^24.0.0 || >=26.0.0": {(22, 12, 0): True, (23, 9, 0): False, (24, 0, 0): True, (25, 1, 0): False, (26, 0, 0): True, (20, 19, 0): False},
+            "^22.22.2 || ^24.15.0 || >=26.0.0": {(22, 22, 1): False, (22, 22, 2): True, (24, 14, 9): False, (24, 15, 0): True},
+            ">= 14": {(13, 9, 9): False, (14, 0, 0): True},
+            ">=v12.22.7": {(12, 22, 6): False, (12, 22, 7): True},
+            "18 || 20 || >=22": {(18, 3, 0): True, (19, 0, 0): False, (20, 0, 1): True, (21, 0, 0): False, (22, 0, 0): True},
+            "^10 || ^12 || ^13.7 || ^14 || >=15.0.1": {(11, 0, 0): False, (13, 6, 9): False, (13, 7, 0): True, (15, 0, 0): False, (15, 0, 1): True},
+            ">=18.12 <20": {(18, 11, 0): False, (18, 12, 0): True, (20, 0, 0): False},
+            "~18.17.0": {(18, 17, 5): True, (18, 18, 0): False},
+            "^0.4.2": {(0, 4, 9): True, (0, 5, 0): False},
+            "*": {(1, 0, 0): True},
+        }
+        for expression, expected in cases.items():
+            for version, want in expected.items():
+                self.assertEqual(lib.satisfies(version, expression), want, (expression, version))
+        for unreadable in ("lts/*", ">=18 and <20", "latest"):
+            with self.assertRaisesRegex(CIError, "cannot read the Node.js range"):
+                lib.satisfies((22, 0, 0), unreadable)
+
+    def test_the_lock_files_are_read_and_understood(self):
+        ranges = lib.node_ranges()
+        self.assertGreater(len(ranges), 20)
+        # Every range in the real lock files can be read.
+        for expression in ranges:
+            self.assertIn(lib.satisfies((24, 15, 0), expression), (True, False), expression)
+        # The console's test tools do not run on Node.js 20, whatever its build tool accepts.
+        self.assertFalse(lib.node_accepted((20, 19, 5), ranges))
+        self.assertFalse(lib.node_accepted(None, ranges))
+        accepted = [v for v in [(22, 22, 3), (24, 15, 0), (24, 21, 0), (26, 0, 0)] if lib.node_accepted(v, ranges)]
+        self.assertTrue(accepted, "the lock files leave no Node.js at all")
+
+    def test_the_one_on_path_when_every_tool_accepts_it(self):
+        for version in ((22, 22, 2), (22, 23, 0), (24, 15, 0), (26, 1, 0)):
+            self.assertIsNone(self.find(version))
+
+    def test_the_newest_accepted_of_the_cache_otherwise(self):
+        # 24.14.1 and 23.11.0 are newer, and are not accepted by every tool.
+        want = os.path.join("/cache", "node", "22.22.3", "x64", "bin")
+        for on_path in ((18, 20, 8), (20, 19, 5), (22, 14, 0), (23, 11, 0), (24, 14, 1), None):
+            self.assertEqual(self.find(on_path), want, on_path)
+
+    def test_none_accepted(self):
+        old = {"/cache/node": ["20.19.5", "22.14.0"], "/cache/node/20.19.5": ["x64"], "/cache/node/22.14.0": ["x64"]}
+        for cache, env in ((old, None), ({}, None), (self.CACHE, {})):
+            with self.assertRaisesRegex(CIError, "no Node.js that every tool of the lock files accepts"):
+                self.find((20, 19, 5), cache=cache, env=env)
+        with self.assertRaisesRegex(CIError, r"on PATH: \(20, 19, 5\); in the tool cache: 20.19.5, 22.14.0"):
+            self.find((20, 19, 5), cache=old)
 
 
 class GoToolchain(unittest.TestCase):
