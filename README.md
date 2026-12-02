@@ -4,13 +4,15 @@
 
 可交互的画布版本：https://claude.ai/artifact/C8V57sUDgfhhW1FqKcRpeN
 
-## 桌面客户端
+## 桌面客户端（第二版：增加色彩与科技感）
+
+深色为默认主题：深蓝底色与细网格、青蓝紫渐变的连接环与光晕、等宽数字的出口 IP、分色的延迟与上下行指标、最近 60 秒的速率曲线、带状态色条的诊断卡片。浅色主题保持同一套配色语言。
+
+### 主控制台（深色，默认）
+![桌面客户端主控制台，深色](design-preview/client-dark.png)
 
 ### 主控制台（浅色）
 ![桌面客户端主控制台，浅色](design-preview/client-light.png)
-
-### 主控制台（深色）
-![桌面客户端主控制台，深色](design-preview/client-dark.png)
 
 ## Web 管理后台（M1）
 
