@@ -4,15 +4,27 @@
 
 可交互的画布版本：https://claude.ai/artifact/C8V57sUDgfhhW1FqKcRpeN
 
-## 桌面客户端（第二版：增加色彩与科技感）
+## 桌面客户端（第三版）
 
-深色为默认主题：深蓝底色与细网格、青蓝紫渐变的连接环与光晕、等宽数字的出口 IP、分色的延迟与上下行指标、最近 60 秒的速率曲线、带状态色条的诊断卡片。浅色主题保持同一套配色语言。
+按反馈调整：
+- 连接按钮：已连接为绿色光环并带光晕，未连接为灰色光环、无光晕。
+- 按钮下方是节点选择框，显示当前节点的名称。这个名称是管理员在 Web 管理后台为分配给该用户的 IP 设置的"客户端显示名称"。点击展开可以看到分配给该用户的全部出口 IP，点击某一条即切换。
+- 底部六张检测卡片改为纯白底、无边线。"通过"前是绿色圆底对钩，"未检测"前是黑色圆圈，"不一致"前是黄色警告图标。
 
-### 主控制台（深色，默认）
-![桌面客户端主控制台，深色](design-preview/client-dark.png)
+### 已连接（深色，默认）
+![已连接，深色](design-preview/client-connected-dark.png)
 
-### 主控制台（浅色）
-![桌面客户端主控制台，浅色](design-preview/client-light.png)
+### 未连接（深色）
+![未连接，深色](design-preview/client-disconnected-dark.png)
+
+### 点击节点名称，切换出口 IP
+![切换出口 IP](design-preview/client-switch-dark.png)
+
+### 已连接（浅色）
+![已连接，浅色](design-preview/client-connected-light.png)
+
+### 未连接（浅色）
+![未连接，浅色](design-preview/client-disconnected-light.png)
 
 ## Web 管理后台（M1）
 
