@@ -44,7 +44,8 @@ export function AllocateWizard({ open, onClose, onAllocated }: { open: boolean; 
   const t = useT();
   const lang = useLang();
   const queryClient = useQueryClient();
-  const idempotent = useIdempotent();
+  const [opened, setOpened] = useState(0);
+  const idempotent = useIdempotent(opened);
   const [state, setState] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -52,6 +53,7 @@ export function AllocateWizard({ open, onClose, onAllocated }: { open: boolean; 
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
+      setOpened((n) => n + 1);
       setState(initial);
       setError("");
     }

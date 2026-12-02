@@ -34,7 +34,8 @@ export function CredentialsPage() {
   const canReveal = useCan("credential:reveal");
   const { run, busy } = useAction();
   const { withReauth, dialog: reauthDialog } = useReauth();
-  const nodes = useNodes(useCan("node:read")).data ?? [];
+  const nodesQuery = useNodes(useCan("node:read"));
+  const nodes = nodesQuery.data ?? [];
   const [q, setQ] = useState("");
   const [nodeId, setNodeId] = useState("");
   const [allocated, setAllocated] = useState("");
@@ -153,6 +154,7 @@ export function CredentialsPage() {
       <CredentialFormDialog
         open={adding}
         nodes={nodes}
+        nodesFailed={nodesQuery.isError}
         onClose={() => setAdding(false)}
         onSubmit={async (body) => {
           await api.post<Credential>("/credentials", body);
@@ -164,6 +166,7 @@ export function CredentialsPage() {
         open={editing !== null}
         credential={editing ?? undefined}
         nodes={nodes}
+        nodesFailed={nodesQuery.isError}
         onClose={() => setEditing(null)}
         onSubmit={async (body, version) => {
           if (!editing) return;

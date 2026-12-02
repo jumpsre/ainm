@@ -89,7 +89,8 @@ export function LinkImportDialog({ open, onClose, onImported }: { open: boolean;
     <Dialog
       open={open}
       title={t("linkImport.title")}
-      onClose={onClose}
+      // Not while a request is under way: its report must not arrive at a closed dialog.
+      onClose={busy ? () => undefined : onClose}
       footer={
         done ? (
           <Button variant="primary" onClick={onClose}>
@@ -106,7 +107,9 @@ export function LinkImportDialog({ open, onClose, onImported }: { open: boolean;
           </>
         ) : (
           <>
-            <Button onClick={onClose}>{t("common.cancel")}</Button>
+            <Button disabled={busy} onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
             <Button variant="primary" disabled={busy || entries.length === 0 || tooMany || tooLong} onClick={() => void check()}>
               {t("ipImport.check")}
             </Button>

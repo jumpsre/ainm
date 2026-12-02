@@ -43,12 +43,15 @@ export function CredentialFormDialog({
   open,
   credential,
   nodes,
+  nodesFailed,
   onSubmit,
   onClose,
 }: {
   open: boolean;
   credential?: Credential;
   nodes: Node[];
+  /** True when the list of nodes could not be loaded. */
+  nodesFailed?: boolean;
   onSubmit: (body: Schemas["CredentialCreate"], version: number) => Promise<void>;
   onClose: () => void;
 }) {
@@ -89,7 +92,7 @@ export function CredentialFormDialog({
           <span className="text-(--color-fg-muted)">{t("allocations.node")}</span> <span className="font-semibold">{credential.node_name}</span>
         </p>
       ) : (
-        <SelectField label={t("allocations.node")} value={form.nodeId} onChange={text("nodeId")} required>
+        <SelectField label={t("allocations.node")} value={form.nodeId} onChange={text("nodeId")} error={nodesFailed ? t("nodes.listFailed") : nodes.length === 0 ? t("nodes.listEmpty") : undefined} required>
           <option value="">{t("common.choose")}</option>
           {nodes.map((n) => (
             <option key={n.id} value={n.id}>

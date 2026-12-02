@@ -29,7 +29,7 @@ export function UsersPage() {
   const [status, setStatus] = useState("");
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
-  const idempotent = useIdempotent();
+  const idempotent = useIdempotent(creating);
   const search = useDebounced(q.trim());
 
   const list = useCursorList<User>("/users", { q: search, status });

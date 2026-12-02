@@ -33,6 +33,7 @@ export function IpFormDialog({
   open,
   ip,
   nodes,
+  nodesFailed,
   onSubmit,
   onClose,
 }: {
@@ -40,6 +41,8 @@ export function IpFormDialog({
   ip?: Ip;
   /** The nodes the IP can be the egress of. */
   nodes: Node[];
+  /** True when the list of nodes could not be loaded. */
+  nodesFailed?: boolean;
   /** Saves. `version` is the one the form was filled from. */
   onSubmit: (address: string, fields: IpFields, version: number) => Promise<void>;
   onClose: () => void;
@@ -84,8 +87,10 @@ export function IpFormDialog({
         <TextField label={t("ips.address")} value={form.address} onChange={text("address")} hint={t("ips.address.hint")} error={addressBad ? t("ips.address.invalid") : undefined} autoComplete="off" maxLength={64} required />
       )}
       <TextField label={t("ips.label")} value={form.label} onChange={text("label")} hint={t("ips.label.hint")} maxLength={100} />
-      <SelectField label={t("ips.node")} value={form.nodeId} onChange={text("nodeId")} hint={t("ips.node.hint")}>
+      <SelectField label={t("ips.node")} value={form.nodeId} onChange={text("nodeId")} hint={t("ips.node.hint")} error={nodesFailed ? t("nodes.listFailed") : undefined}>
         <option value="">{t("ips.node.none")}</option>
+        {/* The node the IP has stays choosable when the list does not hold it. */}
+        {base?.node_id && !nodes.some((n) => n.id === base.node_id) ? <option value={base.node_id}>{base.node_name ?? base.node_id}</option> : null}
         {nodes.map((n) => (
           <option key={n.id} value={n.id}>
             {n.name}

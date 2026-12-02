@@ -22,6 +22,7 @@ export function UserPicker({ value, onChange }: { value: User | null; onChange: 
       <QueryState query={list.query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={t("common.noMatches")} />}>
         {() => (
           <>
+            {value && !list.items.some((u) => u.id === value.id) ? <p className="m-0 text-sm font-semibold">{t("allocate.selected", { name: value.username })}</p> : null}
             <RadioGroup
               legend={t("allocate.user.choose")}
               value={value?.id ?? ""}
@@ -63,6 +64,7 @@ export function IpAndCredentialPicker({
       <QueryState query={list.query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={t("allocate.ip.none")} />}>
         {() => (
           <>
+            {ip && !list.items.some((i) => i.id === ip.id) ? <p className="m-0 text-sm font-semibold">{t("allocate.selected", { name: ip.address })}</p> : null}
             <RadioGroup
               legend={t("allocate.ip.choose")}
               value={ip?.id ?? ""}

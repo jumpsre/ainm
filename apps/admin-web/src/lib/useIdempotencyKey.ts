@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ApiError } from "../api/client";
 
 /**
@@ -8,9 +8,18 @@ import { ApiError } from "../api/client";
  * then returns the first result instead of acting twice. Once the server
  * gave a definite answer, accepted or refused, the key is spent: sending
  * the same body again is a new request and gets a new key.
+ *
+ * `scope` is what the requests belong to, such as "this opening of the
+ * form". When it changes, a key kept for an unknown outcome is dropped:
+ * what the admin does next is a new intent, not a repeat.
  */
-export function useIdempotent() {
+export function useIdempotent(scope?: unknown) {
   const pending = useRef<{ body: string; key: string } | null>(null);
+  const [lastScope, setLastScope] = useState(scope);
+  if (scope !== lastScope) {
+    setLastScope(scope);
+    pending.current = null;
+  }
   return async <T>(body: unknown, request: (key: string) => Promise<T>): Promise<T> => {
     const text = JSON.stringify(body);
     if (pending.current?.body !== text) pending.current = { body: text, key: crypto.randomUUID() };

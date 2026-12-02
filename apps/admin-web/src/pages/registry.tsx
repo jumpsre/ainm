@@ -1,12 +1,17 @@
 import type { ReactNode } from "react";
 import type { MessageKey } from "../i18n";
+import { AccountPage } from "./account/AccountPage";
+import { AdminsPage } from "./admins/AdminsPage";
 import { AllocationsPage } from "./allocations/AllocationsPage";
+import { AuditPage } from "./audit/AuditPage";
+import { LoginLogsPage } from "./audit/LoginLogsPage";
 import { CredentialsPage } from "./credentials/CredentialsPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { DevicesPage } from "./devices/DevicesPage";
 import { IpImportPage } from "./ips/IpImportPage";
 import { IpsPage } from "./ips/IpsPage";
 import { NodesPage } from "./nodes/NodesPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { UserDetailPage } from "./users/UserDetailPage";
 import { UsersPage } from "./users/UsersPage";
 
@@ -38,6 +43,11 @@ export const pages: PageEntry[] = [
   { path: "/allocations", group: "resources", label: "nav.allocations", permission: "allocation:read", element: <AllocationsPage /> },
   { path: "/nodes", group: "resources", label: "nav.nodes", permission: "node:read", element: <NodesPage /> },
   { path: "/credentials", group: "resources", label: "nav.credentials", permission: "credential:read", element: <CredentialsPage /> },
+  { path: "/audit", group: "system", label: "nav.audit", permission: "audit:read", element: <AuditPage /> },
+  { path: "/login-logs", group: "system", label: "nav.loginLogs", permission: "audit:read", element: <LoginLogsPage /> },
+  { path: "/admins", group: "system", label: "nav.admins", permission: "admin:manage", element: <AdminsPage /> },
+  { path: "/settings", group: "system", label: "nav.settings", permission: "system:read", element: <SettingsPage /> },
+  { path: "/account", group: "system", label: "nav.account", element: <AccountPage /> },
 ];
 
 export const groupOrder: NavGroup[] = ["overview", "users", "resources", "system"];

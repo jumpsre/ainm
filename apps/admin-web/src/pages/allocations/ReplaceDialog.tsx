@@ -20,7 +20,7 @@ type Credential = Schemas["Credential"];
 export function ReplaceDialog({ allocation, onClose, onReplaced }: { allocation: Allocation | null; onClose: () => void; onReplaced: (created: Allocation, old: Allocation) => void }) {
   const t = useT();
   const queryClient = useQueryClient();
-  const idempotent = useIdempotent();
+  const idempotent = useIdempotent(allocation?.id);
   const [ip, setIp] = useState<Ip | null>(null);
   const [credential, setCredential] = useState<Credential | null>(null);
   const [expires, setExpires] = useState("");

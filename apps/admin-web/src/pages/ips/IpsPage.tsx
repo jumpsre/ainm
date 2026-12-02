@@ -102,13 +102,14 @@ export function IpsPage() {
   const queryClient = useQueryClient();
   const guard = useWriteGuard(useCan("ip:write"));
   const { run, busy } = useAction();
-  const idempotent = useIdempotent();
-  const nodes = useNodes(useCan("node:read")).data ?? [];
+  const nodesQuery = useNodes(useCan("node:read"));
+  const nodes = nodesQuery.data ?? [];
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [country, setCountry] = useState("");
   const [nodeId, setNodeId] = useState("");
   const [adding, setAdding] = useState(false);
+  const idempotent = useIdempotent(adding);
   const [editing, setEditing] = useState<Ip | null>(null);
   const [changing, setChanging] = useState<Ip | null>(null);
   const [removing, setRemoving] = useState<Ip | null>(null);
@@ -239,6 +240,7 @@ export function IpsPage() {
       <IpFormDialog
         open={adding}
         nodes={nodes}
+        nodesFailed={nodesQuery.isError}
         onClose={() => setAdding(false)}
         onSubmit={async (address, fields) => {
           const body = { address, ...fields };
@@ -251,6 +253,7 @@ export function IpsPage() {
         open={editing !== null}
         ip={editing ?? undefined}
         nodes={nodes}
+        nodesFailed={nodesQuery.isError}
         onClose={() => setEditing(null)}
         onSubmit={async (_address, fields, version) => {
           if (!editing) return;
