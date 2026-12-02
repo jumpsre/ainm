@@ -1,12 +1,17 @@
 openapi: 3.1.0
 info:
   title: AI Network Manager — Admin API
-  version: 1.0.0-m1
+  version: 1.0.1-m1
   description: |
     The API of the web admin console, as of milestone M1 (control plane core).
     Every operation except those under "auth" marked `x-permission: none`
     requires a signed-in admin session with the permission named in
-    `x-permission`. Mutating requests must carry the `X-CSRF-Token` header.
+    `x-permission`. Mutating requests made with a session (operations whose
+    security is `session`) must carry the `X-CSRF-Token` header; without it
+    they answer 403 `CSRF_FAILED`. The sign-in steps, which have no session
+    yet, are exempt: they are protected by the `SameSite=Strict` cookie and by
+    accepting a request body only as `application/json`. An operation without
+    a request body accepts a request without one and without a content type.
     Secrets (passwords, proxy credentials, TOTP secrets) never appear in
     responses except where an operation says so.
 servers:
@@ -298,7 +303,13 @@ paths:
     post:
       tags: [users]
       operationId: createUser
-      description: Creates a user with a one-time initial password, returned once.
+      description: |
+        Creates a user with a one-time initial password, returned once. The
+        password is never stored in a form it could be read back from, so this
+        operation is the exception to replaying by `Idempotency-Key`: a repeat
+        with the same key and the same body creates nothing and answers 409
+        `ALREADY_EXISTS` with the user's id in `details.user_id`. An admin who
+        lost the first response uses `resetUserPassword`.
       x-permission: user:write
       parameters: [{$ref: "#/components/parameters/IdempotencyKey"}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/UserCreate"}}}}
@@ -330,8 +341,10 @@ paths:
       tags: [users]
       operationId: disableUser
       description: |
-        Disables the user, revokes its sessions and reclaims its allocations
-        (each moves to `revoking`, see `revokeAllocation`).
+        Disables the user and revokes its sessions. From then on the user is
+        given no configuration at all. Its allocations are reclaimed (each
+        moves to `revoking`, see `revokeAllocation`) once the setting
+        `user_ip_retention_days` has passed; at once when that is 0.
       x-permission: user:write
       parameters: [{$ref: "#/components/parameters/Id"}]
       requestBody: {$ref: "#/components/requestBodies/Reason"}
@@ -409,21 +422,24 @@ paths:
     post:
       tags: [devices]
       operationId: disableDevice
-      description: Disables the device and revokes its sessions.
+      description: Disables the device and revokes its sessions. An unbound device answers 409 `INVALID_STATE_TRANSITION`.
       x-permission: device:write
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
         "200": {description: Disabled, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
         "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /devices/{id}/enable:
     post:
       tags: [devices]
       operationId: enableDevice
+      description: Enables a disabled device. An unbound device answers 409 `INVALID_STATE_TRANSITION`.
       x-permission: device:write
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
         "200": {description: Enabled, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
         "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /devices/{id}/unbind:
     post:
       tags: [devices]
@@ -813,7 +829,12 @@ paths:
       description: |
         An admin states that the credential of a `revoking` allocation has
         been disabled on the proxy server. The allocation becomes `revoked`
-        and the IP `available`. The statement is audited with the admin's name.
+        and the IP is no longer held: an `allocated` IP becomes `available`
+        (or `expired` when its time has passed), while an IP an admin has put
+        in `abnormal`, `disabled` or `maintenance` keeps that status. The
+        credential is marked disabled upstream and cannot be allocated again
+        until an admin gives a manual credential a new secret with
+        `updateCredential`. The statement is audited with the admin's name.
       x-permission: allocation:write
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
@@ -888,7 +909,11 @@ paths:
     get:
       tags: [audit]
       operationId: exportAuditLogs
-      description: The filtered entries as CSV. Cells that start with `=`, `+`, `-` or `@` are escaped. The export itself is audited.
+      description: |
+        The filtered entries as CSV. Cells that start with `=`, `+`, `-` or `@`
+        are escaped. The export itself is audited. One export holds at most
+        5000 entries; a filter that matches more answers 400
+        `VALIDATION_FAILED`, and the time range must be narrowed.
       x-permission: audit:export
       parameters:
         - {name: from, in: query, schema: {type: string, format: date-time}}
@@ -896,6 +921,7 @@ paths:
         - {name: action, in: query, schema: {type: string, maxLength: 64}}
       responses:
         "200": {description: CSV, content: {text/csv: {schema: {type: string}}}}
+        "400": {$ref: "#/components/responses/Error"}
   /login-logs:
     get:
       tags: [audit]
@@ -1076,7 +1102,10 @@ components:
     IdempotencyKey:
       name: Idempotency-Key
       in: header
-      description: Repeating a request with the same key returns the first result instead of acting twice.
+      description: |
+        Repeating a request with the same key and the same body returns the
+        first result instead of acting twice (but see `createUser`). The same
+        key with a different body answers 409.
       schema: {type: string, minLength: 8, maxLength: 128}
 
   requestBodies:
@@ -1588,9 +1617,12 @@ components:
         next_cursor: {type: [string, "null"]}
 
     PolicyInput:
+      description: The default policy as an admin sets it. No other fields are accepted.
+      allOf: [{$ref: "#/components/schemas/PolicyFields"}]
+      unevaluatedProperties: false
+    PolicyFields:
       type: object
       required: [version, mode, ipv6, dns, rules, reconnect, diagnostics, sync]
-      additionalProperties: false
       description: |
         Structured data only. It has no field that names a command, a script,
         an executable path or a URL to fetch, and none that sets a time zone,
@@ -1639,8 +1671,10 @@ components:
             poll_seconds: {type: integer, minimum: 30, maximum: 3600}
             offline_lease_hours: {type: integer, minimum: 1, maximum: 168}
     Policy:
+      description: The default policy as stored, with who set it and when. It has no other fields.
+      unevaluatedProperties: false
       allOf:
-        - {$ref: "#/components/schemas/PolicyInput"}
+        - {$ref: "#/components/schemas/PolicyFields"}
         - type: object
           required: [updated_at, updated_by]
           properties:
