@@ -37,8 +37,9 @@ there is none.
 
 DevKit's runner allows a check command 30 minutes. The script keeps a
 budget of 28 minutes of its own: a step that would overrun it is asked to
-stop, so that it can remove its containers, and the run fails with the time
-each step took. On the development machine the whole of it took 7 minutes on
+stop and the run fails with the time each step took. The end-to-end run
+then removes its containers itself; the Go tests leave theirs to the
+runner, which is thrown away. On the development machine the whole of it took 7 minutes on
 2026-12-02 (Go 5.3, console 0.4, end-to-end 1.4); a runner is slower.
 
 ## What has and has not been run

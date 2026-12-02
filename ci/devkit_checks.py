@@ -11,9 +11,10 @@ The steps run in that order and the first one that fails ends the run.
 
 DevKit's runner gives this whole script 30 minutes and, when they run out,
 kills only the script itself. So the script keeps its own, slightly shorter
-budget: a step that would overrun it is asked to stop (which lets the
-end-to-end run remove its container and processes) and the run fails with
-the time each step took.
+budget: a step that would overrun it is asked to stop and the run fails
+with the time each step took. The end-to-end run reacts to that request by
+removing its container and processes; the Go tests simply end, leaving
+their containers to the runner, which is thrown away.
 
     python ci/devkit_checks.py
 """
@@ -93,7 +94,13 @@ def run_step(argv, timeout):
     return None
 
 
-def run_all(commands, step=run_step, budget=BUDGET_SECONDS, clock=time.monotonic, out=print):
+def say(line):
+    """Prints at once: the steps write to the same log, and a line held back
+    would appear after their output, or not at all if the run is killed."""
+    print(line, flush=True)
+
+
+def run_all(commands, step=run_step, budget=BUDGET_SECONDS, clock=time.monotonic, out=say):
     """Runs the commands in order within the time budget. The first that
     fails, or that the budget stops, ends the run."""
     started = clock()

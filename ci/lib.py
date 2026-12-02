@@ -250,6 +250,9 @@ def satisfies(version, expression):
                     keep = next((i + 1 for i, part in enumerate(low) if part), 3)
                 holds = holds and version >= low and version[:keep] == low[:keep]
             else:
+                # npm reads `>14` as `>=15.0.0` and `<=14` as `<15.0.0`. The lock
+                # files have no such range; rather than read one differently, refuse it.
+                require(len(given) == 3 or operator in (">=", "<"), f"cannot read the Node.js range {expression!r}")
                 holds = holds and {">=": version >= low, ">": version > low, "<=": version <= low, "<": version < low}[operator]
         if holds:
             return True

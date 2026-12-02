@@ -390,8 +390,6 @@ class Workflow(unittest.TestCase):
         self.assertIsNone(re.search(r"\|\|\s*true", self.text))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DevKitAdapters(unittest.TestCase):
@@ -472,6 +470,21 @@ class DevKitAdapters(unittest.TestCase):
         devkit_checks.run_all(commands, step=lambda argv, timeout: ran.append(argv) or 0, out=lines.append)
         self.assertEqual(ran, commands)
         self.assertIn("time per step", lines[-1])
+
+    def test_progress_lines_are_written_at_once(self):
+        import devkit_checks
+
+        # Through a pipe, as on a runner: the line must be there before the step's own output.
+        script = (
+            "import sys; sys.path.insert(0, 'ci'); import devkit_checks\n"
+            "devkit_checks.run_all([[sys.executable, '-c', 'print(\"from the step\", flush=True)']])\n"
+        )
+        done = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = done.stdout.splitlines()
+        self.assertTrue(lines[0].startswith("+ "), lines)
+        self.assertEqual(lines[1], "from the step")
+        self.assertIn("time per step", lines[2])
 
     def test_the_time_budget_stops_the_run_and_says_where_the_time_went(self):
         import devkit_checks
@@ -654,7 +667,9 @@ class NodeToolchain(unittest.TestCase):
         for expression, expected in cases.items():
             for version, want in expected.items():
                 self.assertEqual(lib.satisfies(version, expression), want, (expression, version))
-        for unreadable in ("lts/*", ">=18 and <20", "latest"):
+        self.assertTrue(lib.satisfies((14, 0, 1), ">14.0.0"))
+        self.assertFalse(lib.satisfies((14, 0, 1), "<=14.0.0"))
+        for unreadable in ("lts/*", ">=18 and <20", "latest", ">14", "<=14", ">14.2", "18.x", "14 - 16"):
             with self.assertRaisesRegex(CIError, "cannot read the Node.js range"):
                 lib.satisfies((22, 0, 0), unreadable)
 
@@ -701,3 +716,7 @@ class GoToolchain(unittest.TestCase):
     def test_none(self):
         with self.assertRaisesRegex(CIError, "no Go toolchain"):
             lib.go_bin_dir({"PATH": "/bin", "GOROOT": "/somewhere"}, which=lambda _: None)
+
+
+if __name__ == "__main__":
+    unittest.main()
