@@ -1,0 +1,46 @@
+@import "tailwindcss";
+/* The shared design tokens: --color-*, --font-size-*, --space-*, --radius-*. */
+@import "../../../packages/design-tokens/css/tokens.css";
+/* Tailwind's font-size, spacing and radius scales, generated from the same tokens. */
+@import "./theme.generated.css";
+
+:root {
+  color-scheme: light dark;
+  /* Colors that have no token of their own are derived from the tokens. */
+  --tint-primary: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+  --tint-success: color-mix(in srgb, var(--color-success) 14%, var(--color-surface));
+  --tint-warning: color-mix(in srgb, var(--color-warning) 16%, var(--color-surface));
+  --tint-danger: color-mix(in srgb, var(--color-danger) 14%, var(--color-surface));
+  /* Text on a primary or danger fill, and the veil behind a dialog. */
+  --on-primary: var(--color-surface);
+  --scrim: color-mix(in srgb, var(--color-fg) 50%, transparent);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --on-primary: var(--color-bg);
+  --scrim: color-mix(in srgb, var(--color-bg) 75%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --on-primary: var(--color-bg);
+    --scrim: color-mix(in srgb, var(--color-bg) 75%, transparent);
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: var(--font-size-base);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

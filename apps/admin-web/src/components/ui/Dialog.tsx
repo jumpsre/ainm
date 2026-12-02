@@ -1,0 +1,170 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useT } from "../../i18n";
+import { Button } from "./Button";
+import { TextField } from "./Field";
+import { cn } from "./cn";
+
+type DialogProps = {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  /** A drawer slides in from the side instead of sitting in the middle. */
+  side?: boolean;
+};
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A modal dialog. Focus moves in when it opens, stays in while it is open
+ * and goes back to where it was when it closes. Escape, the close button
+ * and a click on the veil close it. The page behind does not scroll.
+ */
+export function Dialog({ open, title, onClose, children, footer, side }: DialogProps) {
+  const t = useT();
+  const titleId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  // The latest onClose, without making the focus effect run again when a
+  // parent re-renders with a new function.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panel.current?.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      previous?.focus?.();
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close.current();
+      return;
+    }
+    if (e.key !== "Tab" || !panel.current) return;
+    const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+    if (items.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panel.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  return (
+    <div
+      data-testid="dialog-veil"
+      className={cn("fixed inset-0 z-50 flex bg-(--scrim)", side ? "justify-start" : "items-center justify-center p-4")}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close.current();
+      }}
+    >
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        className={cn(
+          "flex max-h-full flex-col gap-4 overflow-y-auto bg-(--color-surface) p-5 text-(--color-fg) shadow-lg outline-none",
+          side ? "h-full w-72 max-w-[85vw]" : "w-full max-w-lg rounded-lg border border-(--color-border)",
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <h2 id={titleId} className="m-0 flex-1 text-md font-semibold">
+            {title}
+          </h2>
+          <Button variant="ghost" className="-my-2 -mr-2" aria-label={t("common.close")} onClick={() => close.current()}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </Button>
+        </div>
+        <div className="flex flex-col gap-4">{children}</div>
+        {footer ? <div className="flex flex-wrap justify-end gap-2">{footer}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+export function Drawer(props: Omit<DialogProps, "side">) {
+  return <Dialog {...props} side />;
+}
+
+type ConfirmProps = {
+  open: boolean;
+  title: string;
+  body: string;
+  confirmLabel: string;
+  danger?: boolean;
+  /** When set, the person must type this text before confirming. */
+  typeToConfirm?: string;
+  typeLabel?: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+/** Asks before something that is hard to undo. */
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel,
+  danger,
+  typeToConfirm,
+  typeLabel,
+  busy,
+  onConfirm,
+  onCancel,
+}: ConfirmProps) {
+  const t = useT();
+  const [typed, setTyped] = useState("");
+  const [wasOpen, setWasOpen] = useState(open);
+  // What was typed for one confirmation must not carry over to the next.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) setTyped("");
+  }
+  const blocked = Boolean(typeToConfirm) && typed !== typeToConfirm;
+  return (
+    <Dialog
+      open={open}
+      title={title}
+      onClose={onCancel}
+      footer={
+        <>
+          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button variant={danger ? "danger" : "primary"} disabled={blocked || busy} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <p className="m-0 text-sm">{body}</p>
+      {typeToConfirm ? (
+        <TextField label={typeLabel ?? typeToConfirm} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      ) : null}
+    </Dialog>
+  );
+}
