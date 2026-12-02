@@ -16,7 +16,15 @@ import (
 const RequestIDHeader = "X-Request-ID"
 
 func Error(c *gin.Context, status int, code, message string) {
-	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"code": code, "message": message, "request_id": c.GetString(RequestIDHeader)}})
+	ErrorWithDetails(c, status, code, message, nil)
+}
+
+func ErrorWithDetails(c *gin.Context, status int, code, message string, details map[string]string) {
+	payload := gin.H{"code": code, "message": message, "request_id": c.GetString(RequestIDHeader)}
+	if len(details) > 0 {
+		payload["details"] = details
+	}
+	c.AbortWithStatusJSON(status, gin.H{"error": payload})
 }
 
 // Decode accepts a single non-null JSON object and rejects unknown fields.

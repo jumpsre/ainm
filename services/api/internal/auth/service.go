@@ -87,6 +87,19 @@ type problem struct {
 
 func (p problem) Error() string { return p.code }
 
+// Problem creates a contract error for a protected handler.
+func Problem(status int, code string) error { return problem{status, code} }
+
+type detailedProblem struct {
+	problem
+	details map[string]string
+}
+
+func (p detailedProblem) Unwrap() error { return p.problem }
+func ProblemWithDetails(status int, code string, details map[string]string) error {
+	return detailedProblem{problem{status, code}, details}
+}
+
 var invalid = problem{400, "VALIDATION_FAILED"}
 var unauthorized = problem{401, "UNAUTHENTICATED"}
 var notFound = problem{404, "NOT_FOUND"}
@@ -145,6 +158,7 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 			// If a second authorized manager is already modifying another
 			// account, release our actor lock before waiting for the global lock.
 			var contention = errors.New("concurrent administrator management")
+			var denied error
 			run := func(tx pgx.Tx) error {
 				r.Tx = tx
 				if err := s.authenticate(r, stage); err != nil {
@@ -155,7 +169,12 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 						return problem{403, "CSRF_FAILED"}
 					}
 					if permission != "authenticated" && !slices.Contains(r.Permissions, permission) {
-						return problem{403, "PERMISSION_DENIED"}
+						denied = problem{403, "PERMISSION_DENIED"}
+						if c.Request.Method == "GET" || c.Request.Method == "HEAD" {
+							return denied
+						}
+						resource, _, _ := strings.Cut(permission, ":")
+						return r.Audit(c.Request.Method+" "+c.FullPath(), resource, c.Param("id"), "failure", nil, nil)
 					}
 					if fresh && !r.recent {
 						return problem{403, "REAUTH_REQUIRED"}
@@ -186,6 +205,9 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 					return run(tx)
 				})
 			}
+			if err == nil {
+				err = denied
+			}
 		}
 		if err != nil {
 			var p problem
@@ -198,7 +220,9 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 				if !errors.As(err, &p) {
 					p = problem{500, "INTERNAL"}
 				}
-				httpx.Error(c, p.status, p.code, strings.ReplaceAll(strings.ToLower(p.code), "_", " "))
+				var detailed detailedProblem
+				errors.As(err, &detailed)
+				httpx.ErrorWithDetails(c, p.status, p.code, strings.ReplaceAll(strings.ToLower(p.code), "_", " "), detailed.details)
 			}
 			return
 		}
@@ -298,12 +322,19 @@ func (r *Request) loadPermissions() error {
 	return r.Tx.QueryRow(r, `SELECT ARRAY(SELECT DISTINCT unnest(role_permissions) AS permission FROM roles WHERE name=ANY($1) ORDER BY permission)`, r.Admin.Roles).Scan(&r.Permissions)
 }
 func (r *Request) event(action, resource string, id uuid.UUID) error {
-	target := id.String()
+	return r.Audit(action, resource, id.String(), "success", nil, nil)
+}
+func (r *Request) Audit(action, resource, target, result string, before, after *audit.Changes) error {
+	var targetID *string
+	if id, err := uuid.Parse(target); err == nil {
+		normalized := id.String()
+		targetID = &normalized
+	}
 	ip, err := netip.ParseAddr(r.C.ClientIP())
 	if err != nil {
 		return err
 	}
-	return audit.Write(r, r.Tx, audit.Event{ActorType: "admin", ActorID: &r.Admin.ID, ActorName: r.Admin.Username, Action: action, ResourceType: resource, ResourceID: &target, SourceIP: &ip, RequestID: r.C.GetString(httpx.RequestIDHeader), Result: "success"})
+	return audit.Write(r, r.Tx, audit.Event{ActorType: "admin", ActorID: &r.Admin.ID, ActorName: r.Admin.Username, Action: action, ResourceType: resource, ResourceID: targetID, Before: before, After: after, SourceIP: &ip, RequestID: r.C.GetString(httpx.RequestIDHeader), Result: result})
 }
 func read[T any](r *Request) (*T, error) {
 	// All auth request schemas are objects with non-null properties. Go's

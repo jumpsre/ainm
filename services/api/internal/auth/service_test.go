@@ -342,6 +342,19 @@ func TestAdminAuthenticationAndManagement(t *testing.T) {
 	op := newBrowser(t, router)
 	opPass := rand.Text()
 	operator := op.enroll("operator", created["initial_password"].(string), opPass, now)
+	t.Run("DeniedAdminWriteIsAudited", func(t *testing.T) {
+		client := op.clone()
+		client.t = t
+		denied := client.call("POST", "/admins/"+root.id+"/disable", nil, 403, "PERMISSION_DENIED")
+		var recorded bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM audit_logs
+            WHERE request_id=$1 AND actor_id=$2 AND resource_type='admin' AND resource_id=$3
+            AND action='POST /admin/v1/admins/:id/disable' AND result='failure')`,
+			denied["error"].(object)["request_id"], operator.id, root.id).Scan(&recorded)
+		if err != nil || !recorded {
+			t.Fatalf("missing denied-write audit event: %v", err)
+		}
+	})
 	checkRouteGuards(t, b, op, operator.id)
 	op.call("GET", "/admins", nil, 403, "PERMISSION_DENIED")
 	op.call("DELETE", "/auth/sessions/"+b.sessionID(), nil, 404, "NOT_FOUND")
