@@ -1,28 +1,24 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Console } from "../App";
 import { useAuthStore } from "../auth/store";
 import { useLangStore } from "../i18n";
 import type { PageEntry } from "../pages/registry";
+import { renderWithApp } from "../test/render";
 import { fakeServer, session } from "../test/server";
 import { useThemeStore } from "../theme/theme";
 import { visibleNav } from "./AppLayout";
 
 const pages: PageEntry[] = [
-  { path: "/", group: "overview", label: "nav.home", element: <p>home page</p> },
+  { path: "/", group: "overview", label: "nav.dashboard", element: <p>home page</p> },
   { path: "/users", group: "users", label: "nav.group.users", permission: "user:read", element: <p>users page</p> },
   { path: "/audit", group: "system", label: "nav.group.system", permission: "audit:read", element: <p>audit page</p> },
 ];
 
 function renderAt(path: string, permissions: string[]) {
   fakeServer({ "GET /auth/me": () => ({ body: session(permissions) }) });
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Console pages={pages} />
-    </MemoryRouter>,
-  );
+  return renderWithApp(<Console pages={pages} />, path);
 }
 
 beforeEach(() => {

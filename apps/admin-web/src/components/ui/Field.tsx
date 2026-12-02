@@ -2,14 +2,14 @@ import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttribu
 import { cn } from "./cn";
 
 const control =
-  "min-h-11 w-full rounded-lg border border-(--color-border) bg-(--color-surface) px-3 text-sm text-(--color-fg) " +
+  "min-h-11 w-full rounded-sm border border-(--color-border) bg-(--color-surface) px-3 text-sm text-(--color-fg) " +
   "placeholder:text-(--color-fg-muted) aria-invalid:border-(--color-danger)";
 
 type Shared = { label: string; hint?: string; error?: string };
 
 function Wrapper({ id, label, hint, error, children }: Shared & { id: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>

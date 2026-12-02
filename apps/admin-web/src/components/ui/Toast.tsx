@@ -32,7 +32,7 @@ export function Toaster() {
           key={toast.id}
           role={toast.tone === "error" ? "alert" : "status"}
           className={cn(
-            "pointer-events-auto rounded-lg border bg-(--color-surface) px-4 py-3 text-sm shadow-md",
+            "pointer-events-auto rounded-md border bg-(--color-surface) px-4 py-3 text-sm",
             toast.tone === "error" ? "border-(--color-danger) text-(--color-danger)" : "border-(--color-border)",
           )}
         >

@@ -23,7 +23,7 @@ export function Button({ variant = "secondary", className, disabledReason, disab
       type={type}
       disabled={off}
       className={cn(
-        "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 text-sm",
+        "inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm",
         "cursor-pointer disabled:cursor-not-allowed disabled:opacity-55",
         variants[variant],
         className,

@@ -22,7 +22,7 @@ function NavList({ pages, onNavigate }: { pages: PageEntry[]; onNavigate?: () =>
   return (
     <nav aria-label={t("nav.label")} className="flex flex-col gap-4">
       {visibleNav(pages, permissions).map(({ group, items }) => (
-        <div key={group} className="flex flex-col gap-0.5">
+        <div key={group} className="flex flex-col gap-1">
           <div className="px-2 pb-1 text-xs text-(--color-fg-muted)">{t(groupLabels[group])}</div>
           {items.map((item) => (
             <NavLink
@@ -32,7 +32,7 @@ function NavList({ pages, onNavigate }: { pages: PageEntry[]; onNavigate?: () =>
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  "flex min-h-11 items-center rounded-lg px-3 text-sm no-underline",
+                  "flex min-h-11 items-center rounded-md px-3 text-sm no-underline",
                   isActive ? "bg-(--tint-primary) font-semibold text-(--color-primary)" : "text-(--color-fg)",
                 )
               }
@@ -81,7 +81,7 @@ export function AppLayout({ pages, children }: { pages: PageEntry[]; children: R
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside className="hidden w-58 shrink-0 flex-col gap-4 border-r border-(--color-border) bg-(--color-surface) p-3 md:flex">
-        <div className="px-2 py-1.5 text-sm font-bold">{t("app.name")}</div>
+        <div className="px-2 py-2 text-sm font-bold">{t("app.name")}</div>
         <NavList pages={pages} />
       </aside>
 

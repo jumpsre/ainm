@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { api, type Schemas } from "../api/client";
+import { api, ApiError, type Schemas } from "../api/client";
 import { errorMessage } from "../api/errors";
 import { Button, Card, TextField } from "../components/ui";
 import { useT } from "../i18n";
@@ -44,6 +44,17 @@ export function LoginPage() {
   const [setup, setSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
   const [recovery, setRecovery] = useState<{ codes: string[]; session: Session } | null>(null);
 
+  const startOver = (message = "") => {
+    setStep("password");
+    setPassword("");
+    setNewPassword("");
+    setRepeat("");
+    setCode("");
+    setSetup(null);
+    setRecovery(null);
+    setError(message);
+  };
+
   /** Runs one request of the flow, showing its failure in the form. */
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -51,7 +62,13 @@ export function LoginPage() {
     try {
       await action();
     } catch (e) {
-      setError(errorMessage(t, e));
+      // After the password step, "not signed in" means the ten minutes for
+      // the remaining steps ran out: start again from the password.
+      if (step !== "password" && e instanceof ApiError && e.code === "UNAUTHENTICATED") {
+        startOver(t("login.expired"));
+      } else {
+        setError(errorMessage(t, e));
+      }
     } finally {
       setBusy(false);
     }
@@ -79,6 +96,12 @@ export function LoginPage() {
       {error}
     </p>
   ) : null;
+
+  const back = (
+    <Button variant="ghost" onClick={() => startOver()}>
+      {t("login.startOver")}
+    </Button>
+  );
 
   if (step === "password") {
     return (
@@ -139,6 +162,7 @@ export function LoginPage() {
           <Button type="submit" variant="primary" disabled={busy || newPassword.length < MIN_PASSWORD || repeat !== newPassword}>
             {t("login.submit")}
           </Button>
+          {back}
         </form>
       </Shell>
     );
@@ -148,7 +172,7 @@ export function LoginPage() {
     return (
       <Shell title={t("login.totpSetup.title")} body={t("login.totpSetup.body")}>
         {setup ? (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <span className="text-sm font-medium">{t("login.totpSetup.secret")}</span>
             <code data-testid="totp-secret" className="rounded-sm bg-(--color-surface-2) px-3 py-2 font-mono text-sm break-all">
               {setup.secret}
@@ -178,6 +202,7 @@ export function LoginPage() {
           <Button type="submit" variant="primary" disabled={busy || !setup || code.length !== 6}>
             {t("login.verify")}
           </Button>
+          {back}
         </form>
       </Shell>
     );
@@ -189,7 +214,7 @@ export function LoginPage() {
         <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0">
           {recovery.codes.map((c) => (
             <li key={c}>
-              <code className="block rounded-sm bg-(--color-surface-2) px-2 py-1.5 text-center font-mono text-sm">{c}</code>
+              <code className="block rounded-sm bg-(--color-surface-2) px-2 py-2 text-center font-mono text-sm">{c}</code>
             </li>
           ))}
         </ul>
@@ -218,6 +243,7 @@ export function LoginPage() {
           <Button variant="ghost" onClick={() => { setCode(""); setError(""); setStep("totp"); }}>
             {t("login.recovery.useTotp")}
           </Button>
+          {back}
         </form>
       </Shell>
     );
@@ -234,6 +260,7 @@ export function LoginPage() {
         <Button variant="ghost" onClick={() => { setCode(""); setError(""); setStep("recovery"); }}>
           {t("login.totp.useRecovery")}
         </Button>
+        {back}
       </form>
     </Shell>
   );

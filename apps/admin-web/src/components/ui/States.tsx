@@ -5,7 +5,7 @@ import { Button } from "./Button";
 
 function Frame({ title, children, role }: { title: string; children?: ReactNode; role?: "alert" | "status" }) {
   return (
-    <div role={role} className="flex flex-col items-center gap-3 px-4 py-12 text-center">
+    <div role={role} className="flex flex-col items-center gap-3 px-4 py-8 text-center">
       <h2 className="m-0 text-md font-semibold">{title}</h2>
       {children}
     </div>

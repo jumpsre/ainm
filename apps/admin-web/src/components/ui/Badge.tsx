@@ -14,7 +14,7 @@ const tones: Record<Tone, string> = {
 /** A status label. The text carries the meaning; the color only supports it. */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cn("inline-block rounded-sm px-2 py-0.5 text-xs font-semibold whitespace-nowrap", tones[tone])}>
+    <span className={cn("inline-block rounded-sm px-2 py-1 text-xs font-semibold whitespace-nowrap", tones[tone])}>
       {children}
     </span>
   );

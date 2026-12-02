@@ -61,7 +61,8 @@ describe("the contract", () => {
 });
 
 describe("the design tokens", () => {
-  const tsx = () => sourceFiles(resolve(root, "src")).filter((f) => f.endsWith(".tsx") && !/\.test\.tsx$/.test(f));
+  // The application's own components: not the tests, nor the helpers only tests use.
+  const tsx = () => sourceFiles(resolve(root, "src")).filter((f) => f.endsWith(".tsx") && !/\.test\.tsx$/.test(f) && !f.includes(join("src", "test")));
 
   it("Tailwind's size scales are what the tokens generate now", async () => {
     const { render } = (await import(resolve(root, "scripts/gen-theme.mjs"))) as { render: (tokens: unknown) => string };
@@ -89,8 +90,28 @@ describe("the design tokens", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("padding, margin and gap use only the steps of the spacing scale", () => {
+    const tokens = JSON.parse(readFileSync(resolve(root, "../../packages/design-tokens/tokens.json"), "utf8")) as { space: Array<{ value: number }> };
+    const base = tokens.space[0]!.value;
+    // Tailwind multiplies the base step: p-4 is 4 x base. Zero is always allowed.
+    const steps = new Set(["0", ...tokens.space.map((s) => String(s.value / base))]);
+    const offenders: string[] = [];
+    for (const file of tsx()) {
+      for (const m of readFileSync(file, "utf8").matchAll(/(?<![\w-])-?(?:p[xytblr]?|m[xytblr]?|gap(?:-[xy])?|space-[xy])-([\w.]+)(?![\w-])/g)) {
+        if (m[1] !== "auto" && !steps.has(m[1]!)) offenders.push(`${file}: ${m[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("no utility takes an arbitrary value: sizes outside the scales cannot be written inline", () => {
+    const offenders = tsx().flatMap((file) => [...readFileSync(file, "utf8").matchAll(/[\w-]+-\[[^\]]+\]/g)].map((m) => `${file}: ${m[0]}`));
+    expect(offenders).toEqual([]);
+  });
+
   it("no color is written out in a component or in the app's stylesheet", () => {
-    const color = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\b(?:bg|text|border)-(?:black|white|gray|slate|red|green|blue|amber|yellow)\b/;
+    const names = "black|white|gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+    const color = new RegExp(`#[0-9a-fA-F]{3,8}\\b|\\brgba?\\(|\\bhsla?\\(|\\b(?:bg|text|border|ring|outline|fill|stroke|shadow|accent|divide|from|to|via)-(?:${names})\\b|\\bshadow(?:-(?:sm|md|lg|xl|2xl))?\\b`);
     const files = [...tsx(), resolve(root, "src/styles.css")];
     expect(files.filter((f) => color.test(readFileSync(f, "utf8")))).toEqual([]);
   });

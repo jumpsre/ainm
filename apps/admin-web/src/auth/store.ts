@@ -37,7 +37,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ status: "authenticated", session, loadError: null });
   },
   signOut: async () => {
-    await api.post<void>("/auth/logout");
+    try {
+      await api.post<void>("/auth/logout");
+    } catch (error) {
+      // A session that was already gone is signed out: that is not a failure.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    }
     get().clear();
   },
   clear: () => {

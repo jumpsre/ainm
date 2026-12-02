@@ -12,6 +12,11 @@ type DialogProps = {
   footer?: ReactNode;
   /** A drawer slides in from the side instead of sitting in the middle. */
   side?: boolean;
+  /**
+   * False for a dialog that must be answered with one of its own buttons:
+   * Escape, the veil and the close button then do nothing.
+   */
+  dismissible?: boolean;
 };
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -21,7 +26,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * and goes back to where it was when it closes. Escape, the close button
  * and a click on the veil close it. The page behind does not scroll.
  */
-export function Dialog({ open, title, onClose, children, footer, side }: DialogProps) {
+export function Dialog({ open, title, onClose, children, footer, side, dismissible = true }: DialogProps) {
   const t = useT();
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -49,7 +54,7 @@ export function Dialog({ open, title, onClose, children, footer, side }: DialogP
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       e.stopPropagation();
-      close.current();
+      if (dismissible) close.current();
       return;
     }
     if (e.key !== "Tab" || !panel.current) return;
@@ -75,7 +80,7 @@ export function Dialog({ open, title, onClose, children, footer, side }: DialogP
       data-testid="dialog-veil"
       className={cn("fixed inset-0 z-50 flex bg-(--scrim)", side ? "justify-start" : "items-center justify-center p-4")}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close.current();
+        if (dismissible && e.target === e.currentTarget) close.current();
       }}
     >
       <div
@@ -86,19 +91,21 @@ export function Dialog({ open, title, onClose, children, footer, side }: DialogP
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className={cn(
-          "flex max-h-full flex-col gap-4 overflow-y-auto bg-(--color-surface) p-5 text-(--color-fg) shadow-lg outline-none",
-          side ? "h-full w-72 max-w-[85vw]" : "w-full max-w-lg rounded-lg border border-(--color-border)",
+          "flex max-h-full flex-col gap-4 overflow-y-auto bg-(--color-surface) p-6 text-(--color-fg) outline-none",
+          side ? "h-full w-72 max-w-full" : "w-full max-w-lg rounded-lg border border-(--color-border)",
         )}
       >
         <div className="flex items-start gap-3">
           <h2 id={titleId} className="m-0 flex-1 text-md font-semibold">
             {title}
           </h2>
-          <Button variant="ghost" className="-my-2 -mr-2" aria-label={t("common.close")} onClick={() => close.current()}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </Button>
+          {dismissible ? (
+            <Button variant="ghost" className="-my-2 -mr-2" aria-label={t("common.close")} onClick={() => close.current()}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </Button>
+          ) : null}
         </div>
         <div className="flex flex-col gap-4">{children}</div>
         {footer ? <div className="flex flex-wrap justify-end gap-2">{footer}</div> : null}

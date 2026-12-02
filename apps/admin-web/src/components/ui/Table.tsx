@@ -27,7 +27,7 @@ export function Table<Row>({
   caption: string;
 }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-(--color-border) bg-(--color-surface)">
+    <div className="overflow-x-auto rounded-md border border-(--color-border) bg-(--color-surface)">
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>

@@ -1,21 +1,21 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 import { api } from "../api/client";
 import { Console } from "../App";
-import { Toaster, useToastStore } from "../components/ui";
+import { useToastStore } from "../components/ui";
 import { useLangStore } from "../i18n";
+import { renderWithApp } from "../test/render";
 import { apiError, fakeServer, session } from "../test/server";
 import { useAuthStore } from "./store";
 
 function renderConsole() {
-  return render(
-    <MemoryRouter>
-      <Console />
-      <Toaster />
-    </MemoryRouter>,
-  );
+  return renderWithApp(<Console />);
+}
+
+/** The console is open: the signed-in admin's name is in the header. */
+async function expectConsole() {
+  expect(await screen.findByTestId("current-admin")).toHaveTextContent("Test Admin");
 }
 
 const anonymous = { "GET /auth/me": () => apiError("UNAUTHENTICATED", 401) };
@@ -62,7 +62,7 @@ describe("signing in", () => {
     expect(screen.getByLabelText("6-digit code")).toHaveValue("123456");
     await user.click(screen.getByRole("button", { name: "Verify" }));
 
-    expect(await screen.findByRole("heading", { name: "Welcome, Test Admin" })).toBeInTheDocument();
+    await expectConsole();
     expect(server.calls.find((c) => c.key === "POST /auth/login")?.body).toEqual({ username: "tester", password: "correct horse" });
     expect(server.calls.find((c) => c.key === "POST /auth/totp")?.body).toEqual({ code: "123456" });
   });
@@ -134,7 +134,7 @@ describe("signing in", () => {
     expect(useAuthStore.getState().status).toBe("anonymous");
 
     await user.click(screen.getByRole("button", { name: "I have saved them" }));
-    expect(await screen.findByRole("heading", { name: "Welcome, Test Admin" })).toBeInTheDocument();
+    await expectConsole();
     expect(screen.queryByText(codes[0]!)).not.toBeInTheDocument();
   });
 
@@ -150,7 +150,7 @@ describe("signing in", () => {
     await user.click(await screen.findByRole("button", { name: "Use a recovery code instead" }));
     await user.type(screen.getByLabelText("Recovery code"), "aaaa-1111");
     await user.click(screen.getByRole("button", { name: "Verify" }));
-    expect(await screen.findByRole("heading", { name: "Welcome, Test Admin" })).toBeInTheDocument();
+    await expectConsole();
     expect(server.calls.find((c) => c.key === "POST /auth/recovery")?.body).toEqual({ code: "aaaa-1111" });
   });
 
@@ -178,7 +178,7 @@ describe("signing in", () => {
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not sign out. You are still signed in; try again.");
     expect(useAuthStore.getState().status).toBe("authenticated");
-    expect(screen.getByRole("heading", { name: "Welcome, Test Admin" })).toBeInTheDocument();
+    expect(screen.getByTestId("current-admin")).toHaveTextContent("Test Admin");
   });
 
   it("returns to the sign-in page when any request finds the session ended", async () => {
@@ -187,7 +187,7 @@ describe("signing in", () => {
       "GET /users": () => apiError("SESSION_REVOKED", 401),
     });
     renderConsole();
-    await screen.findByRole("heading", { name: "Welcome, Test Admin" });
+    await expectConsole();
     await expect(api.get("/users")).rejects.toMatchObject({ code: "SESSION_REVOKED" });
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(useAuthStore.getState().session).toBeNull();
@@ -202,7 +202,7 @@ describe("signing in", () => {
     expect(screen.queryByRole("heading", { name: "Sign in" })).not.toBeInTheDocument();
     up = true;
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Welcome, Test Admin" })).toBeInTheDocument();
+    await expectConsole();
   });
 
   it("keeps the setup step, with a retry, when the setup key could not be fetched", async () => {
@@ -223,5 +223,44 @@ describe("signing in", () => {
     expect(screen.getByRole("link", { name: "Open in an authenticator app on this device" })).toHaveAttribute("href", "otpauth://totp/x");
     // The password was asked for once.
     expect(server.keys().filter((k) => k === "POST /auth/login")).toHaveLength(1);
+  });
+
+  it("goes back to the password step when the time for the remaining steps ran out", async () => {
+    fakeServer({
+      ...anonymous,
+      "POST /auth/login": () => ({ body: { next: "totp" } }),
+      "POST /auth/totp": () => apiError("UNAUTHENTICATED", 401),
+    });
+    const user = userEvent.setup();
+    renderConsole();
+    await enterPassword(user);
+    await user.type(await screen.findByLabelText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("That took too long. Sign in again from the start.");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+  });
+
+  it("offers a way back to the password step from the later steps", async () => {
+    fakeServer({ ...anonymous, "POST /auth/login": () => ({ body: { next: "totp" } }) });
+    const user = userEvent.setup();
+    renderConsole();
+    await enterPassword(user);
+    await screen.findByRole("heading", { name: "Two-factor code" });
+    await user.click(screen.getByRole("button", { name: "Start over" }));
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("treats signing out of a session that already ended as signed out", async () => {
+    fakeServer({
+      "GET /auth/me": () => ({ body: session() }),
+      "POST /auth/logout": () => apiError("UNAUTHENTICATED", 401),
+    });
+    const user = userEvent.setup();
+    renderConsole();
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText("Could not sign out. You are still signed in; try again.")).not.toBeInTheDocument();
   });
 });
