@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "required": true,
+  "repository": "jumpsre/ainm",
+  "name": "ainm",
+  "profile": "custom",
+  "targets": [
+    "macos-arm64",
+    "macos-amd64",
+    "windows-amd64",
+    "windows-arm64",
+    "linux-amd64",
+    "linux-arm64"
+  ],
+  "setup": [
+    [
+      "python",
+      "ci/devkit_setup.py"
+    ]
+  ],
+  "checks": [
+    [
+      "python",
+      "ci/devkit_checks.py"
+    ]
+  ],
+  "build": [
+    [
+      "python",
+      "ci/devkit_build.py",
+      ".devkit-ci-output"
+    ]
+  ],
+  "required_suffixes": [
+    ".json"
+  ]
+}

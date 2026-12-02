@@ -39,6 +39,8 @@ def commands(module, system=None, have_xvfb=None):
     system = system or platform.system()
     have_xvfb = shutil.which("xvfb-run") is not None if have_xvfb is None else have_xvfb
     test = ["go", "-C", module, "test", "-count=1", "-v", "./..."]
+    if module in NEEDS_DISPLAY and system == "Linux" and not have_xvfb and os.environ.get("GITHUB_ACTIONS") == "true":
+        raise CIError("xvfb-run is missing on the runner; the real-window test would be skipped")
     if module in NEEDS_DISPLAY and system == "Linux" and have_xvfb:
         # Without a display the real-window test would be skipped.
         test = ["xvfb-run", "-a", *test]

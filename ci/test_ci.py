@@ -337,7 +337,8 @@ class Workflow(unittest.TestCase):
         cls.on = cls.doc.get("on", cls.doc.get(True))
 
     def test_triggers(self):
-        self.assertEqual(set(self.on), {"push", "pull_request", "workflow_dispatch"})
+        # Manual only: the DevKit workflow is what runs on a push.
+        self.assertEqual(set(self.on), {"workflow_dispatch"})
         self.assertNotIn("pull_request_target", self.text)
 
     def test_permissions_and_secrets(self):
@@ -388,3 +389,43 @@ class Workflow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DevKitAdapters(unittest.TestCase):
+    def test_modules_per_target(self):
+        import devkit_checks
+
+        found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
+        self.assertEqual(devkit_checks.modules_for("linux-amd64", found), found)
+        for target in ("macos-arm64", "windows-amd64", "linux-arm64"):
+            self.assertEqual(devkit_checks.modules_for(target, found), ["apps/desktop", "packages/design-tokens", "services/api"])
+
+    def test_devkit_config(self):
+        config = json.loads((ROOT / ".devkit" / "ci.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["profile"], "custom")
+        self.assertIs(config["required"], True)
+        self.assertEqual(sorted(config["targets"]), sorted(lib.TARGETS))
+        self.assertEqual(config["checks"], [["python", "ci/devkit_checks.py"]])
+        self.assertEqual(config["build"], [["python", "ci/devkit_build.py", ".devkit-ci-output"]])
+
+    def test_build_adapter_needs_an_empty_directory(self):
+        import devkit_build
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "stale").write_text("x")
+            with self.assertRaisesRegex(CIError, "empty"):
+                devkit_build.main(["devkit_build.py", tmp])
+        with self.assertRaises(CIError):
+            devkit_build.main(["devkit_build.py"])
+
+    def test_xvfb_is_required_on_ci(self):
+        old = os.environ.get("GITHUB_ACTIONS")
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            with self.assertRaisesRegex(CIError, "xvfb-run"):
+                gochecks.commands("apps/desktop", system="Linux", have_xvfb=False)
+            gochecks.commands("packages/mihomo", system="Linux", have_xvfb=False)
+        finally:
+            os.environ.pop("GITHUB_ACTIONS", None)
+            if old is not None:
+                os.environ["GITHUB_ACTIONS"] = old

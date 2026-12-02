@@ -93,10 +93,24 @@ def require_empty(path):
         path.mkdir(parents=True)
 
 
+def build_env(goos):
+    """The environment of the build. On Windows the installer needs NSIS,
+    which a fresh install does not put on PATH."""
+    env = dict(os.environ)
+    if goos == "windows" and shutil.which("makensis") is None:
+        for d in (r"C:\Program Files (x86)\NSIS", r"C:\Program Files\NSIS"):
+            if (Path(d) / "makensis.exe").is_file():
+                env["PATH"] = d + os.pathsep + env.get("PATH", "")
+                break
+        else:
+            raise CIError("makensis (NSIS) is not installed; the Windows installer cannot be built")
+    return env
+
+
 def build(target):
     goos, goarch = TARGETS[target][:2]
     require_empty(OUT_DIR)
-    run(["go", "tool", "mygo", "build", "-platform", f"{goos}/{goarch}", "-o", str(OUT_DIR)], cwd=APP_DIR)
+    run(["go", "tool", "mygo", "build", "-platform", f"{goos}/{goarch}", "-o", str(OUT_DIR)], cwd=APP_DIR, env=build_env(goos))
     return find_packages(OUT_DIR, target)
 
 
@@ -206,6 +220,9 @@ def main(argv=None):
         require(on_hosted_runner(), "installation and the smoke test only run on a GitHub-hosted runner; use --build-only elsewhere")
     require_empty(ARTIFACT_DIR)
     config = app_config()
+    if on_hosted_runner() and TARGETS[target][0] == "linux":
+        # Without it the tests that open a window would be skipped unnoticed.
+        require(shutil.which("xvfb-run") is not None, "xvfb-run is missing on the runner")
 
     packages = build(target)
     entries = []

@@ -1,12 +1,13 @@
+# Manual run of the project's own CI scripts, kept for debugging a single
+# job. The delivery gate is .github/workflows/devkit-ci.yml, which runs on
+# every push and calls the same scripts.
+#
 # Combined CI for the monorepo. Every action is pinned to a commit; the
 # workflow reads the repository and nothing else, and is given no secret.
 # Packages are unsigned: signing happens in a separate protected release
 # environment, never here.
 name: CI
 on:
-  push:
-    branches: ["**"]
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
