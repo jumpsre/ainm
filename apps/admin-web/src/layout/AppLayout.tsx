@@ -33,7 +33,7 @@ function NavList({ pages, onNavigate }: { pages: PageEntry[]; onNavigate?: () =>
               className={({ isActive }) =>
                 cn(
                   "flex min-h-11 items-center rounded-md px-3 text-sm no-underline",
-                  isActive ? "bg-(--tint-primary) font-semibold text-(--color-primary)" : "text-(--color-fg)",
+                  isActive ? "bg-(--tint-primary) font-semibold text-(--on-tint-primary)" : "text-(--color-fg)",
                 )
               }
             >

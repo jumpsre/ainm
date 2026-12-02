@@ -158,10 +158,13 @@ export function ConfirmDialog({
     <Dialog
       open={open}
       title={title}
-      onClose={onCancel}
+      // Not while the action is under way: its outcome must not arrive at a closed dialog.
+      onClose={busy ? () => undefined : onCancel}
       footer={
         <>
-          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button disabled={busy} onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
           <Button variant={danger ? "danger" : "primary"} disabled={blocked || busy} onClick={onConfirm}>
             {confirmLabel}
           </Button>

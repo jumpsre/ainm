@@ -162,7 +162,7 @@ describe("IP pool", () => {
     const ue = userEvent.setup();
     renderPage(<IpsPage />, { session: admin, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
-    await ue.click(screen.getByRole("button", { name: "Change the status of 203.0.113.11" }));
+    await ue.click(screen.getByRole("button", { name: "Change status of 203.0.113.11" }));
     const dialog = screen.getByRole("dialog", { name: "Change the status of 203.0.113.11" });
     const options = within(within(dialog).getByLabelText("New status")).getAllByRole("option").map((o) => o.textContent);
     // The states the system sets are not offered.
@@ -216,7 +216,7 @@ describe("IP pool", () => {
     fakeServer(routes);
     renderPage(<IpsPage />, { session: readOnly, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
-    for (const name of ["Add IP", "Import many", "Edit 203.0.113.10", "Change the status of 203.0.113.10", "Delete 203.0.113.10"]) {
+    for (const name of ["Add IP", "Import many", "Edit 203.0.113.10", "Change status of 203.0.113.10", "Delete 203.0.113.10"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button, name).toHaveAccessibleDescription(READ_ONLY);
@@ -946,7 +946,7 @@ describe("IP allocations", () => {
 
     // The list says the same: the state, its meaning, and the one action left.
     expect(within(row("203.0.113.50")).getByText("Waiting for upstream")).toBeInTheDocument();
-    expect(within(row("203.0.113.50")).getByRole("button", { name: "Confirm the credential of 203.0.113.50 is disabled upstream" })).toBeInTheDocument();
+    expect(within(row("203.0.113.50")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.50" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("2 reclaimed allocations wait for the credential to be disabled upstream");
     expect(screen.getByRole("status")).toHaveTextContent("Only then is the IP released.");
   });
@@ -968,7 +968,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Confirm the credential of 203.0.113.51 is disabled upstream" }));
+    await ue.click(screen.getByRole("button", { name: "Confirm disabled upstream: 203.0.113.51" }));
     const dialog = screen.getByRole("dialog", { name: "Is credential acct-y disabled on node jp-01?" });
     expect(dialog).toHaveTextContent("Confirm only after you disabled it on the proxy server. 203.0.113.51 becomes available again, and your confirmation is recorded in the audit log under your name.");
     expect(server.keys()).not.toContain(`POST /allocations/${waiting.id}/confirm-upstream-disabled`);
@@ -982,7 +982,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Make 203.0.113.50 the default" }));
+    await ue.click(screen.getByRole("button", { name: "Set as default: 203.0.113.50" }));
     expect(await screen.findByText("203.0.113.50 is the default now.")).toBeInTheDocument();
     expect(server.keys()).toContain(`POST /allocations/${active.id}/set-default`);
   });

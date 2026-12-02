@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useT } from "../../i18n";
+import { Cancelled } from "../../lib/cancelled";
 import { Button, Dialog } from "../ui";
 
 /**
@@ -56,6 +57,8 @@ export function FormDialog({
       await action();
       after?.();
     } catch (err) {
+      // Backing out of a confirmation the save asked for leaves the form as it was.
+      if (err instanceof Cancelled) return;
       setError(errorMessage(t, err));
       if (onLoadLatest && err instanceof ApiError && err.code === "VERSION_CONFLICT") setConflict(true);
     } finally {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -260,5 +260,21 @@ describe("SecretField", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Please confirm it's you to continue.");
     expect(screen.getByLabelText("Hidden")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show secret" })).toBeEnabled();
+  });
+
+  it("a confirmation cannot be dismissed while its action is under way", async () => {
+    const onCancel = vi.fn();
+    const { rerender } = render(<ConfirmDialog open title="Delete it?" body="b" confirmLabel="Delete" busy onConfirm={() => {}} onCancel={onCancel} />);
+    const dialog = screen.getByRole("dialog", { name: "Delete it?" });
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.mouseDown(screen.getByTestId("dialog-veil"));
+    expect(onCancel).not.toHaveBeenCalled();
+    // Once the action is over it closes as usual.
+    rerender(<ConfirmDialog open title="Delete it?" body="b" confirmLabel="Delete" onConfirm={() => {}} onCancel={onCancel} />);
+    await userEvent.keyboard("{Escape}");
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

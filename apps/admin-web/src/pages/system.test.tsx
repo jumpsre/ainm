@@ -158,13 +158,12 @@ describe("audit log", () => {
     renderPage(<AuditPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Audit log" });
     expect(screen.getByText(/The export contains the records in the chosen time range with the chosen action/)).toBeInTheDocument();
-    await ue.type(screen.getByLabelText("Action"), "user.disable");
     await ue.type(screen.getByLabelText("From"), "2026-12-01T00:00");
     await ue.type(screen.getByLabelText("Kind of object"), "user");
     // A filter the export does not have is said not to apply to the file.
     expect(await screen.findByText(/The export uses the time range and the action only/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("table", { name: "Audit log" })).toBeInTheDocument());
-    await new Promise((r) => setTimeout(r, 350));
+    await ue.type(screen.getByLabelText("Action"), "user.disable");
+    // Clicked at once: the export uses what the fields hold now, not what the list has settled on.
     await ue.click(screen.getByRole("button", { name: "Export CSV" }));
 
     await waitFor(() => expect(clicked).toHaveLength(1));
@@ -186,6 +185,24 @@ describe("audit log", () => {
     await screen.findByRole("table", { name: "Audit log" });
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Export CSV" })).toHaveAccessibleDescription("Your role cannot export the audit log.");
+  });
+});
+
+describe("a text answer from the server", () => {
+  it("comes back as the text it is: a CSV export is not parsed as JSON", async () => {
+    const csv = 'occurred_at,actor\n2026-12-02T02:00:00Z,"O\'Brien, ""root"""\n';
+    const asked: Array<{ url: string; accept: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        asked.push({ url: String(input), accept: new Headers(init?.headers).get("Accept") });
+        return new Response(csv, { status: 200, headers: { "Content-Type": "text/csv; charset=utf-8" } });
+      }),
+    );
+    const { api } = await import("../api/client");
+    const body = await api.get<string>("/audit-logs/export", { query: { action: "user.disable" }, headers: { Accept: "text/csv" } });
+    expect(body).toBe(csv);
+    expect(asked).toEqual([{ url: "/admin/v1/audit-logs/export?action=user.disable", accept: "text/csv" }]);
   });
 });
 
@@ -291,7 +308,7 @@ describe("admins and roles", () => {
     const ue = userEvent.setup();
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
-    await ue.click(screen.getByRole("button", { name: "Change the roles of nina" }));
+    await ue.click(screen.getByRole("button", { name: "Change roles of nina" }));
     const form = screen.getByRole("dialog", { name: "Roles of nina" });
     expect(within(form).getByRole("switch", { name: "Network admin" })).toBeChecked();
     await ue.click(within(form).getByRole("switch", { name: "Operations admin" }));
@@ -307,7 +324,7 @@ describe("admins and roles", () => {
     const ue = userEvent.setup();
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
-    await ue.click(screen.getByRole("button", { name: "Change the roles of tester" }));
+    await ue.click(screen.getByRole("button", { name: "Change roles of tester" }));
     const form = screen.getByRole("dialog", { name: "Roles of tester" });
     await ue.click(within(form).getByRole("switch", { name: "Super admin" }));
     await ue.click(within(form).getByRole("switch", { name: "Read-only auditor" }));
@@ -358,13 +375,51 @@ describe("admins and roles", () => {
     await ue.click(within(screen.getByRole("dialog", { name: "Enable omar?" })).getByRole("button", { name: "Enable" }));
     expect(await screen.findByText("omar is enabled.")).toBeInTheDocument();
 
-    await ue.click(screen.getByRole("button", { name: "Reset the credentials of nina" }));
+    await ue.click(screen.getByRole("button", { name: "Reset credentials of nina" }));
     const confirm = screen.getByRole("dialog", { name: "Reset the credentials of nina?" });
     expect(confirm).toHaveTextContent("the authenticator is removed and the admin is signed out everywhere");
     await ue.click(within(confirm).getByRole("button", { name: "Reset credentials" }));
     await reauth(ue);
     expect(await screen.findByTestId("one-time-secret")).toHaveTextContent("Reset-Admin-1190");
     expect(server.keys().filter((k) => k === `POST /admins/${nina.id}/reset-credentials`)).toHaveLength(2);
+  });
+
+  it("leaves the form as it was, without an error, when the admin backs out of confirming identity", async () => {
+    const server = fakeServer({ ...lists, "POST /admins": () => apiError("REAUTH_REQUIRED", 403), [`PUT /admins/${nina.id}/roles`]: () => apiError("REAUTH_REQUIRED", 403) });
+    const ue = userEvent.setup();
+    renderPage(<AdminsPage />, { session: superAdmin });
+    await screen.findByRole("table", { name: "Admins and roles" });
+    const backOut = async () => {
+      const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+      await ue.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument());
+    };
+
+    await ue.click(screen.getByRole("button", { name: "Add admin" }));
+    let form = screen.getByRole("dialog", { name: "Add admin" });
+    await ue.type(within(form).getByLabelText("Username"), "pia");
+    await ue.click(within(form).getByRole("switch", { name: "Read-only auditor" }));
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    await backOut();
+    // The form is still there with what was typed, says nothing went wrong, and can be saved again.
+    expect(within(form).getByLabelText("Username")).toHaveValue("pia");
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled());
+    await ue.click(within(form).getByRole("button", { name: "Cancel" }));
+
+    await ue.click(screen.getByRole("button", { name: "Change roles of nina" }));
+    form = screen.getByRole("dialog", { name: "Roles of nina" });
+    await ue.click(within(form).getByRole("switch", { name: "Operations admin" }));
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    await backOut();
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(form).getByRole("switch", { name: "Operations admin" })).toBeChecked();
+
+    // Each change was asked for once, refused for want of the confirmation, and not sent again.
+    expect(server.keys().filter((k) => k === "POST /admins")).toHaveLength(1);
+    expect(server.keys().filter((k) => k === `PUT /admins/${nina.id}/roles`)).toHaveLength(1);
+    expect(server.keys()).not.toContain("POST /auth/reauth");
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 
   it("does nothing and reports no error when the admin backs out of confirming identity", async () => {

@@ -265,7 +265,14 @@ export interface paths {
         };
         get: operations["listUsers"];
         put?: never;
-        /** @description Creates a user with a one-time initial password, returned once. */
+        /**
+         * @description Creates a user with a one-time initial password, returned once. The
+         *     password is never stored in a form it could be read back from, so this
+         *     operation is the exception to replaying by `Idempotency-Key`: a repeat
+         *     with the same key and the same body creates nothing and answers 409
+         *     `ALREADY_EXISTS` with the user's id in `details.user_id`. An admin who
+         *     lost the first response uses `resetUserPassword`.
+         */
         post: operations["createUser"];
         delete?: never;
         options?: never;
@@ -301,8 +308,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Disables the user, revokes its sessions and reclaims its allocations
-         *     (each moves to `revoking`, see `revokeAllocation`).
+         * @description Disables the user and revokes its sessions. From then on the user is
+         *     given no configuration at all. Its allocations are reclaimed (each
+         *     moves to `revoking`, see `revokeAllocation`) once the setting
+         *     `user_ip_retention_days` has passed; at once when that is 0.
          */
         post: operations["disableUser"];
         delete?: never;
@@ -417,7 +426,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Disables the device and revokes its sessions. */
+        /** @description Disables the device and revokes its sessions. An unbound device answers 409 `INVALID_STATE_TRANSITION`. */
         post: operations["disableDevice"];
         delete?: never;
         options?: never;
@@ -434,6 +443,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Enables a disabled device. An unbound device answers 409 `INVALID_STATE_TRANSITION`. */
         post: operations["enableDevice"];
         delete?: never;
         options?: never;
@@ -781,7 +791,12 @@ export interface paths {
         /**
          * @description An admin states that the credential of a `revoking` allocation has
          *     been disabled on the proxy server. The allocation becomes `revoked`
-         *     and the IP `available`. The statement is audited with the admin's name.
+         *     and the IP is no longer held: an `allocated` IP becomes `available`
+         *     (or `expired` when its time has passed), while an IP an admin has put
+         *     in `abnormal`, `disabled` or `maintenance` keeps that status. The
+         *     credential is marked disabled upstream and cannot be allocated again
+         *     until an admin gives a manual credential a new secret with
+         *     `updateCredential`. The statement is audited with the admin's name.
          */
         post: operations["confirmUpstreamDisabled"];
         delete?: never;
@@ -852,7 +867,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The filtered entries as CSV. Cells that start with `=`, `+`, `-` or `@` are escaped. The export itself is audited. */
+        /**
+         * @description The filtered entries as CSV. Cells that start with `=`, `+`, `-` or `@`
+         *     are escaped. The export itself is audited. One export holds at most
+         *     5000 entries; a filter that matches more answers 400
+         *     `VALIDATION_FAILED`, and the time range must be narrowed.
+         */
         get: operations["exportAuditLogs"];
         put?: never;
         post?: never;
@@ -1458,12 +1478,14 @@ export interface components {
             items: components["schemas"]["Allocation"][];
             next_cursor: string | null;
         };
+        /** @description The default policy as an admin sets it. No other fields are accepted. */
+        PolicyInput: components["schemas"]["PolicyFields"];
         /**
          * @description Structured data only. It has no field that names a command, a script,
          *     an executable path or a URL to fetch, and none that sets a time zone,
          *     a user agent or a device fingerprint.
          */
-        PolicyInput: {
+        PolicyFields: {
             version: number;
             /** @enum {string} */
             mode: "rule" | "global" | "direct";
@@ -1493,7 +1515,8 @@ export interface components {
                 offline_lease_hours: number;
             };
         };
-        Policy: components["schemas"]["PolicyInput"] & {
+        /** @description The default policy as stored, with who set it and when. It has no other fields. */
+        Policy: components["schemas"]["PolicyFields"] & {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
@@ -1578,7 +1601,11 @@ export interface components {
         Cursor: string;
         /** @description Free-text search */
         Query: string;
-        /** @description Repeating a request with the same key returns the first result instead of acting twice. */
+        /**
+         * @description Repeating a request with the same key and the same body returns the
+         *     first result instead of acting twice (but see `createUser`). The same
+         *     key with a different body answers 409.
+         */
         IdempotencyKey: string;
     };
     requestBodies: {
@@ -1966,7 +1993,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Repeating a request with the same key returns the first result instead of acting twice. */
+                /**
+                 * @description Repeating a request with the same key and the same body returns the
+                 *     first result instead of acting twice (but see `createUser`). The same
+                 *     key with a different body answers 409.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -2228,6 +2259,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     enableDevice: {
@@ -2251,6 +2283,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     unbindDevice: {
@@ -2308,7 +2341,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Repeating a request with the same key returns the first result instead of acting twice. */
+                /**
+                 * @description Repeating a request with the same key and the same body returns the
+                 *     first result instead of acting twice (but see `createUser`). The same
+                 *     key with a different body answers 409.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -2806,7 +2843,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Repeating a request with the same key returns the first result instead of acting twice. */
+                /**
+                 * @description Repeating a request with the same key and the same body returns the
+                 *     first result instead of acting twice (but see `createUser`). The same
+                 *     key with a different body answers 409.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -2836,7 +2877,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Repeating a request with the same key returns the first result instead of acting twice. */
+                /**
+                 * @description Repeating a request with the same key and the same body returns the
+                 *     first result instead of acting twice (but see `createUser`). The same
+                 *     key with a different body answers 409.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -3002,7 +3047,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Repeating a request with the same key returns the first result instead of acting twice. */
+                /**
+                 * @description Repeating a request with the same key and the same body returns the
+                 *     first result instead of acting twice (but see `createUser`). The same
+                 *     key with a different body answers 409.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -3133,6 +3182,7 @@ export interface operations {
                     "text/csv": string;
                 };
             };
+            400: components["responses"]["Error"];
         };
     };
     listLoginLogs: {

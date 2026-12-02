@@ -11,6 +11,11 @@
   --tint-success: color-mix(in srgb, var(--color-success) 14%, var(--color-surface));
   --tint-warning: color-mix(in srgb, var(--color-warning) 16%, var(--color-surface));
   --tint-danger: color-mix(in srgb, var(--color-danger) 14%, var(--color-surface));
+  /* Text on a tint: the tone, moved toward the text color until it reads at 4.5:1 or better in both themes. */
+  --on-tint-primary: color-mix(in srgb, var(--color-primary) 70%, var(--color-fg));
+  --on-tint-success: color-mix(in srgb, var(--color-success) 70%, var(--color-fg));
+  --on-tint-warning: color-mix(in srgb, var(--color-warning) 70%, var(--color-fg));
+  --on-tint-danger: color-mix(in srgb, var(--color-danger) 70%, var(--color-fg));
   /* Text on a primary or danger fill, and the veil behind a dialog. */
   --on-primary: var(--color-surface);
   --scrim: color-mix(in srgb, var(--color-fg) 50%, transparent);

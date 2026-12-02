@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { api, type Schemas } from "../../api/client";
+import { Link, useNavigate } from "react-router-dom";
+import { api, ApiError, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { OneTimeSecretDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Button, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
+import { Button, EmptyState, Pagination, SelectField, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLang, useT } from "../../i18n";
 import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
@@ -23,6 +23,8 @@ export function UsersPage() {
   const t = useT();
   const lang = useLang();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const showToast = useToastStore((s) => s.show);
   const canWrite = useCan("user:write");
   const guard = useWriteGuard(canWrite);
   const [q, setQ] = useState("");
@@ -102,7 +104,21 @@ export function UsersPage() {
         onClose={() => setCreating(false)}
         onSubmit={async (username, fields) => {
           const body = { username, ...fields };
-          const res = await idempotent(body, (key) => api.post<Schemas["UserWithInitialPassword"]>("/users", body, { headers: { "Idempotency-Key": key } }));
+          let res: Schemas["UserWithInitialPassword"];
+          try {
+            res = await idempotent(body, (key) => api.post<Schemas["UserWithInitialPassword"]>("/users", body, { headers: { "Idempotency-Key": key } }));
+          } catch (e) {
+            // The server says this very request already created the user (the
+            // first answer was lost on the way). It cannot show the password
+            // again, so the admin is taken to the user to reset it.
+            const existing = e instanceof ApiError && e.code === "ALREADY_EXISTS" ? e.details.user_id : undefined;
+            if (typeof existing !== "string") throw e;
+            setCreating(false);
+            showToast(t("users.create.replayed"));
+            await queryClient.invalidateQueries();
+            navigate(`/users/${existing}`);
+            return;
+          }
           setCreating(false);
           setCreated({ username: res.user.username, password: res.initial_password });
           await queryClient.invalidateQueries();

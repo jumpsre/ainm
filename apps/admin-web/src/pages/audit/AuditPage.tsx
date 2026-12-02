@@ -103,7 +103,8 @@ export function AuditPage() {
   const list = useCursorList<Entry>("/audit-logs", filters);
   const filtered = Object.values(filters).some(Boolean);
   // The export takes the time range and the action; it has no other filters.
-  const exportFilters = { from: filters.from, to: filters.to, action: filters.action };
+  // It uses what the fields hold at the click, not the value the list is still waiting to settle on.
+  const exportFilters = { from: filters.from, to: filters.to, action: action.trim() || undefined };
   const exportIgnores = Boolean(filters.resource_type || filters.resource_id || filters.actor_id);
 
   const exportCsv = async () => {

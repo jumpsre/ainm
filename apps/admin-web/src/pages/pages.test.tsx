@@ -220,6 +220,25 @@ describe("users", () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
+  it("when the server says this request already created the user, takes the admin to that user to reset the password", async () => {
+    const existing = user({ username: "dave" });
+    fakeServer({
+      "GET /users": () => ({ body: { items: [], next_cursor: null } }),
+      "POST /users": () => ({ status: 409, body: { error: { code: "ALREADY_EXISTS", message: "replay", request_id: "req-1", details: { user_id: existing.id } } } }),
+    });
+    const ue = userEvent.setup();
+    renderPage(<UsersPage />, { session: admin, path: "/users" });
+    await screen.findByRole("heading", { name: "No users yet" });
+    await ue.click(screen.getAllByRole("button", { name: "Create user" })[0]!);
+    const dialog = screen.getByRole("dialog", { name: "Create user" });
+    await ue.type(within(dialog).getByLabelText("Username"), "dave");
+    await ue.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("This user was already created by your earlier attempt. The initial password cannot be shown again: reset the password to get a new one.")).toBeInTheDocument();
+    // The route of that user is opened (another page in this test), and no password is shown.
+    expect(await screen.findByText("other page")).toBeInTheDocument();
+    expect(screen.queryByTestId("one-time-secret")).not.toBeInTheDocument();
+  });
+
   it("uses a new idempotency key once the admin has changed what is sent", async () => {
     let attempt = 0;
     const server = fakeServer({

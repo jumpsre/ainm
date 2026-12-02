@@ -5,10 +5,10 @@ export type Tone = "neutral" | "primary" | "success" | "warning" | "danger";
 
 const tones: Record<Tone, string> = {
   neutral: "bg-(--color-surface-2) text-(--color-fg)",
-  primary: "bg-(--tint-primary) text-(--color-primary)",
-  success: "bg-(--tint-success) text-(--color-success)",
-  warning: "bg-(--tint-warning) text-(--color-warning)",
-  danger: "bg-(--tint-danger) text-(--color-danger)",
+  primary: "bg-(--tint-primary) text-(--on-tint-primary)",
+  success: "bg-(--tint-success) text-(--on-tint-success)",
+  warning: "bg-(--tint-warning) text-(--on-tint-warning)",
+  danger: "bg-(--tint-danger) text-(--on-tint-danger)",
 };
 
 /** A status label. The text carries the meaning; the color only supports it. */
