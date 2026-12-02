@@ -1,12 +1,15 @@
 # AI Network Manager 文档索引
 
-> 文档已按产品经理 2026-12-01 的答复更新为已确认版本；服务端方案已改为对接 3x-ui。尚未提交 Git，M0 尚未启动。
+> 文档为已确认版本。M0 已完成；M1 进行中。机器可读的接口契约在 `packages/contracts/`。
 
 | # | 文档 | 内容 |
 |---|---|---|
 | — | [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) | 仍待确认的问题与已确认决定的记录 |
 | — | [plan/M0-plan.md](plan/M0-plan.md) | M0 计划 |
 | — | [plan/REVIEW-STANDARD.md](plan/REVIEW-STANDARD.md) | 独立审核口径 |
+| — | [m0/capability-matrix.md](m0/capability-matrix.md) | M0 结论与能力矩阵 |
+| — | [plan/M1-plan.md](plan/M1-plan.md) | **M1 计划（进行中）** |
+| 17 | [architecture/17-m1-implementation-notes.md](architecture/17-m1-implementation-notes.md) | M1 实现约定 |
 | 1 | [prd/01-PRD.md](prd/01-PRD.md) | 产品需求规格书 |
 | 2 | [prd/02-feature-priorities.md](prd/02-feature-priorities.md) | 功能清单及 P0 / P1 / P2 优先级 |
 | 3 | [architecture/03-architecture.md](architecture/03-architecture.md) | 客户端、管理后台、服务端总体架构 |

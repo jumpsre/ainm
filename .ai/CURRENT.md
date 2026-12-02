@@ -1,7 +1,8 @@
 # 当前研发上下文
-当前功能：无进行中的 feature。M0（feature `M0b`）已完成：最终验证通过，交付提交 04f65db，分支 `feature/m0-feasibility` 已推送。
-已完成：M0 全部 7 个任务（M0-DT、M0-MH、M0-UI、M0-XUI、M0-PX、M0-CI、M0-RP）；只读同步决定已写入设计文档与 DECISIONS（D-005）；M0 结论见 `docs/m0/capability-matrix.md`（D-006）。
-下一步：产品经理确认 M1 范围与验收条件 → 用 `devctl ci init` 把 CI 锁定为交付门禁 → 编写 M1 契约与计划 → 批准。M1 前先出可视化设计稿（Q1）。
+当前功能：M1 控制面与管理后台核心（feature ID `M1`，分支 `feature/m0-feasibility`）。
+当前计划/基线：`.devkit/plan.json`，13 个任务：M1-BE1～BE6（Codex，串行）、M1-FE1～FE4（Claude，串行）、M1-E2E、M1-CI、M1-RP。范围与验收见 `docs/plan/M1-plan.md`；契约 `packages/contracts/openapi/admin-v1.yaml`；工程约定 `docs/architecture/17-m1-implementation-notes.md`。
+交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
+已完成：M0（feature `M0b`，交付提交 04f65db）。界面设计稿：https://claude.ai/artifact/C8V57sUDgfhhW1FqKcRpeN （待产品经理反馈）。
 审核口径：`docs/plan/REVIEW-STANDARD.md`。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。
 
@@ -22,3 +23,6 @@
 - 本机没有 Xvfb，但可以打开真实窗口（MyGo 以 CPU 渲染，llvmpipe），也能创建系统托盘图标；真实窗口测试在本机应真实运行。
 - M0 范围说明：arm64 内核的实机执行、不同系统用户对控制 socket 的真实访问尝试、macOS/Windows 上的控制通道权限，均不在 M0-MH 的验收条件内（本机为 linux/amd64 单用户环境），由 M0-RP 在能力矩阵中列为未验证项，留待原生 Runner 或真机验证。
 - 审核输出格式提示：独立审核的最终输出必须是不带 Markdown 代码围栏的纯 JSON，否则 DevKit 无法解析。
+- M1 后端依赖已预先下载到本机 Go 模块缓存（gin v1.12.0、pgx v5.13.0、x/crypto v0.59.0、pquerna/otp v1.5.0、google/uuid v1.6.0，及其间接依赖）。Codex 沙箱内解析依赖用 `GOFLAGS=-mod=mod GOPROXY=off`，已实测可从缓存离线解析并构建。
+- PostgreSQL 测试镜像 `postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73` 已拉取到本机。
+- Windows 检出曾因 CRLF 使"生成物逐字节比对"失败；仓库已用 `.gitattributes` 统一为 LF。新增的生成物比对测试无需再处理换行。

@@ -1,76 +1,37 @@
 {
-  "feature": "M0b",
-  "requirements": "M0 可行性验证与工程骨架（产品经理 2026-12-01 确认 docs/plan/M0-plan.md，Q24 按建议）。用真实的 MyGo、真实的 Mihomo 二进制、真实的 3x-ui 容器验证三处关键不确定性，产出设计令牌、桌面最小应用、Mihomo 管理器原型、3x-ui 连接器原型、协议互通矩阵、组合式 CI 与能力矩阵文档。不实现业务功能。工程骨架（apps/desktop 的 MyGo 脚手架、3x-ui 接口契约）已由主控在批准前建立，故原计划中的 M0-SK 不再作为独立任务，go.work 由 M0-RP 创建。禁止使用 Mock 冒充真实结果；测试不得以跳过代替失败。 本 feature 为 M0 的重新批准（产品经理 2026-12-01 同意）：检查命令加 -v，新增审核口径 docs/plan/REVIEW-STANDARD.md；M0 中已合并的 M0-DT、M0-MH 保留不重做；M0-UI、M0-XUI 以 M0 中未合并的候选为基础重新提交。",
+  "feature": "M1",
+  "requirements": "M1 控制面与管理后台核心（产品经理 2026-12-02 确认范围）。范围、任务与验收条件见 docs/plan/M1-plan.md；接口契约为 packages/contracts/openapi/admin-v1.yaml；工程约定见 docs/architecture/17-m1-implementation-notes.md；审核口径见 docs/plan/REVIEW-STANDARD.md。本平台对 3x-ui 只读同步的决定已确认，M1 不含 3x-ui 同步，凭据均为手动添加。所有功能必须真实实现：使用真实 PostgreSQL，不使用 Mock 数据库；测试不得以跳过或空断言代替验证；生产构建不得包含 Mock 数据。契约由 Claude 维护，实现方发现契约问题时停止并报告，不自行修改。",
   "tasks": [
     {
-      "id": "M0-UI",
-      "owner": "claude",
-      "objective": "在已有 MyGo 脚手架 apps/desktop 上实现 M0 最小应用：主窗口（默认 1200x760，最小 960x640，关闭时隐藏到托盘）、系统托盘与菜单、圆形连接按钮与连接状态展示（M0 中状态机为本地演示状态机并在界面明确标注为演示）、实时上下行速率与最近 60 秒曲线（数据取自本机真实网卡计数）、浅色/深色/跟随系统主题、中英文切换；使用 packages/design-tokens 生成的令牌；实现 --devkit-smoke-test 启动自检协议。 前一 feature（M0）中未合并的候选实现位于提交 9d7dba0（工作区 /home/meteor/workspace/.devkit-worktrees-e52922e6ba/M0-M0-UI-0），以其为基础，并处理其最后一轮审核意见。",
-      "paths": [
-        "apps/desktop"
-      ],
-      "depends": [],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/03-architecture.md",
-        "docs/design/10-ui-ux.md",
-        "docs/plan/14-cicd.md"
-      ],
-      "acceptance": [
-        "无头 UI 测试（ui.NewTester）覆盖：点击连接按钮后状态与按钮文案变化；主题切换；语言切换后文案变化",
-        "速率数据来自真实网卡计数的读取函数，有单元测试；界面上没有任何写死的假速率、假 IP",
-        "演示状态机在界面上有明确的演示标注，不冒充真实连接",
-        "--devkit-smoke-test 按 DevKit 协议实现：完成正常初始化与主窗口首帧渲染后，把 DEVKIT_SMOKE_TOKEN 以 JSON {\"token\":…,\"status\":\"ready\"} 写入 DEVKIT_SMOKE_READY 指定文件并以 0 退出；缺少环境变量或初始化失败时非零退出且不写标记。其写标记与失败路径逻辑有单元测试；另有测试真实构建并运行程序验证真实窗口路径，该测试在检查日志中必须显示为 PASS 而不是 SKIP",
-        "go vet 与全部测试通过",
-        "模块内的说明文档对验证状态的陈述与事实一致：只把确实由测试或实际操作验证过的内容写成已验证"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M0-XUI",
+      "id": "M1-BE1",
       "owner": "codex",
-      "objective": "在 services/api 建立 Go 模块（路径 github.com/jumpsre/ainm/services/api，只用标准库）并实现 internal/xui：3x-ui v3.12.0 的最小 HTTP 客户端（Bearer 令牌；只调用 packages/contracts/xui/README.md 列出的接口子集）。在 tests/backend 建立独立 Go 模块（路径 github.com/jumpsre/ainm/tests/backend），用 docker 启动 README 中锁定摘要的真实 3x-ui 容器做集成验证，并把结论写入测试输出。 前一 feature（M0）中未合并的候选实现位于提交 5f18808（工作区 /home/meteor/workspace/.devkit-worktrees-e52922e6ba/M0-M0-XUI-0，其中 services/api 与 tests/backend 两个目录），其全部检查已在沙箱外真实通过；请以其为基础移植到本工作区（可直接复制这两个目录的文件），不要重写，并保持其特征化断言。",
+      "depends": [],
       "paths": [
         "services/api",
         "tests/backend"
       ],
-      "depends": [],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
+        "docs/plan/M1-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/03-architecture.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/06-ip-pool-allocation.md",
         "docs/architecture/05-proxy-node-management.md",
-        "packages/contracts/xui/README.md"
+        "docs/security/11-security.md"
       ],
+      "objective": "建立 API 服务骨架：cmd/anm-api（serve、migrate up/down、admin create-superadmin）、环境变量配置、pgx 连接池、嵌入式 SQL 迁移执行器与 M1 全部数据表的迁移（依据 docs/architecture/08-database.md 中属于 M1 的表：admins、roles、admin_roles、admin_sessions、admin_recovery_codes、login_logs、users、devices、user_sessions、nodes、ip_resources、proxy_credentials、ip_allocations、policies、config_versions、audit_logs、settings、idempotency_keys；servers 与 xui_panels 属于 M2，本里程碑不建；含独享分配的部分唯一索引）、统一错误格式与请求 ID、严格 JSON 解码、/healthz、审计写入器、信封加密（secret 包）、真实 PostgreSQL 的测试夹具。保留 internal/xui 不动。",
       "acceptance": [
-        "集成测试用 docker 启动锁定摘要的真实 3x-ui 容器（端口只绑定 127.0.0.1，测试结束后清理容器）；docker 不可用或镜像拉取失败时测试失败而不是跳过",
-        "验证并断言：Bearer 令牌认证；入站列表同步；创建客户端后回读一致；更新（禁用、改到期时间）后回读一致；删除后回读不存在；重复执行创建与删除不报错（幂等）",
-        "验证并用真实代理连接断言：客户端删除后新连接被拒，并记录从删除到被拒的耗时",
-        "验证并以特征化断言记录（对 3x-ui v3.12.0 的实测行为，成立与否都如实断言）：删除客户端后存量连接是否存活；对专属入站执行 setEnable 停用（确认停用生效并持续观察不少于 35 秒）再启用后，该入站上的存量连接是否断开，同一 Xray 上另一入站的存量连接是否不受影响；在面板默认设置（restartXrayOnClientDisable 为 true）下删除客户端后，被删客户端与其他客户端的存量连接各自的行为，以及其他客户端能否用原凭据重连",
-        "验证并记录：客户端流量读数与实际传输字节数的误差；到期时间已过的客户端是否被面板禁用及耗时",
-        "验证并记录：monitor、node-sync 范围的令牌分别能调用子集中的哪些接口",
-        "services/api 的单元测试覆盖 {success,msg,obj} 封装解析、settings 字符串二次解析、错误映射",
-        "go vet 与全部测试通过"
+        "migrate up 在空库上建立全部表与约束，migrate down 可逐步回滚到空库，再次 up 成功（有测试）",
+        "审计表对应用数据库角色没有 UPDATE 与 DELETE 权限（有测试：尝试修改与删除被数据库拒绝）",
+        "信封加密：密文绑定行 ID，换用其他行 ID 或篡改密文解密失败；主密钥缺失或长度不对时服务拒绝启动（有测试）",
+        "/healthz 在数据库可达时返回 200，不可达时返回 503；错误响应符合契约的 ErrorResponse 并带请求 ID（有测试）",
+        "create-superadmin 创建带一次性初始密码的超级管理员；已存在超级管理员时拒绝（有测试）",
+        "绕过应用直接向 ip_allocations 写入同一独享 IP 的第二条占用态记录被数据库拒绝（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
       ],
       "checks": [
         [
@@ -108,31 +69,59 @@
       ]
     },
     {
-      "id": "M0-PX",
+      "id": "M1-BE2",
       "owner": "codex",
-      "objective": "在 tests/backend 增加协议互通矩阵测试：用 packages/mihomo 的管理器启动真实 Mihomo，经真实 3x-ui 容器管理的 Xray 入站传输数据并校验内容，覆盖 VLESS（TCP、WS、REALITY+Vision）、VMess（TCP、WS）、Trojan（TLS）、Shadowsocks（传统 AEAD 与 2022）。",
+      "depends": [
+        "M1-BE1"
+      ],
       "paths": [
+        "services/api",
         "tests/backend"
       ],
-      "depends": [
-        "M0-XUI"
-      ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
+        "docs/plan/M1-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/03-architecture.md",
-        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/06-ip-pool-allocation.md",
         "docs/architecture/05-proxy-node-management.md",
-        "packages/contracts/xui/README.md"
+        "docs/security/11-security.md"
       ],
+      "objective": "实现契约中 auth 与 admins 两组接口：密码登录（Argon2id）、一次性初始密码的强制修改、TOTP 绑定与验证（防重放）、恢复码、会话 Cookie 与 CSRF、reauth、会话列表与撤销、按账号与来源 IP 的渐进延迟限流、登录日志、权限中间件（权限表与契约 x-permissions 一致）、角色列表、管理员的创建、改角色、启停、重置凭据。",
       "acceptance": [
-        "每个组合：在 3x-ui 中创建入站与客户端，生成 Mihomo 配置，经 Mihomo 的本地入站向容器内可达的回显服务发送随机数据并校验返回内容一致",
-        "测试输出一张矩阵，每个组合为 通过 或 不通过；不允许把不通过的组合改成跳过",
-        "首版承诺的四种协议各至少有一个组合通过，否则测试失败",
-        "go vet 与全部测试通过"
+        "实现与 packages/contracts/openapi/admin-v1.yaml 中对应接口的路径、方法、请求体、响应结构、错误码、x-permission 一致",
+        "登录分步完成：密码通过后只得到预认证 Cookie；初始密码必须先修改；未绑定 TOTP 必须先绑定；完成前任何受保护接口返回 401（有测试）",
+        "同一 TOTP 验证码在其时间步内第二次使用被拒；恢复码只能用一次（有测试）",
+        "登录失败的响应不区分用户名不存在与密码错误；连续失败产生递增延迟且不锁定账号；成功与失败都写登录日志（有测试）",
+        "改写类请求缺少或带错 X-CSRF-Token 返回 403 CSRF_FAILED（有测试）",
+        "标注 x-requires-reauth 的接口在没有近期 reauth 时返回 403 REAUTH_REQUIRED（有测试）",
+        "停用管理员、重置其凭据、修改密码后，其既有会话立即失效（有测试）",
+        "最后一个启用的超级管理员不能被停用或失去该角色，返回 409 LAST_SUPER_ADMIN（有测试）",
+        "代码中的角色权限表与契约 x-permissions.grants 逐项一致（有测试：读取契约文件比对）",
+        "密码、恢复码只存哈希，TOTP 密钥为密文；登录相关的日志与审计中不出现它们的明文（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
       ],
       "checks": [
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ],
         [
           "go",
           "-C",
@@ -152,29 +141,608 @@
       ]
     },
     {
-      "id": "M0-CI",
-      "owner": "claude",
-      "objective": "编写组合式 GitHub Actions 工作流与构建脚本：Linux Runner 上对各 Go 模块执行 vet 与测试；六个原生 Runner 目标（macOS ARM64/AMD64、Windows AMD64/ARM64、Linux AMD64/ARM64）上构建桌面应用、打包（DMG、NSIS EXE、DEB、TAR.GZ）、格式校验、真实安装、运行已安装程序的 --devkit-smoke-test、校验架构、输出 SHA256 清单。脚本用 Python 标准库编写，放在 ci/；工作流文件为 .github/workflows/ci.yml。",
-      "paths": [
-        ".github/workflows/ci.yml",
-        "ci"
-      ],
+      "id": "M1-BE3",
+      "owner": "codex",
       "depends": [
-        "M0-UI"
+        "M1-BE2"
+      ],
+      "paths": [
+        "services/api",
+        "tests/backend"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
+        "docs/plan/M1-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/03-architecture.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/06-ip-pool-allocation.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/security/11-security.md"
+      ],
+      "objective": "实现契约中 users 与 devices 两组接口：用户的列表（游标分页、搜索、状态筛选）、创建（一次性初始密码）、读取、修改（乐观锁）、启停、重置密码、强制下线、用户的设备与分配列表；设备的列表、停用、启用、解绑。设备与用户会话的数据由后续里程碑的客户端接口写入，本任务的测试直接在数据库中准备这些数据。",
+      "acceptance": [
+        "实现与 packages/contracts/openapi/admin-v1.yaml 中对应接口的路径、方法、请求体、响应结构、错误码、x-permission 一致",
+        "创建与重置密码时初始密码只在该次响应中返回一次，数据库中只有哈希（有测试）",
+        "停用用户：状态变更、撤销其全部会话、其全部 active 分配转为 revoking，在同一事务内完成并写审计（有测试）",
+        "修改时 version 不一致返回 409 VERSION_CONFLICT；用户名或邮箱重复返回 409 ALREADY_EXISTS（有测试）",
+        "带相同 Idempotency-Key 重复创建只产生一个用户（有测试）",
+        "设备停用与解绑会撤销该设备的会话；解绑后不计入设备数（有测试）",
+        "游标分页在数据增删时不重复不遗漏已存在的行（有测试）",
+        "只读角色调用任何改写接口返回 403 并写审计（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M1-BE4",
+      "owner": "codex",
+      "depends": [
+        "M1-BE3"
+      ],
+      "paths": [
+        "services/api",
+        "tests/backend"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/06-ip-pool-allocation.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/security/11-security.md"
+      ],
+      "objective": "实现契约中 ips、nodes、credentials 三组接口：IP 资源的增改删、批量导入（dry_run）、状态流转、使用历史；节点的增改删与连接参数校验、链接导入（vless、vmess、trojan、ss，dry_run）；凭据的手动添加、修改、删除、查看明文（需 reauth 并审计）。",
+      "acceptance": [
+        "实现与 packages/contracts/openapi/admin-v1.yaml 中对应接口的路径、方法、请求体、响应结构、错误码、x-permission 一致",
+        "IP 地址规范化后唯一：同一地址的不同写法（如 IPv6 的缩写形式、前导零）重复创建返回 409（有测试）",
+        "IP 状态流转只允许契约说明的路径，非法流转返回 409 INVALID_STATE_TRANSITION；有占用态分配的 IP 不能改为 available（有测试）",
+        "曾被分配过的 IP 不能删除；有 IP 或凭据的节点不能删除，返回 409 RESOURCE_IN_USE（有测试）",
+        "批量导入：dry_run 不写库并逐行报告；非 dry_run 时各行独立，合法行入库、非法行报告原因（有测试）",
+        "链接导入对四种协议的常见形式解析正确（含 VLESS REALITY、VMess 的 Base64 JSON、Shadowsocks 的 SIP002 与旧式），非法链接逐条报告；导入报告与日志中不回显密钥（有测试）",
+        "凭据密文存储；列表与详情返回固定掩码，掩码与密钥内容无关；reveal-secret 无近期 reauth 返回 403，成功时写审计（有测试）",
+        "修改凭据的密钥会使受影响用户的配置版本递增（有测试）",
+        "向全部相关接口注入高熵哨兵密钥后，扫描接口响应、审计表、服务日志，除 reveal-secret 的响应外零命中（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M1-BE5",
+      "owner": "codex",
+      "depends": [
+        "M1-BE4"
+      ],
+      "paths": [
+        "services/api",
+        "tests/backend"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/06-ip-pool-allocation.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/security/11-security.md"
+      ],
+      "objective": "实现契约中 allocations 与 policies 两组接口及相关后台任务：手动分配、按条件自动选取、读取与列表、修改到期时间、设为默认、回收（转 revoking）、管理员确认上游已禁用（转 revoked 并释放 IP）、更换 IP；默认网络策略的读取与替换；配置版本递增；到期处理任务（用户、分配、IP 到期，以及停用或到期用户的 IP 在保留期后的回收）。",
+      "acceptance": [
+        "实现与 packages/contracts/openapi/admin-v1.yaml 中对应接口的路径、方法、请求体、响应结构、错误码、x-permission 一致",
+        "100 个并发请求分配同一个 available 的独享 IP：恰好 1 个成功，其余返回 409 IP_ALREADY_ALLOCATED，数据库中只有 1 条占用态分配（有测试）",
+        "N 个并发自动选取争用 M 个可用 IP（N 大于 M）：成功数等于 M，无 IP 被分配两次，其余返回 409 IP_NOT_AVAILABLE（有测试）",
+        "分配要求 IP 为 available、凭据未被占用且属于该 IP 的节点、用户为启用且未到期，否则返回对应错误（有测试）",
+        "回收后分配为 revoking、IP 仍为 allocated 且不可再分配；confirm-upstream-disabled 后分配为 revoked、IP 为 available，并写入确认人与时间的审计（有测试）",
+        "更换 IP：新分配创建并成为默认，旧分配保持 active；新分配创建失败时旧分配与默认标记不变（有测试，含注入失败）",
+        "每个用户至多一个默认分配，由数据库约束保证（有测试）",
+        "分配、回收、确认、更换、策略替换都会递增受影响用户的配置版本（有测试）",
+        "到期任务：到期的分配转 revoking；到期的 IP 标为 expired；任务可重复执行且结果不变（有测试，使用可注入的时钟）",
+        "策略输入含未知字段时返回 400（契约规定策略中没有命令、路径、URL、时区、UA、指纹类字段）（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M1-BE6",
+      "owner": "codex",
+      "depends": [
+        "M1-BE5"
+      ],
+      "paths": [
+        "services/api",
+        "tests/backend",
+        "deploy"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/06-ip-pool-allocation.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/security/11-security.md",
+        "docs/plan/15-deployment.md"
+      ],
+      "objective": "实现契约中 dashboard、audit、system 三组接口：控制台汇总、审计日志的查询与 CSV 导出、登录日志、系统设置；并提供部署文件：services/api 的 Dockerfile、deploy/compose（Caddy、API、PostgreSQL）、数据库备份与恢复脚本及其说明。",
+      "acceptance": [
+        "实现与 packages/contracts/openapi/admin-v1.yaml 中对应接口的路径、方法、请求体、响应结构、错误码、x-permission 一致",
+        "控制台汇总的各项计数与数据库实际状态一致（有测试）",
+        "审计查询支持契约列出的筛选与游标分页；导出为 CSV，以 =、+、-、@ 开头的单元格被转义；导出本身写审计（有测试）",
+        "需求 5.12 中属于 M1 的事件（管理员登录、用户创建修改停用、IP 分配与回收、节点配置修改、设备停用与解绑、关键权限变更）各有审计记录（有测试逐项断言）",
+        "系统设置的读取与修改符合契约并写审计（有测试）",
+        "备份脚本对运行中的数据库产出备份文件；恢复脚本把它恢复到一个空库，恢复后各表行数与关键数据同源库一致（有测试，使用真实 PostgreSQL 容器）",
+        "Dockerfile 以非 root 用户运行服务；compose 文件中 PostgreSQL 不映射到宿主机端口；部署文件中不含任何真实密钥",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
+        ]
+      ]
+    },
+    {
+      "id": "M1-FE1",
+      "owner": "claude",
+      "depends": [],
+      "paths": [
+        "apps/admin-web"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/design/10-ui-ux.md",
+        "docs/architecture/07-auth-rbac.md"
+      ],
+      "objective": "建立管理后台工程（Vite、React、TypeScript、Tailwind、TanStack Query、Zustand、React Router）：接入设计令牌；基础组件（按钮、输入、选择、开关、标签、卡片、表格、分页、对话框、确认对话框、抽屉、提示、空状态、骨架屏、错误状态、无权限状态、脱敏字段）；由契约生成的接口类型与请求封装（Cookie 会话、CSRF、错误码到文案的映射）；登录全流程（密码、修改初始密码、绑定 TOTP 并展示恢复码、TOTP 验证、恢复码登录）；应用布局与分组导航（只显示 M1 的入口，按权限显示）；中英文；浅色与深色主题；手机宽度下的导航抽屉。",
+      "acceptance": [
+        "登录各步骤与契约的 LoginStep 一致，组件测试覆盖：密码错误、需改初始密码、需绑定 TOTP、TOTP 错误、恢复码登录、成功后进入控制台",
+        "导航只显示当前管理员有读权限的入口；直接访问无权限的路由显示无权限页（有测试）",
+        "由契约生成的类型文件与契约无漂移（有测试：重新生成后比对）",
+        "每个错误码都有中英文文案（有测试：以契约的 ErrorCode 枚举为准）",
+        "界面文案全部来自国际化资源，中英文键一致（有测试）",
+        "页面的加载、空、错误、无权限状态有组件测试",
+        "颜色与尺寸来自设计令牌；浅色与深色主题均可用",
+        "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
+      ],
+      "checks": [
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    {
+      "id": "M1-FE2",
+      "owner": "claude",
+      "depends": [
+        "M1-FE1"
+      ],
+      "paths": [
+        "apps/admin-web"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/design/10-ui-ux.md",
+        "docs/architecture/07-auth-rbac.md"
+      ],
+      "objective": "实现页面：运营控制台（计数卡、IP 状态分布、待上游禁用提示、即将到期、最近登录）、用户列表（搜索、筛选、分页、创建）、用户详情（概况、IP 分配、设备，停用、启用、重置密码、强制下线）、设备列表（停用、启用、解绑）。",
+      "acceptance": [
+        "创建用户与重置密码后，初始密码只在结果对话框中显示一次并可复制，关闭后不可再取回（有测试）",
+        "停用用户等危险操作需要确认对话框并填写原因（有测试）",
+        "乐观锁冲突时提示数据已被他人修改并可重新加载（有测试）",
+        "没有写权限时操作按钮禁用并说明原因（有测试）",
+        "界面文案全部来自国际化资源，中英文键一致（有测试）",
+        "页面的加载、空、错误、无权限状态有组件测试",
+        "颜色与尺寸来自设计令牌；浅色与深色主题均可用",
+        "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
+      ],
+      "checks": [
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    {
+      "id": "M1-FE3",
+      "owner": "claude",
+      "depends": [
+        "M1-FE2"
+      ],
+      "paths": [
+        "apps/admin-web"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/design/10-ui-ux.md",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/architecture/06-ip-pool-allocation.md"
+      ],
+      "objective": "实现页面：IP 资源池（状态筛选、搜索、增改、状态变更、删除、使用历史）、IP 批量导入（粘贴或上传、预检报告、确认导入）、节点列表与节点编辑（表单随协议变化，服务器地址与出口 IP 分开说明）、链接导入、凭据列表与手动添加（脱敏字段，查看明文前重新验证）、IP 分配（分配向导、自动选取、设为默认、更换）与回收（填写原因、待上游禁用列表、确认已在上游禁用）。",
+      "acceptance": [
+        "节点表单按协议只显示适用字段并做对应校验，覆盖六种协议（有测试）",
+        "批量导入先展示逐行预检结果，只有确认后才真正导入（有测试）",
+        "查看凭据明文前要求重新验证并提示该操作会被记录；明文在限定时间后自动隐藏（有测试，使用可控时钟）",
+        "分配遇到 IP_ALREADY_ALLOCATED 时提示该 IP 刚被占用并让用户重新选择（有测试）",
+        "回收后界面明确显示待上游禁用及其含义：凭据已从用户配置移除，但需在代理服务器上禁用后 IP 才释放（有测试）",
+        "界面文案全部来自国际化资源，中英文键一致（有测试）",
+        "页面的加载、空、错误、无权限状态有组件测试",
+        "颜色与尺寸来自设计令牌；浅色与深色主题均可用",
+        "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
+      ],
+      "checks": [
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    {
+      "id": "M1-FE4",
+      "owner": "claude",
+      "depends": [
+        "M1-FE3"
+      ],
+      "paths": [
+        "apps/admin-web"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/design/10-ui-ux.md",
+        "docs/architecture/07-auth-rbac.md"
+      ],
+      "objective": "实现页面：审计日志（筛选、分页、展开查看变更前后、导出）、登录日志、管理员与角色（创建、改角色、启停、重置凭据，均需重新验证）、系统设置、个人会话管理与修改密码。",
+      "acceptance": [
+        "需要重新验证的操作在收到 REAUTH_REQUIRED 时弹出重新验证并在成功后自动重试原操作（有测试）",
+        "LAST_SUPER_ADMIN 等业务错误有明确的中英文提示（有测试）",
+        "审计条目的变更前后以对比形式展示，且界面不对其中的内容做二次解释或执行（文本转义，有测试含脚本注入样例）",
+        "导出按当前筛选条件下载（有测试）",
+        "界面文案全部来自国际化资源，中英文键一致（有测试）",
+        "页面的加载、空、错误、无权限状态有组件测试",
+        "颜色与尺寸来自设计令牌；浅色与深色主题均可用",
+        "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
+      ],
+      "checks": [
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    {
+      "id": "M1-E2E",
+      "owner": "claude",
+      "depends": [
+        "M1-BE6",
+        "M1-FE4"
+      ],
+      "paths": [
+        "tests/e2e"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/plan/16-testing-acceptance.md"
+      ],
+      "objective": "编写端到端验收：tests/e2e/run.py 启动锁定摘要的 PostgreSQL 容器、构建并启动真实 API、创建超级管理员并完成双因素绑定，然后运行（1）契约一致性：对契约中每个接口发出真实请求并校验响应结构；（2）权限矩阵：五种角色乘以全部接口，实际结果与契约 x-permission 一致，未登录与缺少 CSRF 的情形一并覆盖；（3）Playwright（Chromium）浏览器流程：登录与双因素、创建用户、导入 IP、添加节点与凭据、分配、回收、确认上游已禁用，在浅色、深色、手机宽度下各跑一遍，并做无障碍扫描；最后清理。",
+      "acceptance": [
+        "契约中的每个 operationId 都被契约一致性测试覆盖，新增接口未覆盖时测试失败",
+        "权限矩阵覆盖契约中全部 operationId 与五种角色，结果与 x-permissions.grants 一致",
+        "浏览器流程对真实 API 与真实数据库运行，不使用任何 Mock；流程中途的关键状态（待上游禁用、IP 释放）有断言",
+        "无障碍扫描没有严重与关键级别的问题",
+        "run.py 在 Docker 不可用、端口冲突、任一步失败时非零退出并清理已启动的进程与容器"
+      ],
+      "checks": [
+        [
+          "python3",
+          "tests/e2e/run.py"
+        ]
+      ]
+    },
+    {
+      "id": "M1-CI",
+      "owner": "claude",
+      "depends": [
+        "M1-E2E"
+      ],
+      "paths": [
+        "ci"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M1-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml",
         "docs/plan/14-cicd.md"
       ],
+      "objective": "让 DevKit CI 的 Linux amd64 目标在检查阶段额外运行后台前端的 typecheck、lint、test、build 与端到端验收 tests/e2e/run.py；其他目标不变。只修改 ci/ 下的适配脚本及其测试，不修改 DevKit 生成并锁定的三个文件。",
       "acceptance": [
-        "工作流使用固定提交哈希的官方 Action，权限为 contents: read，用 push 与 pull_request 触发，不使用 pull_request_target，不引用任何密钥",
-        "构建脚本要求输出目录在构建前为空；每个目标缺少必需包格式时失败而不是跳过",
-        "ci/ 下的脚本带单元测试：包格式校验（DEB 的 ar 结构、TAR.GZ 成员路径安全、PE 与 Mach-O 头部与架构识别）对构造的正例与反例给出正确结论",
-        "工作流文件可被解析为合法 YAML 且六个目标齐全（有测试断言）",
-        "真实的六目标构建与安装自检只能在 GitHub 上运行，本任务不声称其已通过"
+        "ci/devkit_checks.py 在 linux-amd64 上依次运行 Go 检查、前端检查、端到端验收，任一步失败即失败；在其他目标上不运行前端与端到端（有测试）",
+        "ci/ 的单元测试全部通过"
       ],
       "checks": [
         [
@@ -191,55 +759,31 @@
       ]
     },
     {
-      "id": "M0-RP",
+      "id": "M1-RP",
       "owner": "claude",
-      "objective": "汇总 M0：创建 go.work 纳入全部 Go 模块；在 docs/m0/ 写能力矩阵与结论文档（MyGo、Mihomo、3x-ui 各项实测结论，Q24 方案 A 是否成立，协议矩阵，未验证项与阻断性问题）。结论必须来自前序任务的真实测试输出与代码，不得臆测。",
-      "paths": [
-        "go.work",
-        "docs/m0"
-      ],
       "depends": [
-        "M0-UI",
-        "M0-XUI",
-        "M0-PX",
-        "M0-CI"
+        "M1-BE6",
+        "M1-FE4",
+        "M1-E2E",
+        "M1-CI"
+      ],
+      "paths": [
+        "docs/m1"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M0-plan.md",
+        "docs/plan/M1-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/03-architecture.md",
-        "docs/architecture/05-proxy-node-management.md",
-        "docs/architecture/04-mihomo-integration.md"
+        "docs/architecture/17-m1-implementation-notes.md",
+        "packages/contracts/openapi/admin-v1.yaml"
       ],
+      "objective": "撰写 M1 交付报告 docs/m1/report.md：逐条对照 docs/plan/M1-plan.md 的验收条件写明结果与依据的测试；列出审核遗留的改进项；列出未验证项并与审核口径的延后验证类别对应。结论必须来自真实测试输出与代码。",
       "acceptance": [
-        "go.work 包含 apps/desktop、packages/design-tokens、packages/mihomo、services/api、tests/backend，且各模块在工作区模式下 vet 通过",
-        "docs/m0/capability-matrix.md 逐项列出 docs/plan/M0-plan.md 验收条件第 2 至 5 条要求的结论，每条注明依据的测试名称",
-        "明确写出未在本机验证的项目，并与 docs/plan/REVIEW-STANDARD.md 第 2 节的延后验证类别对应（其他平台的运行行为、六目标打包安装、人工桌面交互、真实公网环境、其他组件版本）",
-        "对 Q24 给出结论：方案 A 成立，或不成立并退回重启 Xray"
+        "报告对 M1 计划的 10 条验收条件逐条给出结果与依据；尚未取得证据的（如最终提交上的 DevKit CI）写明未验证",
+        "未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应",
+        "没有把未运行或未通过的内容写成已通过"
       ],
       "checks": [
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "packages/design-tokens",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "packages/mihomo",
-          "vet",
-          "./..."
-        ],
         [
           "go",
           "-C",
@@ -248,11 +792,14 @@
           "./..."
         ],
         [
-          "go",
-          "-C",
-          "tests/backend",
-          "vet",
-          "./..."
+          "python3",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "ci",
+          "-p",
+          "test_*.py"
         ]
       ]
     }
@@ -339,6 +886,44 @@
       "./..."
     ],
     [
+      "npm",
+      "--prefix",
+      "apps/admin-web",
+      "ci"
+    ],
+    [
+      "npm",
+      "--prefix",
+      "apps/admin-web",
+      "run",
+      "typecheck"
+    ],
+    [
+      "npm",
+      "--prefix",
+      "apps/admin-web",
+      "run",
+      "lint"
+    ],
+    [
+      "npm",
+      "--prefix",
+      "apps/admin-web",
+      "run",
+      "test"
+    ],
+    [
+      "npm",
+      "--prefix",
+      "apps/admin-web",
+      "run",
+      "build"
+    ],
+    [
+      "python3",
+      "tests/e2e/run.py"
+    ],
+    [
       "python3",
       "-m",
       "unittest",
@@ -363,6 +948,7 @@
     "docs/architecture/06-ip-pool-allocation.md",
     "docs/architecture/07-auth-rbac.md",
     "docs/architecture/08-database.md",
+    "docs/architecture/17-m1-implementation-notes.md",
     "docs/contracts/09-api-contract.md",
     "docs/design/10-ui-ux.md",
     "docs/security/11-security.md",
@@ -371,10 +957,11 @@
     "docs/plan/14-cicd.md",
     "docs/plan/15-deployment.md",
     "docs/plan/16-testing-acceptance.md",
-    "docs/plan/M0-plan.md",
-    "packages/contracts/xui/README.md",
-    "packages/contracts/xui/openapi-v3.12.0.json",
-    "docs/plan/REVIEW-STANDARD.md"
+    "docs/plan/M1-plan.md",
+    "docs/plan/REVIEW-STANDARD.md",
+    "docs/m0/capability-matrix.md",
+    "packages/contracts/openapi/admin-v1.yaml",
+    "packages/contracts/xui/README.md"
   ],
   "locked_checks": []
 }

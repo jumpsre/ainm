@@ -1,0 +1,1707 @@
+openapi: 3.1.0
+info:
+  title: AI Network Manager — Admin API
+  version: 1.0.0-m1
+  description: |
+    The API of the web admin console, as of milestone M1 (control plane core).
+    Every operation except those under "auth" marked `x-permission: none`
+    requires a signed-in admin session with the permission named in
+    `x-permission`. Mutating requests must carry the `X-CSRF-Token` header.
+    Secrets (passwords, proxy credentials, TOTP secrets) never appear in
+    responses except where an operation says so.
+servers:
+  - url: /admin/v1
+security:
+  - session: []
+tags:
+  - {name: auth}
+  - {name: dashboard}
+  - {name: users}
+  - {name: devices}
+  - {name: ips}
+  - {name: nodes}
+  - {name: credentials}
+  - {name: allocations}
+  - {name: policies}
+  - {name: audit}
+  - {name: admins}
+  - {name: system}
+
+x-permissions:
+  description: Every permission, and the built-in roles that hold it.
+  roles: [super_admin, user_admin, network_admin, ops_admin, auditor]
+  grants:
+    dashboard:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    user:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    user:write: [super_admin, user_admin]
+    device:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    device:write: [super_admin, user_admin]
+    ip:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    ip:write: [super_admin, network_admin]
+    node:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    node:write: [super_admin, network_admin]
+    credential:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    credential:write: [super_admin, network_admin]
+    credential:reveal: [super_admin, network_admin]
+    allocation:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    allocation:write: [super_admin, user_admin, network_admin]
+    policy:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    policy:write: [super_admin, network_admin]
+    audit:read: [super_admin, ops_admin, auditor]
+    audit:export: [super_admin, auditor]
+    admin:manage: [super_admin]
+    system:read: [super_admin, ops_admin, auditor]
+    system:write: [super_admin]
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: healthz
+      summary: Liveness and database reachability.
+      security: []
+      x-permission: none
+      responses:
+        "200": {description: Healthy, content: {application/json: {schema: {$ref: "#/components/schemas/Health"}}}}
+        "503": {$ref: "#/components/responses/Error"}
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: First step of signing in, with the password.
+      description: |
+        On success sets a pre-authentication cookie and says which step is
+        next. The session is not usable until that step is completed. The
+        error does not reveal whether the username exists. Repeated failures
+        are delayed progressively, per account and per source address.
+      security: []
+      x-permission: none
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              additionalProperties: false
+              properties:
+                username: {type: string, minLength: 1, maxLength: 64}
+                password: {type: string, minLength: 1, maxLength: 256}
+      responses:
+        "200": {description: Password accepted, content: {application/json: {schema: {$ref: "#/components/schemas/LoginStep"}}}}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /auth/password/initial:
+    post:
+      tags: [auth]
+      operationId: changeInitialPassword
+      summary: Replaces a one-time initial password during sign-in.
+      security: [{preauth: []}]
+      x-permission: none
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_password]
+              additionalProperties: false
+              properties:
+                new_password: {$ref: "#/components/schemas/NewPassword"}
+      responses:
+        "200": {description: Changed, content: {application/json: {schema: {$ref: "#/components/schemas/LoginStep"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/totp/setup:
+    post:
+      tags: [auth]
+      operationId: totpSetup
+      summary: Starts binding an authenticator during the first sign-in.
+      description: Returns a new secret. It is shown once and takes effect only after `totpConfirm`.
+      security: [{preauth: []}]
+      x-permission: none
+      responses:
+        "200":
+          description: Secret to enroll
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, otpauth_url]
+                properties:
+                  secret: {type: string}
+                  otpauth_url: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /auth/totp/confirm:
+    post:
+      tags: [auth]
+      operationId: totpConfirm
+      summary: Confirms the authenticator and completes the first sign-in.
+      description: Returns the recovery codes, once. Establishes the session.
+      security: [{preauth: []}]
+      x-permission: none
+      requestBody: {$ref: "#/components/requestBodies/TotpCode"}
+      responses:
+        "200":
+          description: Bound and signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recovery_codes, session]
+                properties:
+                  recovery_codes: {type: array, items: {type: string}, minItems: 8, maxItems: 8}
+                  session: {$ref: "#/components/schemas/SessionInfo"}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/totp:
+    post:
+      tags: [auth]
+      operationId: totpVerify
+      summary: Second step of signing in, with an authenticator code.
+      description: A code is accepted once; replaying it within its time step fails.
+      security: [{preauth: []}]
+      x-permission: none
+      requestBody: {$ref: "#/components/requestBodies/TotpCode"}
+      responses:
+        "200": {description: Signed in, content: {application/json: {schema: {$ref: "#/components/schemas/SessionInfo"}}}}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /auth/recovery:
+    post:
+      tags: [auth]
+      operationId: recoveryLogin
+      summary: Second step of signing in, with a one-time recovery code.
+      security: [{preauth: []}]
+      x-permission: none
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code: {type: string, minLength: 8, maxLength: 32}
+      responses:
+        "200": {description: Signed in, content: {application/json: {schema: {$ref: "#/components/schemas/SessionInfo"}}}}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: me
+      summary: The signed-in admin, its permissions and the CSRF token.
+      x-permission: authenticated
+      responses:
+        "200": {description: Session, content: {application/json: {schema: {$ref: "#/components/schemas/SessionInfo"}}}}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      x-permission: authenticated
+      responses:
+        "204": {description: Signed out}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/password:
+    post:
+      tags: [auth]
+      operationId: changePassword
+      summary: Changes the signed-in admin's password and ends its other sessions.
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              additionalProperties: false
+              properties:
+                current_password: {type: string, maxLength: 256}
+                new_password: {$ref: "#/components/schemas/NewPassword"}
+      responses:
+        "204": {description: Changed}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/reauth:
+    post:
+      tags: [auth]
+      operationId: reauth
+      summary: Proves presence again before a sensitive operation.
+      description: Valid for five minutes. Operations that need it answer 403 `REAUTH_REQUIRED` without it.
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              maxProperties: 1
+              properties:
+                password: {type: string, maxLength: 256}
+                totp_code: {type: string, pattern: "^[0-9]{6}$"}
+      responses:
+        "204": {description: Re-authenticated}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listMySessions
+      x-permission: authenticated
+      responses:
+        "200":
+          description: Sessions of the signed-in admin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/AdminSession"}}
+  /auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      operationId: revokeMySession
+      x-permission: authenticated
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "204": {description: Revoked}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /dashboard/summary:
+    get:
+      tags: [dashboard]
+      operationId: dashboardSummary
+      x-permission: dashboard:read
+      responses:
+        "200": {description: Counts and recent activity, content: {application/json: {schema: {$ref: "#/components/schemas/DashboardSummary"}}}}
+
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      x-permission: user:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Query"}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/UserStatus"}}
+      responses:
+        "200": {description: Page of users, content: {application/json: {schema: {$ref: "#/components/schemas/UserPage"}}}}
+    post:
+      tags: [users]
+      operationId: createUser
+      description: Creates a user with a one-time initial password, returned once.
+      x-permission: user:write
+      parameters: [{$ref: "#/components/parameters/IdempotencyKey"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/UserCreate"}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/UserWithInitialPassword"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /users/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [users]
+      operationId: getUser
+      x-permission: user:read
+      responses:
+        "200": {description: User, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [users]
+      operationId: updateUser
+      x-permission: user:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/UserUpdate"}}}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /users/{id}/disable:
+    post:
+      tags: [users]
+      operationId: disableUser
+      description: |
+        Disables the user, revokes its sessions and reclaims its allocations
+        (each moves to `revoking`, see `revokeAllocation`).
+      x-permission: user:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody: {$ref: "#/components/requestBodies/Reason"}
+      responses:
+        "200": {description: Disabled, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /users/{id}/enable:
+    post:
+      tags: [users]
+      operationId: enableUser
+      x-permission: user:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Enabled, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /users/{id}/reset-password:
+    post:
+      tags: [users]
+      operationId: resetUserPassword
+      description: Sets a new one-time initial password, returned once, and revokes the user's sessions.
+      x-permission: user:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: New initial password
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [initial_password]
+                properties:
+                  initial_password: {type: string}
+        "404": {$ref: "#/components/responses/Error"}
+  /users/{id}/force-logout:
+    post:
+      tags: [users]
+      operationId: forceLogoutUser
+      x-permission: user:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "204": {description: Sessions revoked}
+        "404": {$ref: "#/components/responses/Error"}
+  /users/{id}/devices:
+    get:
+      tags: [users]
+      operationId: listUserDevices
+      x-permission: device:read
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Devices, content: {application/json: {schema: {$ref: "#/components/schemas/DeviceList"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /users/{id}/allocations:
+    get:
+      tags: [users]
+      operationId: listUserAllocations
+      x-permission: allocation:read
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Allocations, content: {application/json: {schema: {$ref: "#/components/schemas/AllocationList"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      x-permission: device:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Query"}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/DeviceStatus"}}
+      responses:
+        "200": {description: Page of devices, content: {application/json: {schema: {$ref: "#/components/schemas/DevicePage"}}}}
+  /devices/{id}/disable:
+    post:
+      tags: [devices]
+      operationId: disableDevice
+      description: Disables the device and revokes its sessions.
+      x-permission: device:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Disabled, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /devices/{id}/enable:
+    post:
+      tags: [devices]
+      operationId: enableDevice
+      x-permission: device:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Enabled, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /devices/{id}/unbind:
+    post:
+      tags: [devices]
+      operationId: unbindDevice
+      description: Unbinds the device, freeing a slot of the user's device limit, and revokes its sessions.
+      x-permission: device:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Unbound, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /ips:
+    get:
+      tags: [ips]
+      operationId: listIps
+      x-permission: ip:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Query"}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/IpStatus"}}
+        - {name: country, in: query, schema: {type: string, minLength: 2, maxLength: 2}}
+        - {name: node_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Page of IP resources, content: {application/json: {schema: {$ref: "#/components/schemas/IpPage"}}}}
+    post:
+      tags: [ips]
+      operationId: createIp
+      description: A new IP starts in `pending_check`. The address is normalized and must be unique.
+      x-permission: ip:write
+      parameters: [{$ref: "#/components/parameters/IdempotencyKey"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/IpCreate"}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Ip"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ips/import:
+    post:
+      tags: [ips]
+      operationId: importIps
+      description: |
+        Imports many IP resources. With `dry_run=true` nothing is stored and
+        the report says what each row would do. Without it, valid rows are
+        stored and invalid rows are reported; rows are independent.
+      x-permission: ip:write
+      parameters:
+        - {name: dry_run, in: query, schema: {type: boolean, default: false}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              additionalProperties: false
+              properties:
+                items: {type: array, minItems: 1, maxItems: 1000, items: {$ref: "#/components/schemas/IpCreate"}}
+      responses:
+        "200": {description: Import report, content: {application/json: {schema: {$ref: "#/components/schemas/ImportReport"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+  /ips/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [ips]
+      operationId: getIp
+      x-permission: ip:read
+      responses:
+        "200": {description: IP resource, content: {application/json: {schema: {$ref: "#/components/schemas/Ip"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [ips]
+      operationId: updateIp
+      x-permission: ip:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/IpUpdate"}}}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Ip"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [ips]
+      operationId: deleteIp
+      description: Only an IP that was never allocated can be deleted; others answer 409 `RESOURCE_IN_USE` and can be disabled instead.
+      x-permission: ip:write
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ips/{id}/status:
+    post:
+      tags: [ips]
+      operationId: setIpStatus
+      description: |
+        Moves the IP between the states an admin controls: `pending_check`,
+        `available`, `maintenance`, `abnormal`, `disabled`. An IP with a
+        holding allocation cannot be made `available` or `pending_check`.
+        Illegal moves answer 409 `INVALID_STATE_TRANSITION`.
+      x-permission: ip:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: {type: string, enum: [pending_check, available, maintenance, abnormal, disabled]}
+                note: {type: string, maxLength: 500}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Ip"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /ips/{id}/history:
+    get:
+      tags: [ips]
+      operationId: ipHistory
+      summary: Past and present allocations of the IP.
+      x-permission: ip:read
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Allocations, content: {application/json: {schema: {$ref: "#/components/schemas/AllocationList"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /nodes:
+    get:
+      tags: [nodes]
+      operationId: listNodes
+      x-permission: node:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Query"}
+      responses:
+        "200": {description: Page of nodes, content: {application/json: {schema: {$ref: "#/components/schemas/NodePage"}}}}
+    post:
+      tags: [nodes]
+      operationId: createNode
+      x-permission: node:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/NodeCreate"}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Node"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+  /nodes/import/links:
+    post:
+      tags: [nodes]
+      operationId: importNodeLinks
+      description: |
+        Parses `vless://`, `vmess://`, `trojan://` and `ss://` links, one per
+        entry. Each valid link becomes a node and a manual credential. With
+        `dry_run=true` nothing is stored. Secrets are never echoed in the report.
+      x-permission: node:write
+      parameters:
+        - {name: dry_run, in: query, schema: {type: boolean, default: false}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [links]
+              additionalProperties: false
+              properties:
+                links: {type: array, minItems: 1, maxItems: 500, items: {type: string, maxLength: 4096}}
+      responses:
+        "200": {description: Import report, content: {application/json: {schema: {$ref: "#/components/schemas/ImportReport"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+  /nodes/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [nodes]
+      operationId: getNode
+      x-permission: node:read
+      responses:
+        "200": {description: Node, content: {application/json: {schema: {$ref: "#/components/schemas/Node"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [nodes]
+      operationId: updateNode
+      x-permission: node:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/NodeUpdate"}}}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Node"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [nodes]
+      operationId: deleteNode
+      description: A node with IP resources or credentials answers 409 `RESOURCE_IN_USE`.
+      x-permission: node:write
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /credentials:
+    get:
+      tags: [credentials]
+      operationId: listCredentials
+      description: Proxy credentials that can be allocated. Secrets are masked.
+      x-permission: credential:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Query"}
+        - {name: node_id, in: query, schema: {type: string, format: uuid}}
+        - {name: allocated, in: query, schema: {type: boolean}}
+      responses:
+        "200": {description: Page of credentials, content: {application/json: {schema: {$ref: "#/components/schemas/CredentialPage"}}}}
+    post:
+      tags: [credentials]
+      operationId: createCredential
+      summary: Adds a credential by hand.
+      x-permission: credential:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CredentialCreate"}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Credential"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /credentials/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    patch:
+      tags: [credentials]
+      operationId: updateCredential
+      description: Only credentials added by hand can be changed. Changing the secret gives affected users a new configuration version.
+      x-permission: credential:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CredentialUpdate"}}}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Credential"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [credentials]
+      operationId: deleteCredential
+      description: A credential with a holding allocation answers 409 `RESOURCE_IN_USE`.
+      x-permission: credential:write
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /credentials/{id}/reveal-secret:
+    post:
+      tags: [credentials]
+      operationId: revealCredentialSecret
+      description: Returns the secret in clear. Requires a recent `reauth` and is audited.
+      x-permission: credential:reveal
+      x-requires-reauth: true
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: Secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret]
+                properties:
+                  secret: {type: string}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /allocations:
+    get:
+      tags: [allocations]
+      operationId: listAllocations
+      x-permission: allocation:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {$ref: "#/components/parameters/Query"}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/AllocationStatus"}}
+        - {name: user_id, in: query, schema: {type: string, format: uuid}}
+        - {name: ip_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Page of allocations, content: {application/json: {schema: {$ref: "#/components/schemas/AllocationPage"}}}}
+    post:
+      tags: [allocations]
+      operationId: createAllocation
+      description: |
+        Allocates one IP, with one credential, to one user. The IP must be
+        `available` and the credential unallocated and belong to the IP's
+        node. An exclusive IP is held by at most one allocation at a time;
+        of concurrent requests exactly one succeeds and the others answer 409
+        `IP_ALREADY_ALLOCATED`. The user gets a new configuration version.
+      x-permission: allocation:write
+      parameters: [{$ref: "#/components/parameters/IdempotencyKey"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/AllocationCreate"}}}}
+      responses:
+        "201": {description: Allocated, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /allocations/auto:
+    post:
+      tags: [allocations]
+      operationId: createAllocationAuto
+      description: |
+        Like `createAllocation`, but picks an `available` IP that matches the
+        filter and has an unallocated credential on its node. Concurrent
+        requests never receive the same IP. Answers 409 `IP_NOT_AVAILABLE`
+        when nothing matches.
+      x-permission: allocation:write
+      parameters: [{$ref: "#/components/parameters/IdempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              additionalProperties: false
+              properties:
+                user_id: {type: string, format: uuid}
+                country: {type: string, minLength: 2, maxLength: 2}
+                city: {type: string, maxLength: 100}
+                ip_type: {$ref: "#/components/schemas/IpType"}
+                expires_at: {type: [string, "null"], format: date-time}
+                is_default: {type: boolean, default: false}
+      responses:
+        "201": {description: Allocated, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /allocations/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [allocations]
+      operationId: getAllocation
+      x-permission: allocation:read
+      responses:
+        "200": {description: Allocation, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [allocations]
+      operationId: updateAllocation
+      summary: Changes the expiry of an active allocation.
+      x-permission: allocation:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expires_at]
+              additionalProperties: false
+              properties:
+                expires_at: {type: [string, "null"], format: date-time}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /allocations/{id}/set-default:
+    post:
+      tags: [allocations]
+      operationId: setDefaultAllocation
+      description: Makes this the user's default IP. A user has at most one.
+      x-permission: allocation:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /allocations/{id}/revoke:
+    post:
+      tags: [allocations]
+      operationId: revokeAllocation
+      description: |
+        Reclaims the allocation. It moves to `revoking`: the credential leaves
+        the user's configuration at once, but the platform cannot disable it
+        on the proxy server. The IP stays held until the credential is known
+        to be disabled upstream — in M1, when an admin confirms it with
+        `confirmUpstreamDisabled`.
+      x-permission: allocation:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody: {$ref: "#/components/requestBodies/Reason"}
+      responses:
+        "200": {description: Revoking, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /allocations/{id}/confirm-upstream-disabled:
+    post:
+      tags: [allocations]
+      operationId: confirmUpstreamDisabled
+      description: |
+        An admin states that the credential of a `revoking` allocation has
+        been disabled on the proxy server. The allocation becomes `revoked`
+        and the IP `available`. The statement is audited with the admin's name.
+      x-permission: allocation:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Revoked, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /allocations/{id}/replace:
+    post:
+      tags: [allocations]
+      operationId: replaceAllocation
+      description: |
+        Gives the user a new IP in place of this one. The new allocation is
+        created and made the default while the old one stays active; the old
+        one is reclaimed separately with `revokeAllocation`. If the new
+        allocation cannot be created, nothing changes.
+      x-permission: allocation:write
+      parameters:
+        - {$ref: "#/components/parameters/Id"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ip_id, credential_id]
+              additionalProperties: false
+              properties:
+                ip_id: {type: string, format: uuid}
+                credential_id: {type: string, format: uuid}
+                expires_at: {type: [string, "null"], format: date-time}
+      responses:
+        "201": {description: New allocation, content: {application/json: {schema: {$ref: "#/components/schemas/Allocation"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /policies/default:
+    get:
+      tags: [policies]
+      operationId: getDefaultPolicy
+      x-permission: policy:read
+      responses:
+        "200": {description: Default network policy, content: {application/json: {schema: {$ref: "#/components/schemas/Policy"}}}}
+    put:
+      tags: [policies]
+      operationId: putDefaultPolicy
+      description: Replaces the default policy. Every user gets a new configuration version.
+      x-permission: policy:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PolicyInput"}}}}
+      responses:
+        "200": {description: Stored, content: {application/json: {schema: {$ref: "#/components/schemas/Policy"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /audit-logs:
+    get:
+      tags: [audit]
+      operationId: listAuditLogs
+      x-permission: audit:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {name: actor_id, in: query, schema: {type: string, format: uuid}}
+        - {name: action, in: query, schema: {type: string, maxLength: 64}}
+        - {name: resource_type, in: query, schema: {type: string, maxLength: 64}}
+        - {name: resource_id, in: query, schema: {type: string, format: uuid}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        "200": {description: Page of audit entries, content: {application/json: {schema: {$ref: "#/components/schemas/AuditPage"}}}}
+  /audit-logs/export:
+    get:
+      tags: [audit]
+      operationId: exportAuditLogs
+      description: The filtered entries as CSV. Cells that start with `=`, `+`, `-` or `@` are escaped. The export itself is audited.
+      x-permission: audit:export
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: action, in: query, schema: {type: string, maxLength: 64}}
+      responses:
+        "200": {description: CSV, content: {text/csv: {schema: {type: string}}}}
+  /login-logs:
+    get:
+      tags: [audit]
+      operationId: listLoginLogs
+      x-permission: audit:read
+      parameters:
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/Cursor"}
+        - {name: subject_type, in: query, schema: {type: string, enum: [admin, user]}}
+        - {name: result, in: query, schema: {type: string, enum: [success, failure]}}
+      responses:
+        "200": {description: Page of sign-in attempts, content: {application/json: {schema: {$ref: "#/components/schemas/LoginLogPage"}}}}
+
+  /roles:
+    get:
+      tags: [admins]
+      operationId: listRoles
+      x-permission: admin:manage
+      responses:
+        "200":
+          description: Built-in roles and their permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Role"}}
+  /admins:
+    get:
+      tags: [admins]
+      operationId: listAdmins
+      x-permission: admin:manage
+      responses:
+        "200":
+          description: Admins
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Admin"}}
+    post:
+      tags: [admins]
+      operationId: createAdmin
+      description: Creates an admin with a one-time initial password, returned once. Requires a recent `reauth`.
+      x-permission: admin:manage
+      x-requires-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, roles]
+              additionalProperties: false
+              properties:
+                username: {$ref: "#/components/schemas/Username"}
+                display_name: {type: string, maxLength: 100}
+                roles: {type: array, minItems: 1, items: {$ref: "#/components/schemas/RoleName"}}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [admin, initial_password]
+                properties:
+                  admin: {$ref: "#/components/schemas/Admin"}
+                  initial_password: {type: string}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /admins/{id}/roles:
+    put:
+      tags: [admins]
+      operationId: setAdminRoles
+      description: Requires a recent `reauth`. The last enabled super admin cannot lose that role.
+      x-permission: admin:manage
+      x-requires-reauth: true
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              additionalProperties: false
+              properties:
+                roles: {type: array, minItems: 1, items: {$ref: "#/components/schemas/RoleName"}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Admin"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /admins/{id}/disable:
+    post:
+      tags: [admins]
+      operationId: disableAdmin
+      description: Disables the admin and revokes its sessions. The last enabled super admin cannot be disabled.
+      x-permission: admin:manage
+      x-requires-reauth: true
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Disabled, content: {application/json: {schema: {$ref: "#/components/schemas/Admin"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /admins/{id}/enable:
+    post:
+      tags: [admins]
+      operationId: enableAdmin
+      x-permission: admin:manage
+      x-requires-reauth: true
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Enabled, content: {application/json: {schema: {$ref: "#/components/schemas/Admin"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /admins/{id}/reset-credentials:
+    post:
+      tags: [admins]
+      operationId: resetAdminCredentials
+      description: Sets a new one-time initial password, removes the authenticator binding and revokes the admin's sessions. The admin binds an authenticator again at the next sign-in.
+      x-permission: admin:manage
+      x-requires-reauth: true
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: New initial password
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [initial_password]
+                properties:
+                  initial_password: {type: string}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /settings:
+    get:
+      tags: [system]
+      operationId: getSettings
+      x-permission: system:read
+      responses:
+        "200": {description: Settings, content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}
+    patch:
+      tags: [system]
+      operationId: updateSettings
+      x-permission: system:write
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SettingsUpdate"}}}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: anm_admin_session
+      description: HttpOnly, Secure, SameSite=Strict. Idle timeout 30 minutes, absolute 12 hours.
+    preauth:
+      type: apiKey
+      in: cookie
+      name: anm_admin_preauth
+      description: Set by `login`; valid for ten minutes and only for the remaining sign-in steps.
+
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    PageSize: {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    Cursor: {name: cursor, in: query, schema: {type: string, maxLength: 512}}
+    Query: {name: q, in: query, description: Free-text search, schema: {type: string, maxLength: 100}}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Repeating a request with the same key returns the first result instead of acting twice.
+      schema: {type: string, minLength: 8, maxLength: 128}
+
+  requestBodies:
+    TotpCode:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            additionalProperties: false
+            properties:
+              code: {type: string, pattern: "^[0-9]{6}$"}
+    Reason:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [reason]
+            additionalProperties: false
+            properties:
+              reason: {type: string, minLength: 1, maxLength: 500}
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {$ref: "#/components/schemas/ErrorCode"}
+            message: {type: string, description: For debugging. The console shows its own text for `code`.}
+            request_id: {type: string}
+            details: {type: object, additionalProperties: true}
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - TOTP_INVALID
+        - SESSION_REVOKED
+        - PERMISSION_DENIED
+        - ACCOUNT_DISABLED
+        - REAUTH_REQUIRED
+        - CSRF_FAILED
+        - NOT_FOUND
+        - VERSION_CONFLICT
+        - ALREADY_EXISTS
+        - IP_ALREADY_ALLOCATED
+        - IP_NOT_AVAILABLE
+        - CREDENTIAL_NOT_AVAILABLE
+        - INVALID_STATE_TRANSITION
+        - RESOURCE_IN_USE
+        - LAST_SUPER_ADMIN
+        - RATE_LIMITED
+        - SERVICE_UNAVAILABLE
+        - INTERNAL
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status: {type: string, enum: [ok]}
+        version: {type: string}
+
+    Username: {type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"}
+    NewPassword: {type: string, minLength: 10, maxLength: 256}
+    RoleName: {type: string, enum: [super_admin, user_admin, network_admin, ops_admin, auditor]}
+
+    LoginStep:
+      type: object
+      required: [next]
+      properties:
+        next:
+          type: string
+          enum: [password_change, totp_setup, totp]
+          description: The step that completes the sign-in.
+    SessionInfo:
+      type: object
+      required: [admin, permissions, csrf_token, expires_at]
+      properties:
+        admin: {$ref: "#/components/schemas/Admin"}
+        permissions: {type: array, items: {type: string}}
+        csrf_token: {type: string}
+        expires_at: {type: string, format: date-time}
+    AdminSession:
+      type: object
+      required: [id, created_at, last_seen_at, source_ip, user_agent, current]
+      properties:
+        id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        source_ip: {type: string}
+        user_agent: {type: string}
+        current: {type: boolean}
+    Admin:
+      type: object
+      required: [id, username, display_name, status, roles, totp_enabled, created_at, last_login_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {$ref: "#/components/schemas/Username"}
+        display_name: {type: string}
+        status: {type: string, enum: [active, disabled]}
+        roles: {type: array, items: {$ref: "#/components/schemas/RoleName"}}
+        totp_enabled: {type: boolean}
+        created_at: {type: string, format: date-time}
+        last_login_at: {type: [string, "null"], format: date-time}
+    Role:
+      type: object
+      required: [name, permissions]
+      properties:
+        name: {$ref: "#/components/schemas/RoleName"}
+        permissions: {type: array, items: {type: string}}
+
+    DashboardSummary:
+      type: object
+      required: [generated_at, users, devices, ips, nodes, allocations, expiring, recent_logins]
+      properties:
+        generated_at: {type: string, format: date-time}
+        users:
+          type: object
+          required: [total, active, disabled]
+          properties: {total: {type: integer}, active: {type: integer}, disabled: {type: integer}}
+        devices:
+          type: object
+          required: [total, online]
+          properties: {total: {type: integer}, online: {type: integer}}
+        ips:
+          type: object
+          required: [total, by_status]
+          properties:
+            total: {type: integer}
+            by_status: {type: object, additionalProperties: {type: integer}}
+        nodes:
+          type: object
+          required: [total, enabled, disabled]
+          properties: {total: {type: integer}, enabled: {type: integer}, disabled: {type: integer}}
+        allocations:
+          type: object
+          required: [active, revoking]
+          properties: {active: {type: integer}, revoking: {type: integer}}
+        expiring:
+          type: array
+          description: Users and IP resources that expire within seven days.
+          items:
+            type: object
+            required: [kind, id, label, expires_at]
+            properties:
+              kind: {type: string, enum: [user, ip]}
+              id: {type: string, format: uuid}
+              label: {type: string}
+              expires_at: {type: string, format: date-time}
+        recent_logins: {type: array, items: {$ref: "#/components/schemas/LoginLog"}}
+
+    UserStatus: {type: string, enum: [active, disabled]}
+    User:
+      type: object
+      required: [id, username, email, display_name, status, expires_at, expired, device_limit, device_count, traffic_quota_bytes, allocation_count, note, version, created_at, last_login_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {$ref: "#/components/schemas/Username"}
+        email: {type: [string, "null"], format: email}
+        display_name: {type: string}
+        status: {$ref: "#/components/schemas/UserStatus"}
+        disabled_reason: {type: [string, "null"]}
+        expires_at: {type: [string, "null"], format: date-time}
+        expired: {type: boolean}
+        device_limit: {type: integer, minimum: 1, maximum: 100}
+        device_count: {type: integer}
+        traffic_quota_bytes: {type: [integer, "null"], minimum: 0}
+        allocation_count: {type: integer}
+        note: {type: string}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+        last_login_at: {type: [string, "null"], format: date-time}
+    UserCreate:
+      type: object
+      required: [username]
+      additionalProperties: false
+      properties:
+        username: {$ref: "#/components/schemas/Username"}
+        email: {type: [string, "null"], format: email, maxLength: 254}
+        display_name: {type: string, maxLength: 100}
+        expires_at: {type: [string, "null"], format: date-time}
+        device_limit: {type: integer, minimum: 1, maximum: 100, default: 3}
+        traffic_quota_bytes: {type: [integer, "null"], minimum: 0}
+        note: {type: string, maxLength: 1000}
+    UserUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: {type: integer}
+        email: {type: [string, "null"], format: email, maxLength: 254}
+        display_name: {type: string, maxLength: 100}
+        expires_at: {type: [string, "null"], format: date-time}
+        device_limit: {type: integer, minimum: 1, maximum: 100}
+        traffic_quota_bytes: {type: [integer, "null"], minimum: 0}
+        note: {type: string, maxLength: 1000}
+    UserWithInitialPassword:
+      type: object
+      required: [user, initial_password]
+      properties:
+        user: {$ref: "#/components/schemas/User"}
+        initial_password: {type: string}
+    UserPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/User"}}
+        next_cursor: {type: [string, "null"]}
+
+    DeviceStatus: {type: string, enum: [active, disabled, unbound]}
+    Device:
+      type: object
+      required: [id, user_id, username, name, os, arch, client_version, status, online, last_seen_at, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        username: {type: string}
+        name: {type: string}
+        os: {type: string}
+        arch: {type: string}
+        client_version: {type: string}
+        status: {$ref: "#/components/schemas/DeviceStatus"}
+        online: {type: boolean}
+        last_seen_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Device"}}
+    DevicePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Device"}}
+        next_cursor: {type: [string, "null"]}
+
+    IpStatus: {type: string, enum: [pending_check, available, allocated, maintenance, abnormal, disabled, expired]}
+    IpType: {type: string, enum: [residential, datacenter, mobile, other]}
+    Ip:
+      type: object
+      required: [id, address, ip_version, label, country, region, city, asn, isp, ip_type, node_id, node_name, status, allocation_mode, allocated_to, expires_at, note, version, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        address: {type: string, description: Normalized IPv4 or IPv6 address.}
+        ip_version: {type: integer, enum: [4, 6]}
+        label: {type: string}
+        country: {type: string, description: ISO 3166-1 alpha-2, or empty.}
+        region: {type: string}
+        city: {type: string}
+        asn: {type: [integer, "null"]}
+        isp: {type: string}
+        ip_type: {$ref: "#/components/schemas/IpType"}
+        node_id: {type: [string, "null"], format: uuid}
+        node_name: {type: [string, "null"]}
+        status: {$ref: "#/components/schemas/IpStatus"}
+        allocation_mode: {type: string, enum: [exclusive]}
+        allocated_to:
+          type: [object, "null"]
+          required: [user_id, username, allocation_id]
+          properties:
+            user_id: {type: string, format: uuid}
+            username: {type: string}
+            allocation_id: {type: string, format: uuid}
+        expires_at: {type: [string, "null"], format: date-time}
+        note: {type: string}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+    IpCreate:
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties:
+        address: {type: string, maxLength: 64}
+        label: {type: string, maxLength: 100}
+        country: {type: string, maxLength: 2}
+        region: {type: string, maxLength: 100}
+        city: {type: string, maxLength: 100}
+        asn: {type: [integer, "null"], minimum: 0, maximum: 4294967295}
+        isp: {type: string, maxLength: 200}
+        ip_type: {$ref: "#/components/schemas/IpType"}
+        node_id: {type: [string, "null"], format: uuid}
+        expires_at: {type: [string, "null"], format: date-time}
+        note: {type: string, maxLength: 1000}
+    IpUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: {type: integer}
+        label: {type: string, maxLength: 100}
+        country: {type: string, maxLength: 2}
+        region: {type: string, maxLength: 100}
+        city: {type: string, maxLength: 100}
+        asn: {type: [integer, "null"], minimum: 0, maximum: 4294967295}
+        isp: {type: string, maxLength: 200}
+        ip_type: {$ref: "#/components/schemas/IpType"}
+        node_id: {type: [string, "null"], format: uuid}
+        expires_at: {type: [string, "null"], format: date-time}
+        note: {type: string, maxLength: 1000}
+    IpPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Ip"}}
+        next_cursor: {type: [string, "null"]}
+
+    ImportReport:
+      type: object
+      required: [dry_run, total, accepted, rejected, rows]
+      properties:
+        dry_run: {type: boolean}
+        total: {type: integer}
+        accepted: {type: integer}
+        rejected: {type: integer}
+        rows:
+          type: array
+          items:
+            type: object
+            required: [index, ok]
+            properties:
+              index: {type: integer, description: Zero-based position in the request.}
+              ok: {type: boolean}
+              summary: {type: string, description: What the row is, without secrets.}
+              error: {type: string}
+              id: {type: string, format: uuid, description: The created resource, when not a dry run.}
+
+    Protocol: {type: string, enum: [vless, vmess, trojan, shadowsocks, socks5, http]}
+    Node:
+      type: object
+      required: [id, name, group_name, protocol, server_address, server_port, transport, status, credential_count, ip_count, expires_at, note, version, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        group_name: {type: string}
+        protocol: {$ref: "#/components/schemas/Protocol"}
+        server_address: {type: string, description: What a client connects to. Never treated as the egress IP.}
+        server_port: {type: integer, minimum: 1, maximum: 65535}
+        transport: {$ref: "#/components/schemas/Transport"}
+        status: {type: string, enum: [enabled, disabled]}
+        credential_count: {type: integer}
+        ip_count: {type: integer}
+        expires_at: {type: [string, "null"], format: date-time}
+        note: {type: string}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+    Transport:
+      type: object
+      description: Non-secret connection parameters. Which fields apply depends on the protocol.
+      additionalProperties: false
+      properties:
+        network: {type: string, enum: [tcp, ws, grpc]}
+        security: {type: string, enum: [none, tls, reality]}
+        sni: {type: string, maxLength: 253}
+        alpn: {type: array, items: {type: string, maxLength: 32}}
+        ws_path: {type: string, maxLength: 512}
+        ws_host: {type: string, maxLength: 253}
+        grpc_service_name: {type: string, maxLength: 128}
+        flow: {type: string, maxLength: 64}
+        reality_public_key: {type: string, maxLength: 128}
+        reality_short_id: {type: string, maxLength: 32}
+        fingerprint: {type: string, maxLength: 32}
+        cipher: {type: string, maxLength: 64, description: Shadowsocks method, or VMess security.}
+        allow_insecure: {type: boolean}
+    NodeCreate:
+      type: object
+      required: [name, protocol, server_address, server_port]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        group_name: {type: string, maxLength: 100}
+        protocol: {$ref: "#/components/schemas/Protocol"}
+        server_address: {type: string, minLength: 1, maxLength: 253}
+        server_port: {type: integer, minimum: 1, maximum: 65535}
+        transport: {$ref: "#/components/schemas/Transport"}
+        expires_at: {type: [string, "null"], format: date-time}
+        note: {type: string, maxLength: 1000}
+    NodeUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: {type: integer}
+        name: {type: string, minLength: 1, maxLength: 100}
+        group_name: {type: string, maxLength: 100}
+        server_address: {type: string, minLength: 1, maxLength: 253}
+        server_port: {type: integer, minimum: 1, maximum: 65535}
+        transport: {$ref: "#/components/schemas/Transport"}
+        status: {type: string, enum: [enabled, disabled]}
+        expires_at: {type: [string, "null"], format: date-time}
+        note: {type: string, maxLength: 1000}
+    NodePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Node"}}
+        next_cursor: {type: [string, "null"]}
+
+    Credential:
+      type: object
+      required: [id, node_id, node_name, label, source, secret_masked, upstream_state, allocated_to, note, version, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        node_id: {type: string, format: uuid}
+        node_name: {type: string}
+        label: {type: string}
+        source: {type: string, enum: [manual, xui], description: "`xui` appears from M2 on."}
+        secret_masked: {type: string, description: A fixed mask. It does not depend on the secret.}
+        username: {type: [string, "null"], description: For protocols with a username (SOCKS5, HTTP).}
+        upstream_state:
+          type: string
+          enum: [unknown, ok, disabled, expired, depleted, missing]
+          description: "`unknown` for manual credentials: the platform cannot see their state."
+        allocated_to:
+          type: [object, "null"]
+          required: [user_id, username, allocation_id]
+          properties:
+            user_id: {type: string, format: uuid}
+            username: {type: string}
+            allocation_id: {type: string, format: uuid}
+        note: {type: string}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+    CredentialCreate:
+      type: object
+      required: [node_id, secret]
+      additionalProperties: false
+      properties:
+        node_id: {type: string, format: uuid}
+        label: {type: string, maxLength: 100}
+        username: {type: [string, "null"], maxLength: 128}
+        secret: {type: string, minLength: 1, maxLength: 512, description: UUID or password. Stored encrypted.}
+        note: {type: string, maxLength: 1000}
+    CredentialUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: {type: integer}
+        label: {type: string, maxLength: 100}
+        username: {type: [string, "null"], maxLength: 128}
+        secret: {type: string, minLength: 1, maxLength: 512}
+        note: {type: string, maxLength: 1000}
+    CredentialPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Credential"}}
+        next_cursor: {type: [string, "null"]}
+
+    AllocationStatus: {type: string, enum: [active, revoking, revoked, expired]}
+    Allocation:
+      type: object
+      required: [id, user_id, username, ip_id, ip_address, node_id, node_name, credential_id, credential_label, credential_source, mode, status, is_default, starts_at, expires_at, allocated_by, revoked_at, revoke_reason, upstream_disabled_confirmed_by, upstream_disabled_confirmed_at]
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        username: {type: string}
+        ip_id: {type: string, format: uuid}
+        ip_address: {type: string}
+        node_id: {type: string, format: uuid}
+        node_name: {type: string}
+        credential_id: {type: string, format: uuid}
+        credential_label: {type: string}
+        credential_source: {type: string, enum: [manual, xui]}
+        mode: {type: string, enum: [exclusive]}
+        status: {$ref: "#/components/schemas/AllocationStatus"}
+        is_default: {type: boolean}
+        starts_at: {type: string, format: date-time}
+        expires_at: {type: [string, "null"], format: date-time}
+        allocated_by: {type: string, description: Admin username.}
+        revoked_at: {type: [string, "null"], format: date-time, description: When the reclaim was requested.}
+        revoke_reason: {type: [string, "null"]}
+        upstream_disabled_confirmed_by: {type: [string, "null"], description: Admin who stated the credential is disabled upstream.}
+        upstream_disabled_confirmed_at: {type: [string, "null"], format: date-time}
+    AllocationCreate:
+      type: object
+      required: [user_id, ip_id, credential_id]
+      additionalProperties: false
+      properties:
+        user_id: {type: string, format: uuid}
+        ip_id: {type: string, format: uuid}
+        credential_id: {type: string, format: uuid}
+        expires_at: {type: [string, "null"], format: date-time}
+        is_default: {type: boolean, default: false}
+    AllocationList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Allocation"}}
+    AllocationPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Allocation"}}
+        next_cursor: {type: [string, "null"]}
+
+    PolicyInput:
+      type: object
+      required: [version, mode, ipv6, dns, rules, reconnect, diagnostics, sync]
+      additionalProperties: false
+      description: |
+        Structured data only. It has no field that names a command, a script,
+        an executable path or a URL to fetch, and none that sets a time zone,
+        a user agent or a device fingerprint.
+      properties:
+        version: {type: integer}
+        mode: {type: string, enum: [rule, global, direct]}
+        ipv6: {type: boolean}
+        dns:
+          type: object
+          required: [enhanced_mode, nameservers]
+          additionalProperties: false
+          properties:
+            enhanced_mode: {type: string, enum: [fake-ip, redir-host]}
+            nameservers: {type: array, minItems: 1, maxItems: 8, items: {type: string, maxLength: 253}}
+        rules:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            required: [type, value, target]
+            additionalProperties: false
+            properties:
+              type: {type: string, enum: [DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR, IP-CIDR6, GEOIP]}
+              value: {type: string, minLength: 1, maxLength: 253}
+              target: {type: string, enum: [PROXY, DIRECT, REJECT]}
+        reconnect:
+          type: object
+          required: [max_attempts, backoff_seconds]
+          additionalProperties: false
+          properties:
+            max_attempts: {type: integer, minimum: 0, maximum: 100}
+            backoff_seconds: {type: array, minItems: 1, maxItems: 10, items: {type: integer, minimum: 1, maximum: 600}}
+        diagnostics:
+          type: object
+          required: [critical, ttl_seconds]
+          additionalProperties: false
+          properties:
+            critical: {type: array, items: {type: string, enum: [egress, dns, ipv6, direct, webrtc]}}
+            ttl_seconds: {type: integer, minimum: 60, maximum: 86400}
+        sync:
+          type: object
+          required: [poll_seconds, offline_lease_hours]
+          additionalProperties: false
+          properties:
+            poll_seconds: {type: integer, minimum: 30, maximum: 3600}
+            offline_lease_hours: {type: integer, minimum: 1, maximum: 168}
+    Policy:
+      allOf:
+        - {$ref: "#/components/schemas/PolicyInput"}
+        - type: object
+          required: [updated_at, updated_by]
+          properties:
+            updated_at: {type: string, format: date-time}
+            updated_by: {type: string}
+
+    AuditEntry:
+      type: object
+      required: [id, occurred_at, actor_type, actor_name, action, resource_type, resource_id, result, source_ip, request_id]
+      properties:
+        id: {type: string, format: uuid}
+        occurred_at: {type: string, format: date-time}
+        actor_type: {type: string, enum: [admin, system]}
+        actor_id: {type: [string, "null"], format: uuid}
+        actor_name: {type: string}
+        action: {type: string}
+        resource_type: {type: string}
+        resource_id: {type: [string, "null"]}
+        result: {type: string, enum: [success, failure]}
+        before: {type: [object, "null"], additionalProperties: true, description: Redacted. Never contains a secret.}
+        after: {type: [object, "null"], additionalProperties: true, description: Redacted. Never contains a secret.}
+        source_ip: {type: string}
+        request_id: {type: string}
+    AuditPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/AuditEntry"}}
+        next_cursor: {type: [string, "null"]}
+    LoginLog:
+      type: object
+      required: [id, occurred_at, subject_type, login_name, result, reason, source_ip]
+      properties:
+        id: {type: string, format: uuid}
+        occurred_at: {type: string, format: date-time}
+        subject_type: {type: string, enum: [admin, user]}
+        login_name: {type: string}
+        result: {type: string, enum: [success, failure]}
+        reason: {type: string, description: Empty on success.}
+        source_ip: {type: string}
+    LoginLogPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/LoginLog"}}
+        next_cursor: {type: [string, "null"]}
+
+    Settings:
+      type: object
+      required: [site_name, expiry_reminder_days, revoke_alert_minutes, user_ip_retention_days]
+      properties:
+        site_name: {type: string, maxLength: 100}
+        expiry_reminder_days: {type: integer, minimum: 1, maximum: 90}
+        revoke_alert_minutes: {type: integer, minimum: 1, maximum: 10080, description: How long a reclaim may wait for the upstream to be disabled before it is alerted.}
+        user_ip_retention_days: {type: integer, minimum: 0, maximum: 365, description: How long a disabled or expired user's IPs are kept before they are reclaimed.}
+    SettingsUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        site_name: {type: string, minLength: 1, maxLength: 100}
+        expiry_reminder_days: {type: integer, minimum: 1, maximum: 90}
+        revoke_alert_minutes: {type: integer, minimum: 1, maximum: 10080}
+        user_ip_retention_days: {type: integer, minimum: 0, maximum: 365}
