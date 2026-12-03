@@ -37,17 +37,17 @@ func Run(ctx context.Context, pool *pgxpool.Pool, env *secret.Envelope) {
 			if ctx.Err() != nil {
 				return
 			}
-			e = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-				p, e := scan(tx.QueryRow(ctx, "SELECT "+panelColumns+" FROM panels WHERE id=$1 AND "+due+" FOR UPDATE SKIP LOCKED", id))
-				if errors.Is(e, pgx.ErrNoRows) {
-					return nil
-				}
-				if e != nil {
-					return e
-				}
-				_, e = s.sync(ctx, tx, p)
-				return e
-			})
+			p, e := scan(pool.QueryRow(ctx, "SELECT "+panelColumns+" FROM panels WHERE id=$1 AND "+due, id))
+			if errors.Is(e, pgx.ErrNoRows) {
+				continue
+			}
+			if e == nil {
+				o := s.observe(ctx, p)
+				e = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+					_, err := s.finish(ctx, tx, p, o, uuid.NewString())
+					return err
+				})
+			}
 			if e != nil && ctx.Err() == nil {
 				log.Printf("panel scheduler transaction failed for %s", id)
 			}

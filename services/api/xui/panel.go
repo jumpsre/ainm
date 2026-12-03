@@ -12,7 +12,6 @@ var (
 	ErrForbidden = xui.ErrForbidden
 	ErrPanel     = xui.ErrPanel
 	ErrResponse  = xui.ErrResponse
-	ErrMismatch  = xui.ErrMismatch
 )
 
 func New(base, token string) (*Panel, error) { return xui.New(base, token) }

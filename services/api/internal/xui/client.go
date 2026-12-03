@@ -10,18 +10,20 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 var (
-	ErrAuth      = errors.New("invalid panel token")
-	ErrForbidden = errors.New("insufficient token scope")
-	ErrMissing   = errors.New("panel record missing")
-	ErrPanel     = errors.New("panel rejected request")
-	ErrResponse  = errors.New("invalid panel response")
-	ErrMismatch  = errors.New("panel readback differs from requested state")
+	ErrAuth       = errors.New("invalid panel token")
+	ErrForbidden  = errors.New("insufficient token scope")
+	ErrMissing    = errors.New("panel record missing")
+	ErrPanel      = errors.New("panel rejected request")
+	ErrResponse   = errors.New("invalid panel response")
+	ErrConnection = errors.New("panel connection failed")
 )
 
 // Panel reads from a single authenticated endpoint.
@@ -55,9 +57,15 @@ func (p *Panel) get(ctx context.Context, path string, dst any) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
 
-	resp, err := p.http.Do(req)
+	var received atomic.Bool
+	trace := &httptrace.ClientTrace{GotFirstResponseByte: func() { received.Store(true) }}
+	resp, err := p.http.Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	if err != nil {
-		return err
+		var timeout net.Error
+		if received.Load() && !(errors.As(err, &timeout) && timeout.Timeout()) {
+			return ErrResponse
+		}
+		return ErrConnection
 	}
 	defer resp.Body.Close()
 	return decode(resp.StatusCode, resp.Body, dst)
@@ -133,10 +141,5 @@ type Inbound struct {
 func (p *Panel) Inbounds(ctx context.Context) ([]Inbound, error) {
 	var v []Inbound
 	err := p.get(ctx, "inbounds/list", &v)
-	return v, err
-}
-func (p *Panel) Inbound(ctx context.Context, id int) (Inbound, error) {
-	var v Inbound
-	err := p.get(ctx, fmt.Sprintf("inbounds/get/%d", id), &v)
 	return v, err
 }

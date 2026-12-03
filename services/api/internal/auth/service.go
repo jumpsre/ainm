@@ -92,6 +92,10 @@ func (r *Request) RequireReauth() error {
 	return nil
 }
 
+// BetweenTransactions performs external I/O after authorization commits. The returned
+// handler runs in a fresh transaction with the same authorization checks.
+type BetweenTransactions func() Handler
+
 type Handler func(*Request) (any, error)
 type problem struct {
 	status int
@@ -172,6 +176,7 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 			// account, release our actor lock before waiting for the global lock.
 			var contention = errors.New("concurrent administrator management")
 			var denied error
+			handler := h
 			run := func(tx pgx.Tx) error {
 				r.Tx = tx
 				if err := s.authenticate(r, stage); err != nil {
@@ -218,7 +223,7 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 					return err
 				}
 				var err error
-				body, err = h(r)
+				body, err = handler(r)
 				return err
 			}
 			err = db.Transaction(r, s.pool, run)
@@ -229,6 +234,11 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 					}
 					return run(tx)
 				})
+			}
+			if work, ok := body.(BetweenTransactions); ok && err == nil && denied == nil {
+				r.Tx = nil
+				handler = work()
+				err = db.Transaction(r, s.pool, run)
 			}
 			if err == nil {
 				err = denied

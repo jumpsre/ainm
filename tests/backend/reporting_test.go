@@ -34,6 +34,9 @@ func TestDashboardAndSettings(t *testing.T) {
  VALUES($1,$2,'one','x','pc','linux','amd64','1',now())`, uuid.Must(uuid.NewV7()), u)
 	}
 	f.exec("INSERT INTO login_logs(id,subject_type,login_name,result) VALUES($1,'admin','operator','success')", uuid.Must(uuid.NewV7()))
+	if counts := f.call("GET", "/dashboard/summary", nil, 200, "")["allocations"].(payload); counts["revoking_overdue"] != 0.0 || counts["revoking"] != 1.0 {
+		t.Fatalf("fresh revocation counts: %v", counts)
+	}
 	f.exec("UPDATE ip_allocations SET revoked_at=now()-interval '31 minutes' WHERE status='revoking'")
 	p := f.call("GET", "/dashboard/summary", nil, 200, "")
 	for k, want := range map[string]payload{"users": {"total": 2.0, "active": 1.0, "disabled": 1.0}, "devices": {"total": 2.0, "online": 1.0}, "ips": {"total": 2.0, "by_status": payload{"allocated": 2.0}}, "nodes": {"total": 2.0, "enabled": 1.0, "disabled": 1.0}, "allocations": {"active": 1.0, "revoking": 1.0, "revoking_overdue": 1.0}, "panels": {"total": 0.0, "failing": 0.0}} {

@@ -19,8 +19,31 @@ var supportedVersion = regexp.MustCompile(`^v?3\.12\.[0-9]+$`)
 type Snapshot struct {
 	Version string
 	Nodes   []Node
-	Skipped int
+	Skipped []SkippedInbound
 }
+type SkippedInbound struct {
+	InboundID int    `json:"inbound_id"`
+	Remark    string `json:"remark"`
+	Protocol  string `json:"protocol"`
+	Reason    string `json:"reason"`
+}
+
+const (
+	ProtocolShared = "protocol_not_per_client"
+	Unsupported    = "transport_unsupported"
+	Inconsistent   = "clients_inconsistent"
+	Malformed      = "clients_malformed"
+)
+
+func validText(s string, max int) bool {
+	return !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= max
+}
+
+func displayText(s string, max int) string {
+	runes := []rune(strings.ReplaceAll(s, "\x00", "�"))
+	return string(runes[:min(len(runes), max)])
+}
+
 type Node struct {
 	InboundID             int
 	Name, Protocol, State string
@@ -41,30 +64,43 @@ func (p *Panel) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err := p.get(ctx, "server/status", &status); err != nil {
 		return result, err
 	}
+	if status.PanelVersion == "" {
+		return result, ErrResponse
+	}
 	if !supportedVersion.MatchString(status.PanelVersion) {
 		return result, ErrVersion
 	}
 	result.Version = status.PanelVersion
-	rows, err := p.Inbounds(ctx)
-	if err != nil {
+	var rows []json.RawMessage
+	if err := p.get(ctx, "inbounds/list", &rows); err != nil {
 		return result, err
 	}
+	return projectList(result.Version, rows, time.Now())
+}
+
+func projectList(version string, rows []json.RawMessage, now time.Time) (Snapshot, error) {
+	result := Snapshot{Version: version, Skipped: []SkippedInbound{}}
 	seen := map[int]bool{}
-	now := time.Now()
-	for _, r := range rows {
-		if r.ID <= 0 || seen[r.ID] {
+	for _, raw := range rows {
+		var identity struct {
+			ID               int
+			Remark, Protocol string
+		}
+		if json.Unmarshal(raw, &identity) != nil || identity.ID <= 0 || identity.Protocol == "" || seen[identity.ID] {
 			return Snapshot{}, ErrResponse
 		}
-		seen[r.ID] = true
-		n, supported, err := project(r, now)
-		if err != nil {
-			return Snapshot{}, err
+		seen[identity.ID] = true
+		var r Inbound
+		reason := Malformed
+		if json.Unmarshal(raw, &r) == nil {
+			n, why := project(r, now)
+			if why == "" {
+				result.Nodes = append(result.Nodes, n)
+				continue
+			}
+			reason = why
 		}
-		if !supported {
-			result.Skipped++
-			continue
-		}
-		result.Nodes = append(result.Nodes, n)
+		result.Skipped = append(result.Skipped, SkippedInbound{identity.ID, displayText(identity.Remark, 256), displayText(identity.Protocol, 32), reason})
 	}
 	return result, nil
 }
@@ -175,19 +211,25 @@ func transport(s stream) (map[string]any, bool) {
 	}
 	return t, true
 }
-func project(r Inbound, now time.Time) (Node, bool, error) {
+func project(r Inbound, now time.Time) (Node, string) {
 	var n Node
+	if !validText(r.Remark, 256) || !validText(r.Protocol, 32) {
+		return n, Malformed
+	}
 	if !slices.Contains([]string{"vless", "vmess", "trojan", "shadowsocks"}, r.Protocol) {
-		return n, false, nil
+		return n, ProtocolShared
 	}
 	var s stream
 	data, err := json.Marshal(r.StreamSettings)
 	if err != nil || json.Unmarshal(data, &s) != nil {
-		return n, false, ErrResponse
+		return n, Malformed
+	}
+	if !validText(s.Network, 32) || !validText(s.Security, 32) {
+		return n, Malformed
 	}
 	t, ok := transport(s)
 	if !ok {
-		return n, false, nil
+		return n, Unsupported
 	}
 	var settings struct {
 		Method, Password, Decryption string
@@ -199,20 +241,23 @@ func project(r Inbound, now time.Time) (Node, bool, error) {
 	}
 	data, err = json.Marshal(r.Settings)
 	if err != nil || json.Unmarshal(data, &settings) != nil || r.Port < 1 || r.Port > 65535 {
-		return n, false, ErrResponse
+		return n, Malformed
 	}
 	if r.Protocol == "vless" && settings.Decryption != "" && settings.Decryption != "none" {
-		return n, false, nil
+		return n, Unsupported
 	}
 	if r.Protocol == "shadowsocks" && settings.Password != "" && (settings.Clients == nil || len(*settings.Clients) == 0) {
-		return n, false, nil
+		return n, ProtocolShared
 	}
 	if settings.Clients == nil {
-		return n, false, ErrResponse
+		return n, Malformed
 	}
 	n = Node{InboundID: r.ID, Name: r.Remark, Protocol: r.Protocol, Port: r.Port, Transport: t, State: "ok"}
 	if n.Name == "" {
 		n.Name = r.Tag
+	}
+	if !validText(n.Name, 100) {
+		return n, Malformed
 	}
 	if !r.Enable {
 		n.State = "disabled"
@@ -222,6 +267,9 @@ func project(r Inbound, now time.Time) (Node, bool, error) {
 	}
 	stats := map[string]Traffic{}
 	for _, v := range r.ClientStats {
+		if !validText(v.Email, 100) || v.Up < 0 || v.Down < 0 {
+			return n, Malformed
+		}
 		stats[v.Email] = v
 	}
 	seen := map[string]bool{}
@@ -232,22 +280,28 @@ func project(r Inbound, now time.Time) (Node, bool, error) {
 			secret = c.Password
 		}
 		if c.Email == "" || secret == "" || c.Enable == nil || seen[c.Email] {
-			return n, false, ErrResponse
+			return n, Malformed
 		}
 		seen[c.Email] = true
 		if r.Protocol == "shadowsocks" && strings.HasPrefix(settings.Method, "2022-") {
 			if settings.Password == "" {
-				return n, false, ErrResponse
+				return n, Malformed
 			}
 			secret = settings.Password + ":" + secret
 		}
+		if !validText(c.Email, 100) || !validText(secret, 512) || !validText(c.Flow, 64) || !validText(c.Security, 64) || !validText(c.Comment, 1000) || c.TotalGB < 0 {
+			return n, Malformed
+		}
 		if i > 0 && (flow != c.Flow || cipher != c.Security) {
-			return n, false, nil
+			return n, Inconsistent
 		}
 		flow, cipher = c.Flow, c.Security
 		v := Client{Email: c.Email, Note: c.Comment, Secret: secret, State: "ok", Enabled: *c.Enable, Quota: c.TotalGB}
 		if c.ExpiryTime > 0 {
 			expiry := time.UnixMilli(c.ExpiryTime).UTC()
+			if expiry.Year() > 9999 {
+				return n, Malformed
+			}
 			v.Expires = &expiry
 		}
 		usage, found := stats[c.Email]
@@ -270,16 +324,16 @@ func project(r Inbound, now time.Time) (Node, bool, error) {
 	// The transport object is also returned verbatim by the admin API.
 	limits := map[string]int{"ws_path": 512, "ws_host": 253, "sni": 253, "grpc_service_name": 128, "reality_public_key": 128, "reality_short_id": 32, "fingerprint": 32, "flow": 64, "cipher": 64}
 	for key, limit := range limits {
-		if v, ok := t[key].(string); ok && utf8.RuneCountInString(v) > limit {
-			return n, false, nil
+		if v, ok := t[key].(string); ok && !validText(v, limit) {
+			return n, Malformed
 		}
 	}
 	if alpn, ok := t["alpn"].([]string); ok {
 		for _, v := range alpn {
-			if utf8.RuneCountInString(v) > 32 {
-				return n, false, nil
+			if !validText(v, 32) {
+				return n, Malformed
 			}
 		}
 	}
-	return n, true, nil
+	return n, ""
 }

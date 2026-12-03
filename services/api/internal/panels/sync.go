@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jumpsre/ainm/services/api/internal/audit"
+	"github.com/jumpsre/ainm/services/api/internal/auth"
 	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/secret"
 	"github.com/jumpsre/ainm/services/api/internal/xui"
@@ -24,32 +26,40 @@ type panel struct {
 	Version                   int64
 }
 type result struct {
-	OK       bool      `json:"ok"`
-	Error    *string   `json:"error"`
-	Started  time.Time `json:"started_at"`
-	Finished time.Time `json:"finished_at"`
-	Inbounds int       `json:"inbounds"`
-	Skipped  int       `json:"inbounds_skipped"`
-	Added    int       `json:"credentials_added"`
-	Updated  int       `json:"credentials_updated"`
-	Missing  int64     `json:"credentials_missing"`
-	Released int       `json:"allocations_released"`
+	OK       bool                 `json:"ok"`
+	Error    *string              `json:"error"`
+	Started  time.Time            `json:"started_at"`
+	Finished time.Time            `json:"finished_at"`
+	Inbounds int                  `json:"inbounds"`
+	Details  []xui.SkippedInbound `json:"skipped"`
+	Skipped  int                  `json:"inbounds_skipped"`
+	Added    int                  `json:"credentials_added"`
+	Updated  int                  `json:"credentials_updated"`
+	Missing  int64                `json:"credentials_missing"`
+	Released int                  `json:"allocations_released"`
 }
 
+var errToken = errors.New("stored token unreadable")
+
 func panelError(err error) string {
+	var netErr net.Error
 	switch {
 	case errors.Is(err, xui.ErrAuth), errors.Is(err, xui.ErrForbidden):
 		return "PANEL_REJECTED"
 	case errors.Is(err, xui.ErrVersion):
 		return "PANEL_UNSUPPORTED"
-	default:
+	case errors.Is(err, errToken):
+		return "PANEL_TOKEN_UNREADABLE"
+	case errors.Is(err, xui.ErrConnection), errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return "PANEL_UNREACHABLE"
+	default:
+		return "PANEL_BAD_RESPONSE"
 	}
 }
 func (s service) read(ctx context.Context, p panel) (xui.Snapshot, error) {
 	token, e := s.env.Decrypt(p.ID, p.Token)
 	if e != nil {
-		return xui.Snapshot{}, e
+		return xui.Snapshot{}, errToken
 	}
 	defer clear(token)
 	client, e := xui.New(p.Base, string(token))
@@ -60,24 +70,55 @@ func (s service) read(ctx context.Context, p panel) (xui.Snapshot, error) {
 	defer cancel()
 	return client.Snapshot(ctx)
 }
-func (s service) sync(ctx context.Context, tx pgx.Tx, p panel) (result, error) {
-	r := result{Started: time.Now().UTC()}
-	snapshot, e := s.read(ctx, p)
+
+type observation struct {
+	started  time.Time
+	snapshot xui.Snapshot
+	err      error
+}
+
+func (s service) observe(ctx context.Context, p panel) observation {
+	started := time.Now().UTC()
+	snap, err := s.read(ctx, p)
+	return observation{started, snap, err}
+}
+
+func (s service) finish(ctx context.Context, tx pgx.Tx, p panel, o observation, requestID string) (result, error) {
+	r := result{Started: o.started, Details: []xui.SkippedInbound{}}
+	// Discard observations overtaken by configuration changes or another sync.
+	var version int64
+	var attempt *time.Time
+	e := tx.QueryRow(ctx, "SELECT version,last_attempt_at FROM panels WHERE id=$1 FOR UPDATE", p.ID).Scan(&version, &attempt)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return r, missing
+	}
 	if e != nil {
-		code := panelError(e)
+		return r, e
+	}
+	if version != p.Version || (attempt != nil && attempt.After(o.started)) {
+		return r, auth.Problem(409, "VERSION_CONFLICT")
+	}
+	if o.err != nil {
+		code := panelError(o.err)
 		r.Error = &code
 		r.Finished = time.Now().UTC()
 		_, e = tx.Exec(ctx, "UPDATE panels SET last_attempt_at=$2,last_sync_ok=false,last_sync_error=$3 WHERE id=$1", p.ID, r.Finished, code)
 		return r, e
 	}
-	return s.apply(ctx, tx, p, snapshot, r)
+	return s.apply(ctx, tx, p, o.snapshot, r, requestID)
 }
-func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Snapshot, r result) (result, error) {
+func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Snapshot, r result, requestID string) (result, error) {
 	// Allocation and expiry handlers lock IPs before credentials or users.
 	// Take the same locks for the reclamations pending at snapshot application.
+	protected := []int64{}
+	for _, skip := range snapshot.Skipped {
+		if skip.Reason == xui.Inconsistent || skip.Reason == xui.Malformed {
+			protected = append(protected, int64(skip.InboundID))
+		}
+	}
 	rows, e := tx.Query(ctx, `SELECT a.id FROM ip_allocations a JOIN ip_resources i ON i.id=a.ip_id
  JOIN nodes n ON n.id=a.node_id JOIN proxy_credentials c ON c.id=a.credential_id
- WHERE n.panel_id=$1 AND c.source='xui' AND a.status='revoking' ORDER BY i.id FOR UPDATE OF i`, p.ID)
+ WHERE n.panel_id=$1 AND NOT(n.inbound_id=ANY($2::bigint[])) AND c.source='xui' AND a.status='revoking' ORDER BY i.id FOR UPDATE OF i`, p.ID, protected)
 	if e != nil {
 		return r, e
 	}
@@ -112,7 +153,7 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 		}
 	}
 	rows, e = tx.Query(ctx, `UPDATE nodes SET upstream_state='missing',version=version+1,updated_at=now()
- WHERE panel_id=$1 AND NOT(id=ANY($2::uuid[])) AND upstream_state<>'missing' RETURNING id`, p.ID, nodes)
+ WHERE panel_id=$1 AND NOT(inbound_id=ANY($3::bigint[])) AND NOT(id=ANY($2::uuid[])) AND upstream_state<>'missing' RETURNING id`, p.ID, nodes, protected)
 	if e != nil {
 		return r, e
 	}
@@ -122,8 +163,8 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 	}
 	changedNodes = append(changedNodes, absent...)
 	rows, e = tx.Query(ctx, `UPDATE proxy_credentials SET upstream_state='missing',version=version+1,updated_at=now()
- WHERE source='xui' AND node_id IN (SELECT id FROM nodes WHERE panel_id=$1) AND NOT(id=ANY($2::uuid[]))
- AND upstream_state<>'missing' RETURNING id`, p.ID, credentials)
+ WHERE source='xui' AND node_id IN (SELECT id FROM nodes WHERE panel_id=$1 AND NOT(inbound_id=ANY($3::bigint[]))) AND NOT(id=ANY($2::uuid[]))
+ AND upstream_state<>'missing' RETURNING id`, p.ID, credentials, protected)
 	if e != nil {
 		return r, e
 	}
@@ -147,22 +188,31 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 			return r, e
 		}
 	}
-	r.Released, e = releaseConfirmed(ctx, tx, pending)
+	r.Released, e = releaseConfirmed(ctx, tx, pending, requestID)
 	if e != nil {
 		return r, e
 	}
 	r.OK = true
 	r.Inbounds = len(nodes)
-	r.Skipped = snapshot.Skipped
+	r.Details = snapshot.Skipped
+	r.Skipped = len(r.Details)
 	r.Finished = time.Now().UTC()
-	_, e = tx.Exec(ctx, `UPDATE panels SET last_sync_at=$2,last_attempt_at=$2,last_sync_ok=true,last_sync_error=NULL,xui_version=$3 WHERE id=$1`, p.ID, r.Finished, snapshot.Version)
+	for _, q := range []string{
+		"UPDATE nodes SET upstream_checked_at=$2 WHERE panel_id=$1 AND NOT(inbound_id=ANY($3::bigint[]))",
+		"UPDATE proxy_credentials c SET last_synced_at=$2 FROM nodes n WHERE c.node_id=n.id AND c.source='xui' AND n.panel_id=$1 AND NOT(n.inbound_id=ANY($3::bigint[]))",
+	} {
+		if _, e = tx.Exec(ctx, q, p.ID, r.Finished, protected); e != nil {
+			return r, e
+		}
+	}
+	_, e = tx.Exec(ctx, `UPDATE panels SET last_sync_at=$2,last_attempt_at=$2,last_sync_ok=true,last_sync_error=NULL,xui_version=$3,last_sync_skipped=$4 WHERE id=$1`, p.ID, r.Finished, snapshot.Version, r.Details)
 	return r, e
 }
 
 // Recheck all revoking allocations, including ones reclaimed since the last
 // successful snapshot. Expiry and quota can mask the client's enable flag
 // in upstream_state, and a disabled traffic counter alone is insufficient.
-func releaseConfirmed(ctx context.Context, tx pgx.Tx, pending []uuid.UUID) (int, error) {
+func releaseConfirmed(ctx context.Context, tx pgx.Tx, pending []uuid.UUID, requestID string) (int, error) {
 	if len(pending) == 0 {
 		return 0, nil
 	}
@@ -178,7 +228,7 @@ func releaseConfirmed(ctx context.Context, tx pgx.Tx, pending []uuid.UUID) (int,
 	if err != nil {
 		return 0, err
 	}
-	requestID := uuid.NewString()
+
 	for _, a := range allocations {
 		if err = db.ReleaseIP(ctx, tx, a.IP); err != nil {
 			return 0, err

@@ -29,9 +29,13 @@ func (f *inventoryAPI) userID() string {
 func (f *inventoryAPI) nodeID() string {
 	return f.call("POST", "/nodes", payload{"name": "edge", "protocol": "socks5", "server_address": "edge.test", "server_port": 443}, 201, "")["id"].(string)
 }
-func (f *inventoryAPI) pair(node string, octet int) (string, string) {
+func (f *inventoryAPI) availableIP(node string, octet int) string {
 	ip := f.call("POST", "/ips", payload{"node_id": node, "address": fmt.Sprintf("192.0.2.%d", octet), "country": "JP", "city": "Tokyo", "ip_type": "residential"}, 201, "")["id"].(string)
 	f.call("POST", "/ips/"+ip+"/status", payload{"status": "available"}, 200, "")
+	return ip
+}
+func (f *inventoryAPI) pair(node string, octet int) (string, string) {
+	ip := f.availableIP(node, octet)
 	cred := f.call("POST", "/credentials", payload{"node_id": node, "secret": rand.Text()}, 201, "")["id"].(string)
 	return ip, cred
 }
@@ -263,6 +267,24 @@ func TestAllocationContention(t *testing.T) {
 	f.assertDB("SELECT count(*)=8 AND count(DISTINCT ip_id)=8 AND count(DISTINCT credential_id)=8 FROM ip_allocations")
 }
 
+func TestAutoAllocationContendedResource(t *testing.T) {
+	f := allocationFixture(t)
+	ip, credential := f.pair(f.nodeID(), 1)
+	auto := payload{"user_id": f.userID()}
+	for _, tc := range []struct{ query, id, code string }{
+		{"SELECT id FROM proxy_credentials WHERE id=$1 FOR UPDATE", credential, "CREDENTIAL_NOT_AVAILABLE"},
+		{"SELECT id FROM ip_resources WHERE id=$1 FOR UPDATE", ip, "IP_NOT_AVAILABLE"},
+	} {
+		tx, err := f.db.Begin(t.Context())
+		check(t, err)
+		_, err = tx.Exec(t.Context(), tc.query, tc.id)
+		check(t, err)
+		f.call("POST", "/allocations/auto", auto, 409, tc.code)
+		check(t, tx.Rollback(t.Context()))
+	}
+	f.call("POST", "/allocations/auto", auto, 201, "")
+}
+
 func TestAllocationUpstreamEligibility(t *testing.T) {
 	f := allocationFixture(t)
 	user, node := f.userID(), f.nodeID()
@@ -284,4 +306,14 @@ func TestAllocationUpstreamEligibility(t *testing.T) {
 			t.Fatal("auto picked an ineligible credential")
 		}
 	}
+}
+
+func TestAutoAllocationWithPreviouslyAllocatedCredential(t *testing.T) {
+	f := allocationFixture(t)
+	node := f.nodeID()
+	ip, cred := f.pair(node, 1)
+	spareIP := f.availableIP(node, 2)
+	f.call("POST", "/allocations", payload{"user_id": f.userID(), "ip_id": ip, "credential_id": cred}, 201, "")
+	f.call("POST", "/allocations/auto", payload{"user_id": f.userID()}, 409, "IP_NOT_AVAILABLE")
+	f.assertDB("SELECT status='available' FROM ip_resources WHERE id=$1", spareIP)
 }

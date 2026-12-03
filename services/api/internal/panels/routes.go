@@ -3,8 +3,8 @@ package panels
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -28,25 +28,30 @@ func Register(router *gin.Engine, guard interface {
 	g.GET("", guard.Protected("panel:read", false, 200, list))
 	g.POST("", guard.Protected("panel:write", true, 201, s.create))
 	g.GET("/:id", guard.Protected("panel:read", false, 200, get))
-	g.PATCH("/:id", guard.Protected("panel:write", false, 200, locked(s.update)))
-	g.DELETE("/:id", guard.Protected("panel:write", true, 204, locked(remove)))
-	g.POST("/:id/sync", guard.Protected("panel:write", false, 200, locked(func(r *auth.Request, p panel) (any, error) {
+	g.PATCH("/:id", guard.Protected("panel:write", false, 200, withPanel(false, s.update)))
+	g.DELETE("/:id", guard.Protected("panel:write", true, 204, withPanel(true, remove)))
+	g.POST("/:id/sync", guard.Protected("panel:write", false, 200, withPanel(false, func(r *auth.Request, p panel) (any, error) {
 		if !p.Enabled {
 			return nil, auth.Problem(409, "INVALID_STATE_TRANSITION")
 		}
-		out, e := s.sync(r, r.Tx, p)
-		if e == nil {
-			status := "success"
-			if !out.OK {
-				status = "failure"
+		return auth.BetweenTransactions(func() auth.Handler {
+			observation := s.observe(r, p)
+			return func(r *auth.Request) (any, error) {
+				out, e := s.finish(r, r.Tx, p, observation, r.C.GetString(httpx.RequestIDHeader))
+				if e != nil {
+					return nil, e
+				}
+				status := "success"
+				if !out.OK {
+					status = "failure"
+				}
+				return out, r.Audit("panel.sync", "panel", p.ID.String(), status, nil, nil)
 			}
-			e = r.Audit("panel.sync", "panel", p.ID.String(), status, nil, nil)
-		}
-		return out, e
+		}), nil
 	})))
 }
 
-const projection = `SELECT p.id,p.name,p.base_url,p.server_address,p.enabled,p.xui_version,p.last_sync_at,p.last_sync_ok,p.last_sync_error,
+const projection = `SELECT p.id,p.name,p.base_url,p.server_address,p.enabled,p.xui_version,p.last_sync_at,p.last_sync_ok,p.last_sync_error,p.last_sync_skipped,
  (SELECT count(*) FROM nodes WHERE panel_id=p.id) AS node_count,
  (SELECT count(*) FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE n.panel_id=p.id AND c.source='xui' AND c.deleted_at IS NULL) AS credential_count,
  p.note,p.version,p.created_at FROM panels p`
@@ -82,13 +87,17 @@ func scan(row pgx.Row) (panel, error) {
 	e := row.Scan(&p.ID, &p.Name, &p.Base, &p.Token, &p.Address, &p.Note, &p.Enabled, &p.Version)
 	return p, e
 }
-func locked(h func(*auth.Request, panel) (any, error)) auth.Handler {
+func withPanel(lock bool, h func(*auth.Request, panel) (any, error)) auth.Handler {
 	return func(r *auth.Request) (any, error) {
 		id, e := uuid.Parse(r.C.Param("id"))
 		if e != nil {
 			return nil, missing
 		}
-		p, e := scan(r.Tx.QueryRow(r, "SELECT "+panelColumns+" FROM panels WHERE id=$1 FOR UPDATE", id))
+		q := "SELECT " + panelColumns + " FROM panels WHERE id=$1"
+		if lock {
+			q += " FOR UPDATE"
+		}
+		p, e := scan(r.Tx.QueryRow(r, q, id))
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil, missing
 		}
@@ -177,16 +186,23 @@ func (s service) create(r *auth.Request) (any, error) {
 		return nil, e
 	}
 	p.Token = s.env.Encrypt(p.ID, []byte(in.Token))
-	started := time.Now().UTC()
-	data, e := s.read(r, p)
-	if e != nil {
-		return nil, verifyFailure(e)
-	}
-	_, e = r.Tx.Exec(r, `INSERT INTO panels(id,name,base_url,token_enc,server_address,note,xui_version) VALUES($1,$2,$3,$4,$5,$6,$7)`, p.ID, p.Name, p.Base, p.Token, p.Address, p.Note, data.Version)
+	return auth.BetweenTransactions(func() auth.Handler {
+		o := s.observe(r, p)
+		return func(r *auth.Request) (any, error) {
+			if o.err != nil {
+				return nil, verifyFailure(o.err)
+			}
+			return s.insert(r, p, o)
+		}
+	}), nil
+}
+
+func (s service) insert(r *auth.Request, p panel, o observation) (any, error) {
+	_, e := r.Tx.Exec(r, `INSERT INTO panels(id,name,base_url,token_enc,server_address,note,xui_version) VALUES($1,$2,$3,$4,$5,$6,$7)`, p.ID, p.Name, p.Base, p.Token, p.Address, p.Note, o.snapshot.Version)
 	if e != nil {
 		return nil, e
 	}
-	if _, e = s.apply(r, r.Tx, p, data, result{Started: started}); e != nil {
+	if _, e = s.apply(r, r.Tx, p, o.snapshot, result{Started: o.started}, r.C.GetString(httpx.RequestIDHeader)); e != nil {
 		return nil, e
 	}
 	return mutation(r, p.ID, "create")
@@ -197,11 +213,43 @@ func mutation(r *auth.Request, id uuid.UUID, action string) (any, error) {
 	}
 	return view(r, id)
 }
+
+// Fold only ASCII DNS labels. IPv6 zone identifiers are case sensitive.
+func originHost(u *url.URL) string {
+	host := u.Hostname()
+	if strings.Contains(host, "%") {
+		return host
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, host)
+}
+
+func originPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
 func (s service) update(r *auth.Request, p panel) (any, error) {
-	oldAddress := p.Address
+	oldAddress, oldBase := p.Address, p.Base
 	in, e := parse(r, &p, false)
 	if e != nil {
 		return nil, e
+	}
+	if in.Token == "" && oldBase != p.Base {
+		oldURL, err := url.Parse(oldBase)
+		newURL, _ := url.Parse(p.Base) // validated by parse
+		if err != nil || oldURL.Scheme != newURL.Scheme || originHost(oldURL) != originHost(newURL) || originPort(oldURL) != originPort(newURL) {
+			return nil, auth.ProblemWithDetails(400, "VALIDATION_FAILED", map[string]string{"field": "token"})
+		}
 	}
 	if in.Verify {
 		if e = r.RequireReauth(); e != nil {
@@ -214,18 +262,31 @@ func (s service) update(r *auth.Request, p panel) (any, error) {
 	if in.Token != "" {
 		p.Token = s.env.Encrypt(p.ID, []byte(in.Token))
 	}
-	var version *string
 	if in.Verify {
-		snap, e := s.read(r, p)
-		if e != nil {
-			return nil, verifyFailure(e)
-		}
-		version = &snap.Version
+		return auth.BetweenTransactions(func() auth.Handler {
+			snap, err := s.read(r, p)
+			return func(r *auth.Request) (any, error) {
+				if e := r.RequireReauth(); e != nil {
+					return nil, e
+				}
+				if err != nil {
+					return nil, verifyFailure(err)
+				}
+				return updateRecord(r, p, oldAddress, &snap.Version)
+			}
+		}), nil
 	}
-	_, e = r.Tx.Exec(r, `UPDATE panels SET name=$2,base_url=$3,token_enc=$4,server_address=$5,note=$6,enabled=$7,
- xui_version=coalesce($8,xui_version),version=version+1 WHERE id=$1`, p.ID, p.Name, p.Base, p.Token, p.Address, p.Note, p.Enabled, version)
+	return updateRecord(r, p, oldAddress, nil)
+}
+
+func updateRecord(r *auth.Request, p panel, oldAddress string, version *string) (any, error) {
+	tag, e := r.Tx.Exec(r, `UPDATE panels SET name=$2,base_url=$3,token_enc=$4,server_address=$5,note=$6,enabled=$7,
+ xui_version=coalesce($8,xui_version),version=version+1 WHERE id=$1 AND version=$9`, p.ID, p.Name, p.Base, p.Token, p.Address, p.Note, p.Enabled, version, p.Version)
 	if e != nil {
 		return nil, e
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, auth.Problem(409, "VERSION_CONFLICT")
 	}
 	if oldAddress != p.Address {
 		if e = changeAddress(r, p); e != nil {

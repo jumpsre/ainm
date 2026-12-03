@@ -28,7 +28,18 @@ func TestPanelSync(t *testing.T) {
 	check(t, e)
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	var lists atomic.Int64
+	entered, resume := make(chan struct{}, 1), make(chan struct{}, 1)
+	var delay atomic.Bool
 	recorder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if delay.CompareAndSwap(true, false) {
+			entered <- struct{}{}
+			select {
+			case <-resume:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/moved")
 		if r.Method != "GET" || (r.URL.Path != "/panel/api/server/status" && r.URL.Path != "/panel/api/inbounds/list") || r.URL.RawQuery != "" {
 			t.Errorf("unexpected panel request %s %s", r.Method, r.URL.EscapedPath())
 			w.WriteHeader(405)
@@ -56,8 +67,10 @@ func TestPanelSync(t *testing.T) {
 	api.call("POST", "/panels", create, 400, "VALIDATION_FAILED")
 	create["base_url"] = recorder.URL
 	create["token"] = nonce(20)
+	api.sentinels = append(api.sentinels, create["token"].(string))
 	api.call("POST", "/panels", create, 502, "PANEL_REJECTED")
 	monitor := f.token(t, "monitor")
+	api.sentinels = append(api.sentinels, monitor)
 	status, resp := f.request(t, monitor, "GET", "server/status", nil)
 	if status != 200 || resp.Success == nil || !*resp.Success {
 		t.Fatal("monitor could not read server status")
@@ -82,6 +95,24 @@ func TestPanelSync(t *testing.T) {
 	}
 	id := p["id"].(string)
 	path := "/panels/" + id
+	var redirected atomic.Int64
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1); proxy.ServeHTTP(w, r) }))
+	defer destination.Close()
+	for _, base := range []string{destination.URL, strings.Replace(recorder.URL, "127.0.0.1", "localhost", 1), strings.Replace(recorder.URL, "http:", "https:", 1)} {
+		rejection := api.call("PATCH", path, payload{"base_url": base, "version": p["version"]}, 400, "VALIDATION_FAILED")
+		if rejection["error"].(payload)["details"].(payload)["field"] != "token" {
+			t.Fatal("missing token field error")
+		}
+	}
+	if redirected.Load() != 0 || !reflect.DeepEqual(api.call("GET", path, nil, 200, ""), p) {
+		t.Fatal("rejected change contacted destination or modified registration")
+	}
+	api.call("PATCH", path, payload{"version": p["version"], "base_url": destination.URL, "token": monitor}, 502, "PANEL_REJECTED")
+	if redirected.Load() == 0 {
+		t.Fatal("replacement token was not checked")
+	}
+	p = api.call("PATCH", path, payload{"version": p["version"], "base_url": recorder.URL + "/moved"}, 200, "")
+	api.call("PATCH", "/settings", payload{"sync_interval_seconds": 3600}, 200, "")
 	got := api.call("GET", path, nil, 200, "")
 	if !reflect.DeepEqual(got, p) || len(api.call("GET", "/panels", nil, 200, "")["items"].([]any)) != 1 {
 		t.Fatal("registered panel missing")
@@ -122,11 +153,14 @@ func TestPanelSync(t *testing.T) {
 	}
 	inventoryFingerprint := func() string {
 		var out string
-		check(t, api.db.QueryRow(t.Context(), `SELECT md5(row_to_json(c)::text || row_to_json(n)::text) FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE c.id=$1`, cid).Scan(&out))
+		check(t, api.db.QueryRow(t.Context(), `SELECT md5((to_jsonb(c)-'last_synced_at')::text || (to_jsonb(n)-'upstream_checked_at')::text) FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE c.id=$1`, cid).Scan(&out))
 		return out
 	}
 	original := inventoryFingerprint()
+	checkedBefore, e := time.Parse(time.RFC3339Nano, c["upstream_checked_at"].(string))
+	check(t, e)
 	unchanged()
+	api.assertDB("SELECT n.upstream_checked_at=c.last_synced_at AND c.last_synced_at>$2::timestamptz FROM nodes n JOIN proxy_credentials c ON n.id=c.node_id WHERE c.id=$1", cid, checkedBefore)
 	if original != inventoryFingerprint() {
 		t.Fatal("no-op sync rewrote inventory data")
 	}
@@ -190,7 +224,18 @@ func TestPanelSync(t *testing.T) {
 	add()
 	syncNow()
 	wantState("ok")
-	current, e := f.p.Inbound(context.Background(), f.inbounds[0])
+	rows, e := f.p.Inbounds(context.Background())
+	check(t, e)
+	current := rows[0]
+	for _, row := range rows {
+		if row.ID == f.inbounds[0] {
+			current = row
+			break
+		}
+	}
+	if current.ID != f.inbounds[0] {
+		t.Fatal("fixture inbound missing")
+	}
 	check(t, e)
 	var preceding int
 	check(t, api.db.QueryRow(t.Context(), "SELECT max(version) FROM config_versions WHERE user_id=$1", user).Scan(&preceding))
@@ -238,6 +283,14 @@ func TestPanelSync(t *testing.T) {
 	f.setupRequest(t, fmt.Sprintf("inbounds/setEnable/%d", current.ID), payload{"enable": true})
 	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"remark": current.Remark, "protocol": "vless", "port": current.Port, "settings": current.Settings, "streamSettings": payload{"network": "xhttp", "security": "none"}, "sniffing": current.Sniffing})
 	out := syncNow()
+	reasons := map[string]string{}
+	for _, item := range out["skipped"].([]any) {
+		skip := item.(payload)
+		reasons[skip["remark"].(string)] = skip["reason"].(string)
+	}
+	if reasons["shared"] != "protocol_not_per_client" || reasons[current.Remark] != "transport_unsupported" || !reflect.DeepEqual(out["skipped"], api.call("GET", path, nil, 200, "")["last_sync_skipped"]) {
+		t.Fatalf("incorrect skipped inbound reasons: %v", reasons)
+	}
 	if out["inbounds_skipped"] != 2.0 || api.call("GET", np, nil, 200, "")["upstream_state"] != "missing" {
 		t.Fatal("unsupported transport was not skipped")
 	}
@@ -247,27 +300,103 @@ func TestPanelSync(t *testing.T) {
 	api.call("PATCH", path, payload{"version": p["version"], "enabled": false}, 200, "")
 	api.call("POST", path+"/sync", nil, 409, "INVALID_STATE_TRANSITION")
 	p = api.call("GET", path, nil, 200, "")
-	api.call("PATCH", path, payload{"version": p["version"], "enabled": true}, 200, "")
+	p = api.call("PATCH", path, payload{"version": p["version"], "enabled": true}, 200, "")
 	// Move the previous attempt back by 31 seconds. With a 30s interval the
 	// worker must pick this up promptly, without a manual sync.
 	api.call("PATCH", "/settings", payload{"sync_interval_seconds": 30}, 200, "")
 	before := lists.Load()
+	delay.Store(true)
 	api.exec("UPDATE panels SET last_attempt_at=now()-interval '31 seconds' WHERE id=$1", id)
+	select {
+	case <-entered:
+	case <-time.After(6 * time.Second):
+		t.Fatal("scheduler did not reach proxy")
+	}
+	api.call("PATCH", path, payload{"version": p["version"], "note": "edited during scheduled sync"}, 200, "")
+	resume <- struct{}{}
 	for deadline := time.Now().Add(8 * time.Second); lists.Load() == before; {
 		if time.Now().After(deadline) {
 			t.Fatal("scheduled sync did not run")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Wait for the worker transaction to finish before comparing inventory.
-	api.exec("SELECT id FROM panels WHERE id=$1 FOR UPDATE", id)
-	c = credential()
-	node = api.call("GET", np, nil, 200, "")
-	docker(t, "stop", f.id)
-	out = syncNow()
-	if out["ok"] != false || out["error"] != "PANEL_UNREACHABLE" || !reflect.DeepEqual(c, credential()) || !reflect.DeepEqual(node, api.call("GET", np, nil, 200, "")) {
-		t.Fatal("unreachable panel changed inventory or reported success")
+	for deadline := time.Now().Add(8 * time.Second); ; {
+		var recent bool
+		check(t, api.db.QueryRow(t.Context(), "SELECT last_attempt_at>now()-interval '10 seconds' FROM panels WHERE id=$1", id).Scan(&recent))
+		if recent {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker did not finish")
+		}
+		time.Sleep(30 * time.Millisecond)
 	}
+	api.exec("UPDATE admin_sessions SET reauthenticated_at=now()")
+	p = api.call("GET", path, nil, 200, "")
+	p = api.call("PATCH", path, payload{"version": p["version"], "base_url": f.base, "token": token}, 200, "")
+	create["base_url"] = f.base
+	api.call("PATCH", "/settings", payload{"sync_interval_seconds": 3600}, 200, "")
+	beforeFailure := api.allocationFingerprint(allocationID)
+	failed := func(code string) {
+		out := syncNow()
+		latest := api.call("GET", path, nil, 200, "")
+		if out["ok"] != false || out["error"] != code || !reflect.DeepEqual(out["skipped"], []any{}) || latest["last_sync_error"] != code || !reflect.DeepEqual(latest["last_sync_skipped"], p["last_sync_skipped"]) || api.allocationFingerprint(allocationID) != beforeFailure {
+			t.Fatalf("failed sync did not preserve inventory or report %s", code)
+		}
+	}
+	// Delay the real upstream response beyond the connector's request deadline.
+	api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", id, recorder.URL)
+	delay.Store(true)
+	api.client.Timeout = 25 * time.Second
+	failed("PANEL_UNREACHABLE")
+	select {
+	case <-entered:
+	default:
+		t.Fatal("timeout did not reach the recording proxy")
+	}
+	api.client.Timeout = 5 * time.Second
+	api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", id, f.base)
+	wrongPath := f.base + "/incorrect"
+	create["base_url"] = wrongPath
+	api.call("POST", "/panels", create, 502, "PANEL_BAD_RESPONSE")
+	api.call("PATCH", path, payload{"version": p["version"], "base_url": wrongPath}, 502, "PANEL_BAD_RESPONSE")
+	api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", id, wrongPath)
+	failed("PANEL_BAD_RESPONSE")
+	api.exec("UPDATE panels SET base_url=$2,token_enc=''::bytea WHERE id=$1", id, f.base)
+	failed("PANEL_TOKEN_UNREADABLE")
+	api.call("PATCH", path, payload{"version": p["version"], "base_url": f.base}, 502, "PANEL_TOKEN_UNREADABLE")
+	p = api.call("PATCH", path, payload{"version": p["version"], "token": token}, 200, "")
+	token = f.token(t, "node-sync")
+	api.sentinels = append(api.sentinels, token)
+	failed("PANEL_REJECTED")
+	// Both mutations must commit while the manual sync is waiting on the upstream.
+	p = api.call("PATCH", path, payload{"version": p["version"], "base_url": recorder.URL, "token": token}, 200, "")
+	allocationPath := "/allocations/" + allocationID
+	delay.Store(true)
+	syncDone := make(chan struct{})
+	go func() { defer close(syncDone); api.call("POST", path+"/sync", nil, 409, "VERSION_CONFLICT") }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sync did not reach proxy")
+	}
+	revoked := api.call("POST", allocationPath+"/revoke", payload{"reason": "during sync"}, 200, "")
+	if revoked["status"] != "revoking" {
+		t.Fatal("allocation was not reclaimed during the delayed sync")
+	}
+	p = api.call("PATCH", path, payload{"version": p["version"], "base_url": f.base, "token": token}, 200, "")
+	select {
+	case <-syncDone:
+		t.Fatal("delayed sync finished before proxy resumed")
+	default:
+	}
+	resume <- struct{}{}
+	<-syncDone
+	beforeFailure = api.allocationFingerprint(allocationID)
+	create["base_url"], create["token"] = f.base, token
+	docker(t, "stop", f.id)
+	failed("PANEL_UNREACHABLE")
+	api.call("PATCH", path, payload{"version": p["version"], "base_url": f.base}, 502, "PANEL_UNREACHABLE")
 	api.exec("UPDATE admin_sessions SET reauthenticated_at=now()")
 	api.call("POST", "/panels", create, 502, "PANEL_UNREACHABLE")
 	api.assertDB("SELECT count(*)=1 FROM panels")
@@ -278,8 +407,6 @@ func TestPanelSync(t *testing.T) {
 	if !reflect.DeepEqual(summary["panels"], payload{"total": 1.0, "failing": 1.0}) {
 		t.Fatal("enabled failing panel missing from summary")
 	}
-	allocationPath := "/allocations/" + allocationID
-	api.call("POST", allocationPath+"/revoke", payload{"reason": "panel offline"}, 200, "")
 	api.call("POST", allocationPath+"/confirm-upstream-disabled", nil, 409, "SYNCED_READ_ONLY")
 	p = api.call("GET", path, nil, 200, "")
 	api.call("PATCH", path, payload{"version": p["version"], "enabled": false}, 200, "")
@@ -298,6 +425,14 @@ func TestPanelSync(t *testing.T) {
 	api.assertDB("SELECT NOT EXISTS(SELECT FROM panels) AND EXISTS(SELECT FROM proxy_credentials WHERE id=$1 AND deleted_at IS NOT NULL AND octet_length(secret_enc)=0)", cid)
 }
 
+func (api *inventoryAPI) allocationFingerprint(allocationID string) string {
+	api.t.Helper()
+	var value string
+	check(api.t, api.db.QueryRow(api.t.Context(), `SELECT md5(row_to_json(c)::text||row_to_json(n)::text||row_to_json(a)::text||row_to_json(i)::text)
+ FROM ip_allocations a JOIN proxy_credentials c ON a.credential_id=c.id JOIN nodes n ON n.id=c.node_id JOIN ip_resources i ON i.id=a.ip_id WHERE a.id=$1`, allocationID).Scan(&value))
+	return value
+}
+
 func TestUnsupportedPanelVersion(t *testing.T) {
 	// Upstream v3.11.0 multi-architecture release manifest.
 	const previous = "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"
@@ -314,14 +449,69 @@ func TestUnsupportedPanelVersion(t *testing.T) {
 	api.exec("UPDATE admin_sessions SET reauthenticated_at=now()")
 	api.call("POST", "/panels", payload{"name": "unsupported", "base_url": f.base, "token": f.admin, "server_address": "edge.test"}, 409, "PANEL_UNSUPPORTED")
 	api.assertDB("SELECT count(*)=0 FROM panels")
+
+	supported := start(t, restartDisabled)
+	token := supported.token(t, "node-sync")
+	api.sentinels = append(api.sentinels, token)
+	account := allocation("version")
+	api.sentinels = append(api.sentinels, account.UUID)
+	supported.setupRequest(t, "clients/add", payload{"inboundIds": []int{supported.inbounds[0]}, "client": payload{"email": account.Email, "id": account.UUID, "subId": account.SubID, "enable": true}})
+	p := api.call("POST", "/panels", payload{"name": "supported", "base_url": supported.base, "token": token, "server_address": "edge.test"}, 201, "")
+	path := "/panels/" + p["id"].(string)
+	creds := api.call("GET", "/credentials?q="+account.Email, nil, 200, "")["items"].([]any)
+	if len(creds) != 1 {
+		t.Fatal("expected one synchronized credential")
+	}
+	cred := creds[0].(payload)
+	ip := api.availableIP(cred["node_id"].(string), 81)
+	allocationID := api.call("POST", "/allocations", payload{"user_id": api.userID(), "ip_id": ip, "credential_id": cred["id"]}, 201, "")["id"].(string)
+	before := api.allocationFingerprint(allocationID)
+	api.call("PATCH", path, payload{"version": p["version"], "base_url": f.base, "token": f.admin}, 409, "PANEL_UNSUPPORTED")
+	// Point the registered URL at a reverse proxy backed by the older release.
+	// The proxy authenticates to the old backend with that container's own token.
+	target, e := url.Parse(f.base)
+	check(t, e)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(401)
+			return
+		}
+		r.Header.Set("Authorization", "Bearer "+f.admin)
+		proxy.ServeHTTP(w, r)
+	}))
+	defer endpoint.Close()
+	api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", p["id"], endpoint.URL)
+	out := api.call("POST", path+"/sync", nil, 200, "")
+	latest := api.call("GET", path, nil, 200, "")
+	if out["ok"] != false || out["error"] != "PANEL_UNSUPPORTED" || latest["last_sync_error"] != out["error"] || latest["last_sync_at"] != p["last_sync_at"] {
+		t.Fatal("wrong unsupported version result")
+	}
+	if api.allocationFingerprint(allocationID) != before {
+		t.Fatal("unsupported panel changed the allocation, IP, credential or node")
+	}
+	api.assertDB("SELECT count(*)=2 AND bool_and(n.upstream_checked_at=p.last_sync_at AND n.upstream_state='ok') FROM nodes n JOIN panels p ON p.id=n.panel_id WHERE p.id=$1", p["id"])
+}
+
+func meteredBytes(t *testing.T, f *fixture, email string) (int64, int64) {
+	t.Helper()
+	rows, err := f.p.Inbounds(t.Context())
+	check(t, err)
+	for _, row := range rows {
+		for _, meter := range row.ClientStats {
+			if meter.Email == email {
+				return meter.Up, meter.Down
+			}
+		}
+	}
+	return 0, 0
 }
 
 func TestPanelTraffic(t *testing.T) {
 	f := start(t, restartDisabled)
 	a := allocation("meter")
 	f.setupRequest(t, "clients/add", payload{"inboundIds": []int{f.inbounds[0]}, "client": payload{"email": a.Email, "id": a.UUID, "subId": a.SubID, "enable": true, "totalGB": 32768}})
-	before, e := f.p.Traffic(t.Context(), a.Email)
-	check(t, e)
+	beforeUp, beforeDown := meteredBytes(t, f, a.Email)
 	conn := live(t, f.ports[0], a)
 	data := bytes.Repeat([]byte("0123456789abcdef"), 4096)
 	for range 16 {
@@ -338,9 +528,9 @@ func TestPanelTraffic(t *testing.T) {
 		for _, n := range snap.Nodes {
 			for _, c := range n.Clients {
 				if c.Email == a.Email && c.State == "depleted" {
-					meter, e := f.p.Traffic(t.Context(), a.Email)
-					check(t, e)
-					up, down := meter.Up-before.Up, meter.Down-before.Down
+					up, down := meteredBytes(t, f, a.Email)
+					up -= beforeUp
+					down -= beforeDown
 					if up >= sent-tolerance && up <= sent+tolerance && down >= sent-tolerance && down <= sent+tolerance {
 						return
 					}

@@ -96,7 +96,7 @@ func TestPostgresLifecycle(t *testing.T) {
 	if got := tables(); !slices.Equal(got, expected) {
 		t.Fatalf("tables after up: %v", got)
 	}
-	for _, count := range []int{len(expected) - 1, len(expected) - 1, len(expected) - 1, 14, 10, 0} {
+	for _, count := range []int{len(expected), len(expected) - 1, len(expected) - 1, len(expected) - 1, 14, 10, 0} {
 		migrate("down")
 		if got := tables(); len(got) != count {
 			t.Fatalf("down: expected %d tables, got %v", count, got)
@@ -237,7 +237,7 @@ func TestAdminRouteContract(t *testing.T) {
 	if err = yaml.Unmarshal(raw, &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Info.Version != "1.1.0-m2" {
+	if spec.Info.Version != "1.2.0-m2b" {
 		t.Fatalf("unexpected contract version %q", spec.Info.Version)
 	}
 	router, err := apiRouter(nil, config.Service{})

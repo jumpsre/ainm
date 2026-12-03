@@ -129,6 +129,11 @@ func (f *inventoryAPI) call(method, path string, body payload, status int, code 
 }
 func (f *inventoryAPI) callWithKey(method, path string, body payload, status int, code, key string) payload {
 	f.t.Helper()
+	return f.callResponse(method, path, body, status, code, key, nil)
+}
+
+func (f *inventoryAPI) callResponse(method, path string, body payload, status int, code, key string, requestID *string) payload {
+	f.t.Helper()
 	var input []byte
 	var e error
 	if body != nil {
@@ -151,6 +156,9 @@ func (f *inventoryAPI) callWithKey(method, path string, body payload, status int
 	res, e := f.client.Do(req)
 	check(f.t, e)
 	defer res.Body.Close()
+	if requestID != nil {
+		*requestID = res.Header.Get("X-Request-ID")
+	}
 	headers, e := json.Marshal(res.Header)
 	check(f.t, e)
 	f.scan(headers)
