@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jumpsre/ainm/services/api/internal/allocation"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
 	"github.com/jumpsre/ainm/services/api/internal/config"
@@ -106,18 +108,10 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	handler, err := httpx.Router(pool, cfg.TrustedProxies)
+	handler, err := apiRouter(pool, cfg)
 	if err != nil {
 		return err
 	}
-	sessions := auth.Register(handler, pool, cfg)
-	users.Register(handler, sessions)
-	inventory.Register(handler, sessions, cfg.Secrets)
-	panels.Register(handler, sessions, cfg.Secrets)
-	allocation.Register(handler, sessions)
-	policy.Register(handler, sessions)
-	reporting.Register(handler, sessions)
-	settings.Register(handler, sessions)
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() { defer close(workerDone); jobs.Run(workerCtx, pool) }()
@@ -135,4 +129,20 @@ func serve(ctx context.Context) error {
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}
+}
+
+func apiRouter(pool *pgxpool.Pool, cfg config.Service) (*gin.Engine, error) {
+	handler, err := httpx.Router(pool, cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	sessions := auth.Register(handler, pool, cfg)
+	users.Register(handler, sessions)
+	inventory.Register(handler, sessions, cfg.Secrets)
+	panels.Register(handler, sessions, cfg.Secrets)
+	allocation.Register(handler, sessions)
+	policy.Register(handler, sessions)
+	reporting.Register(handler, sessions)
+	settings.Register(handler, sessions)
+	return handler, nil
 }

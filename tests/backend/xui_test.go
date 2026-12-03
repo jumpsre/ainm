@@ -150,7 +150,9 @@ func TestPanelSync(t *testing.T) {
 		}
 	}
 	// The allocation holds the synchronized credential while its UUID rotates.
-	user := api.userID()
+	user, other := api.userID(), api.userID()
+	otherIP, otherCredential := api.pair(api.nodeID(), 74)
+	api.call("POST", "/allocations", payload{"user_id": other, "ip_id": otherIP, "credential_id": otherCredential}, 201, "")
 	ip := api.call("POST", "/ips", payload{"address": "192.0.2.75", "country": "JP", "city": "Tokyo", "ip_type": "datacenter", "node_id": c["node_id"]}, 201, "")["id"].(string)
 	api.call("POST", "/ips/"+ip+"/status", payload{"status": "available"}, 200, "")
 	allocationID := api.call("POST", "/allocations", payload{"ip_id": ip, "credential_id": cid, "user_id": user}, 201, "")["id"].(string)
@@ -164,6 +166,7 @@ func TestPanelSync(t *testing.T) {
 	}
 	assertSecret(client["id"].(string))
 	api.version(user, 2)
+	api.version(other, 1)
 	unchanged()
 	api.version(user, 2)
 	client["enable"] = false
@@ -189,7 +192,51 @@ func TestPanelSync(t *testing.T) {
 	wantState("ok")
 	current, e := f.p.Inbound(context.Background(), f.inbounds[0])
 	check(t, e)
-	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"enable": true, "remark": current.Remark, "protocol": "vless", "port": current.Port, "settings": current.Settings, "streamSettings": payload{"network": "xhttp", "security": "none"}, "sniffing": current.Sniffing})
+	var preceding int
+	check(t, api.db.QueryRow(t.Context(), "SELECT max(version) FROM config_versions WHERE user_id=$1", user).Scan(&preceding))
+	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"remark": current.Remark, "protocol": "vless", "port": 21005, "settings": current.Settings, "streamSettings": current.StreamSettings, "sniffing": current.Sniffing})
+	for step, enabled := range []bool{true, false} {
+		if !enabled {
+			f.setupRequest(t, fmt.Sprintf("inbounds/setEnable/%d", current.ID), payload{"enable": false})
+		}
+		status, list := f.request(t, token, "GET", "inbounds/list", nil)
+		if status != http.StatusOK || list.Success == nil || !*list.Success {
+			t.Fatalf("inbounds/list failed: step=%d enabled=%t HTTP %d", step, enabled, status)
+		}
+		var rows []struct {
+			ID     int
+			Enable *bool
+		}
+		check(t, json.Unmarshal(list.Obj, &rows))
+		var panelEnabled *bool
+		for _, row := range rows {
+			if row.ID == current.ID {
+				panelEnabled = row.Enable
+				break
+			}
+		}
+		if panelEnabled == nil {
+			t.Fatalf("inbounds/list missing enable for inbound %d: step=%d enabled=%t", current.ID, step, enabled)
+		}
+		if *panelEnabled != enabled {
+			t.Fatalf("inbounds/list state mismatch: step=%d enabled=%t observed=%t", step, enabled, *panelEnabled)
+		}
+		if syncNow()["ok"] != true {
+			t.Fatal("node sync failed")
+		}
+		observed := api.call("GET", np, nil, 200, "")
+		state := "ok"
+		if !enabled {
+			state = "disabled"
+		}
+		if observed["server_port"] != 21005.0 || observed["upstream_state"] != state {
+			t.Fatalf("updated node not observed: step=%d enabled=%t observed=%v", step, enabled, observed)
+		}
+		api.version(user, preceding+step+1)
+		api.version(other, 1)
+	}
+	f.setupRequest(t, fmt.Sprintf("inbounds/setEnable/%d", current.ID), payload{"enable": true})
+	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"remark": current.Remark, "protocol": "vless", "port": current.Port, "settings": current.Settings, "streamSettings": payload{"network": "xhttp", "security": "none"}, "sniffing": current.Sniffing})
 	out := syncNow()
 	if out["inbounds_skipped"] != 2.0 || api.call("GET", np, nil, 200, "")["upstream_state"] != "missing" {
 		t.Fatal("unsupported transport was not skipped")
@@ -203,7 +250,7 @@ func TestPanelSync(t *testing.T) {
 	api.call("PATCH", path, payload{"version": p["version"], "enabled": true}, 200, "")
 	// Move the previous attempt back by 31 seconds. With a 30s interval the
 	// worker must pick this up promptly, without a manual sync.
-	api.exec("UPDATE settings SET sync_interval_seconds=30")
+	api.call("PATCH", "/settings", payload{"sync_interval_seconds": 30}, 200, "")
 	before := lists.Load()
 	api.exec("UPDATE panels SET last_attempt_at=now()-interval '31 seconds' WHERE id=$1", id)
 	for deadline := time.Now().Add(8 * time.Second); lists.Load() == before; {
@@ -227,9 +274,25 @@ func TestPanelSync(t *testing.T) {
 	var audit []byte
 	check(t, api.db.QueryRow(t.Context(), "SELECT json_agg(row_to_json(a)) FROM audit_logs a").Scan(&audit))
 	api.scan(audit)
-	// Keep the historical allocation but unlink its IP, as after a completed reclamation.
-	api.exec("UPDATE ip_allocations SET status='revoked',revoked_at=now() WHERE id=$1", allocationID)
-	api.exec("UPDATE ip_resources SET node_id=NULL,status='available' WHERE id=$1", ip)
+	summary := api.call("GET", "/dashboard/summary", nil, 200, "")
+	if !reflect.DeepEqual(summary["panels"], payload{"total": 1.0, "failing": 1.0}) {
+		t.Fatal("enabled failing panel missing from summary")
+	}
+	allocationPath := "/allocations/" + allocationID
+	api.call("POST", allocationPath+"/revoke", payload{"reason": "panel offline"}, 200, "")
+	api.call("POST", allocationPath+"/confirm-upstream-disabled", nil, 409, "SYNCED_READ_ONLY")
+	p = api.call("GET", path, nil, 200, "")
+	api.call("PATCH", path, payload{"version": p["version"], "enabled": false}, 200, "")
+	if api.call("GET", "/dashboard/summary", nil, 200, "")["panels"].(payload)["failing"] != 0.0 {
+		t.Fatal("disabled panel counted as failing")
+	}
+	confirmed := api.call("POST", allocationPath+"/confirm-upstream-disabled", nil, 200, "")
+	if confirmed["upstream_disabled_confirmed_by"] != "admin" || confirmed["status"] != "revoked" {
+		t.Fatal("disabled panel attestation failed")
+	}
+	api.assertDB("SELECT status='available' FROM ip_resources WHERE id=$1", ip)
+	api.call("DELETE", path, nil, 409, "RESOURCE_IN_USE")
+	api.exec("UPDATE ip_resources SET node_id=NULL WHERE id=$1", ip)
 	api.call("DELETE", path, nil, 204, "")
 	api.call("GET", np, nil, 404, "NOT_FOUND")
 	api.assertDB("SELECT NOT EXISTS(SELECT FROM panels) AND EXISTS(SELECT FROM proxy_credentials WHERE id=$1 AND deleted_at IS NOT NULL AND octet_length(secret_enc)=0)", cid)

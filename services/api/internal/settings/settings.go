@@ -18,7 +18,7 @@ func Register(router *gin.Engine, s interface {
 	router.PATCH("/admin/v1/settings", s.Protected("system:write", false, 200, patch))
 }
 
-const columns = "site_name,expiry_reminder_days,revoke_alert_minutes,user_ip_retention_days"
+const columns = "site_name,expiry_reminder_days,revoke_alert_minutes,user_ip_retention_days,sync_interval_seconds"
 
 func get(r *auth.Request) (any, error) {
 	var out json.RawMessage
@@ -48,6 +48,8 @@ func patch(r *auth.Request) (any, error) {
 		case "expiry_reminder_days":
 		case "revoke_alert_minutes":
 			max = 10080
+		case "sync_interval_seconds":
+			min, max = 30, 3600
 		case "user_ip_retention_days":
 			min, max = 0, 365
 		default:
@@ -60,7 +62,7 @@ func patch(r *auth.Request) (any, error) {
 		nums[key] = n
 	}
 	before, after := audit.Changes{SystemSettings: new(audit.SystemSettings)}, audit.Changes{SystemSettings: new(audit.SystemSettings)}
-	err := r.Tx.QueryRow(r, "SELECT "+columns+",version FROM settings WHERE id FOR UPDATE").Scan(&before.SiteName, &before.ExpiryReminderDays, &before.RevokeAlertMinutes, &before.UserIPRetentionDays, &before.Version)
+	err := r.Tx.QueryRow(r, "SELECT "+columns+",version FROM settings WHERE id FOR UPDATE").Scan(&before.SiteName, &before.ExpiryReminderDays, &before.RevokeAlertMinutes, &before.UserIPRetentionDays, &before.SyncIntervalSeconds, &before.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +70,8 @@ func patch(r *auth.Request) (any, error) {
  expiry_reminder_days=coalesce(($2::jsonb->>'expiry_reminder_days')::int,expiry_reminder_days),
  revoke_alert_minutes=coalesce(($2::jsonb->>'revoke_alert_minutes')::int,revoke_alert_minutes),
  user_ip_retention_days=coalesce(($2::jsonb->>'user_ip_retention_days')::int,user_ip_retention_days),
- version=version+1,updated_at=now() WHERE id RETURNING `+columns+",version", site, nums).Scan(&after.SiteName, &after.ExpiryReminderDays, &after.RevokeAlertMinutes, &after.UserIPRetentionDays, &after.Version)
+ sync_interval_seconds=coalesce(($2::jsonb->>'sync_interval_seconds')::int,sync_interval_seconds),
+ version=version+1,updated_at=now() WHERE id RETURNING `+columns+",version", site, nums).Scan(&after.SiteName, &after.ExpiryReminderDays, &after.RevokeAlertMinutes, &after.UserIPRetentionDays, &after.SyncIntervalSeconds, &after.Version)
 	if err != nil {
 		return nil, err
 	}

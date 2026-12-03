@@ -262,3 +262,26 @@ func TestAllocationContention(t *testing.T) {
 	race("/allocations/auto", "IP_NOT_AVAILABLE", 21, 7, payload{"city": "Tokyo", "country": "JP", "ip_type": "residential"})
 	f.assertDB("SELECT count(*)=8 AND count(DISTINCT ip_id)=8 AND count(DISTINCT credential_id)=8 FROM ip_allocations")
 }
+
+func TestAllocationUpstreamEligibility(t *testing.T) {
+	f := allocationFixture(t)
+	user, node := f.userID(), f.nodeID()
+	ip, cid := f.pair(node, 1)
+	manual := payload{"user_id": user, "ip_id": ip, "credential_id": cid}
+	auto := payload{"user_id": user}
+	for _, state := range []string{"disabled", "expired", "depleted", "missing"} {
+		f.exec("UPDATE proxy_credentials SET upstream_state=$2 WHERE id=$1", cid, state)
+		f.call("POST", "/allocations", manual, 409, "CREDENTIAL_NOT_AVAILABLE")
+		f.call("POST", "/allocations/auto", auto, 409, "CREDENTIAL_NOT_AVAILABLE")
+	}
+	for i, state := range []string{"ok", "unknown"} {
+		ip, cid = f.pair(node, i+2)
+		f.exec("UPDATE proxy_credentials SET upstream_state=$2 WHERE id=$1", cid, state)
+		f.call("POST", "/allocations", payload{"user_id": user, "ip_id": ip, "credential_id": cid}, 201, "")
+		_, cid = f.pair(node, i+4)
+		f.exec("UPDATE proxy_credentials SET upstream_state=$2 WHERE id=$1", cid, state)
+		if got := f.call("POST", "/allocations/auto", auto, 201, ""); got["credential_id"] != cid {
+			t.Fatal("auto picked an ineligible credential")
+		}
+	}
+}

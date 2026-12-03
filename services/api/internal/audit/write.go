@@ -32,6 +32,7 @@ type Changes struct {
 }
 
 type SystemSettings struct {
+	SyncIntervalSeconds int    `json:"sync_interval_seconds"`
 	SiteName            string `json:"site_name"`
 	ExpiryReminderDays  int    `json:"expiry_reminder_days"`
 	RevokeAlertMinutes  int    `json:"revoke_alert_minutes"`

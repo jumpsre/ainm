@@ -1,10 +1,14 @@
 package allocation
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jumpsre/ainm/services/api/internal/audit"
+	"github.com/jumpsre/ainm/services/api/internal/auth"
+	"github.com/jumpsre/ainm/services/api/internal/db"
 )
 
 func change(r *request, op string) (any, error) {
@@ -32,6 +36,16 @@ func change(r *request, op string) (any, error) {
 		return nil, missingRow(err)
 	}
 	if op == "confirm-upstream-disabled" {
+		// Lock the panel first, in the same order as a sync or panel update.
+		var enabled bool
+		err = r.Tx.QueryRow(r, `SELECT p.enabled FROM panels p JOIN nodes n ON n.panel_id=p.id
+ JOIN proxy_credentials c ON c.node_id=n.id WHERE c.id=$1 AND c.source='xui' FOR SHARE OF p`, credential).Scan(&enabled)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if enabled {
+			return nil, auth.Problem(409, "SYNCED_READ_ONLY")
+		}
 		if _, err = r.Tx.Exec(r, "SELECT id FROM ip_resources WHERE id=$1 FOR UPDATE", ip); err != nil {
 			return nil, err
 		}
@@ -65,7 +79,7 @@ func change(r *request, op string) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = r.Tx.Exec(r, `UPDATE ip_resources SET status=CASE WHEN expires_at<=now() THEN 'expired' ELSE 'available' END,version=version+1,updated_at=now() WHERE id=$1 AND status='allocated'`, ip)
+		err = db.ReleaseIP(r, r.Tx, ip)
 		after.Status = "revoked"
 	} else {
 		if status != "active" {

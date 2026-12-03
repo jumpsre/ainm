@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jumpsre/ainm/services/api/internal/audit"
 	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/secret"
 	"github.com/jumpsre/ainm/services/api/internal/xui"
@@ -72,6 +73,18 @@ func (s service) sync(ctx context.Context, tx pgx.Tx, p panel) (result, error) {
 	return s.apply(ctx, tx, p, snapshot, r)
 }
 func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Snapshot, r result) (result, error) {
+	// Allocation and expiry handlers lock IPs before credentials or users.
+	// Take the same locks for the reclamations pending at snapshot application.
+	rows, e := tx.Query(ctx, `SELECT a.id FROM ip_allocations a JOIN ip_resources i ON i.id=a.ip_id
+ JOIN nodes n ON n.id=a.node_id JOIN proxy_credentials c ON c.id=a.credential_id
+ WHERE n.panel_id=$1 AND c.source='xui' AND a.status='revoking' ORDER BY i.id FOR UPDATE OF i`, p.ID)
+	if e != nil {
+		return r, e
+	}
+	pending, e := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if e != nil {
+		return r, e
+	}
 	nodes, credentials := []uuid.UUID{}, []uuid.UUID{}
 	changedNodes, changedCreds := []uuid.UUID{}, []uuid.UUID{}
 	for _, n := range snapshot.Nodes {
@@ -98,7 +111,7 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 			}
 		}
 	}
-	rows, e := tx.Query(ctx, `UPDATE nodes SET upstream_state='missing',version=version+1,updated_at=now()
+	rows, e = tx.Query(ctx, `UPDATE nodes SET upstream_state='missing',version=version+1,updated_at=now()
  WHERE panel_id=$1 AND NOT(id=ANY($2::uuid[])) AND upstream_state<>'missing' RETURNING id`, p.ID, nodes)
 	if e != nil {
 		return r, e
@@ -134,12 +147,53 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 			return r, e
 		}
 	}
+	r.Released, e = releaseConfirmed(ctx, tx, pending)
+	if e != nil {
+		return r, e
+	}
 	r.OK = true
 	r.Inbounds = len(nodes)
 	r.Skipped = snapshot.Skipped
 	r.Finished = time.Now().UTC()
 	_, e = tx.Exec(ctx, `UPDATE panels SET last_sync_at=$2,last_attempt_at=$2,last_sync_ok=true,last_sync_error=NULL,xui_version=$3 WHERE id=$1`, p.ID, r.Finished, snapshot.Version)
 	return r, e
+}
+
+// Recheck all revoking allocations, including ones reclaimed since the last
+// successful snapshot of an already-disabled or missing client.
+func releaseConfirmed(ctx context.Context, tx pgx.Tx, pending []uuid.UUID) (int, error) {
+	if len(pending) == 0 {
+		return 0, nil
+	}
+	rows, err := tx.Query(ctx, `UPDATE ip_allocations a SET status='revoked',upstream_disabled_seen_at=clock_timestamp(),
+ version=a.version+1,updated_at=now() FROM proxy_credentials c
+ WHERE a.id=ANY($1::uuid[]) AND c.upstream_state IN ('disabled','missing')
+ AND a.credential_id=c.id AND a.status='revoking' RETURNING a.id,a.ip_id`, pending)
+	if err != nil {
+		return 0, err
+	}
+	type released struct{ ID, IP uuid.UUID }
+	allocations, err := pgx.CollectRows(rows, pgx.RowToStructByPos[released])
+	if err != nil {
+		return 0, err
+	}
+	requestID := uuid.NewString()
+	for _, a := range allocations {
+		if err = db.ReleaseIP(ctx, tx, a.IP); err != nil {
+			return 0, err
+		}
+		id := a.ID.String()
+		err = audit.Write(ctx, tx, audit.Event{
+			ActorType: "system", ActorName: "sync", Action: "allocation.sync-release",
+			ResourceType: "allocation", ResourceID: &id,
+			Before: &audit.Changes{Status: "revoking"}, After: &audit.Changes{Status: "revoked"},
+			RequestID: requestID, Result: "success",
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	return len(allocations), nil
 }
 
 func saveNode(ctx context.Context, tx pgx.Tx, p panel, n xui.Node) (uuid.UUID, bool, error) {

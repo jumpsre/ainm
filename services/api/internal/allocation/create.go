@@ -139,21 +139,34 @@ const usableCredential = `c.deleted_at IS NULL AND c.purpose='user' AND c.upstre
  AND c.upstream_enabled IS DISTINCT FROM false AND (c.upstream_expires_at IS NULL OR c.upstream_expires_at>now())`
 const freeCredential = `NOT EXISTS(SELECT FROM ip_allocations a WHERE a.credential_id=c.id AND a.status IN ('pending','active','revoking'))`
 
+const candidateIPs = ` FROM ip_resources i JOIN nodes n ON n.id=i.node_id
+            WHERE i.status='available' AND i.allocation_mode='exclusive' AND (i.expires_at IS NULL OR i.expires_at>now())
+            AND n.status='enabled' AND (n.expires_at IS NULL OR n.expires_at>now())
+            AND NOT (i.node_id=ANY($4::uuid[]))
+            AND NOT EXISTS(SELECT FROM ip_allocations a WHERE a.ip_id=i.id AND a.status IN ('pending','active','revoking'))
+            AND ($1='' OR upper(i.country)=upper($1)) AND ($2='' OR i.city=$2) AND ($3='' OR i.ip_type=$3)`
+
 func pick(r *request, f *input) error {
 	// Lock a single IP before looking for a credential. Locking a joined
 	// cross product can hold several IPs while searching for one free pair.
 	triedNodes := []uuid.UUID{}
 	for {
 		var node uuid.UUID
-		err := r.Tx.QueryRow(r, `SELECT i.id,i.node_id FROM ip_resources i JOIN nodes n ON n.id=i.node_id
-            WHERE i.status='available' AND i.allocation_mode='exclusive' AND (i.expires_at IS NULL OR i.expires_at>now())
-            AND n.status='enabled' AND (n.expires_at IS NULL OR n.expires_at>now())
-            AND NOT (i.node_id=ANY($4::uuid[]))
-            AND NOT EXISTS(SELECT FROM ip_allocations a WHERE a.ip_id=i.id AND a.status IN ('pending','active','revoking'))
-            AND EXISTS(SELECT FROM proxy_credentials c WHERE c.node_id=i.node_id AND `+usableCredential+" AND "+freeCredential+`)
-            AND ($1='' OR upper(i.country)=upper($1)) AND ($2='' OR i.city=$2) AND ($3='' OR i.ip_type=$3)
+		err := r.Tx.QueryRow(r, `SELECT i.id,i.node_id`+candidateIPs+` AND EXISTS(SELECT FROM proxy_credentials c WHERE c.node_id=i.node_id AND `+usableCredential+" AND "+freeCredential+`)
             ORDER BY i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`, f.Country, f.City, f.Type, triedNodes).Scan(&f.IP, &node)
 		if errors.Is(err, pgx.ErrNoRows) {
+			// A matching IP and free credential exist, but the panel has
+			// reported that credential unusable.
+			var blocked bool
+			err = r.Tx.QueryRow(r, `SELECT EXISTS(SELECT 1`+candidateIPs+` AND EXISTS(
+                SELECT FROM proxy_credentials c WHERE c.node_id=i.node_id AND c.deleted_at IS NULL AND c.purpose='user'
+                AND c.upstream_state NOT IN ('ok','unknown') AND `+freeCredential+`))`, f.Country, f.City, f.Type, []uuid.UUID{}).Scan(&blocked)
+			if err != nil {
+				return err
+			}
+			if blocked {
+				return credentialUnavailable
+			}
 			return unavailable
 		}
 		if err != nil {

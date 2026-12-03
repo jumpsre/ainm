@@ -15,10 +15,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
+	"github.com/jumpsre/ainm/services/api/internal/config"
 	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/httpx"
 	"github.com/jumpsre/ainm/services/api/testutil/testpg"
@@ -221,4 +223,53 @@ func testExclusiveIndex(t *testing.T, app *pgxpool.Pool) {
 	}
 	execSQL(t, app, "UPDATE ip_allocations SET status='revoked' WHERE id=$1", alloc)
 	execSQL(t, app, insert, id(), bob, ip, node, second, "active")
+}
+
+func TestAdminRouteContract(t *testing.T) {
+	raw, err := os.ReadFile("../../../../packages/contracts/openapi/admin-v1.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Info  struct{ Version string }              `yaml:"info"`
+		Paths map[string]map[string]yaml.RawMessage `yaml:"paths"`
+	}
+	if err = yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.Info.Version != "1.1.0-m2" {
+		t.Fatalf("unexpected contract version %q", spec.Info.Version)
+	}
+	router, err := apiRouter(nil, config.Service{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := map[string]bool{}
+	for _, r := range router.Routes() {
+		path, admin := strings.CutPrefix(r.Path, "/admin/v1")
+		if admin {
+			parts := strings.Split(path, "/")
+			for i, part := range parts {
+				if name, ok := strings.CutPrefix(part, ":"); ok {
+					parts[i] = "{" + name + "}"
+				}
+			}
+			routes[r.Method+" "+strings.Join(parts, "/")] = true
+		}
+	}
+	for path, methods := range spec.Paths {
+		for method := range methods {
+			if method == "parameters" {
+				continue
+			}
+			key := strings.ToUpper(method) + " " + path
+			if !routes[key] {
+				t.Errorf("missing route %s", key)
+			}
+			delete(routes, key)
+		}
+	}
+	for route := range routes {
+		t.Errorf("undocumented admin route %s", route)
+	}
 }

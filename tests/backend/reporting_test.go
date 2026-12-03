@@ -34,8 +34,9 @@ func TestDashboardAndSettings(t *testing.T) {
  VALUES($1,$2,'one','x','pc','linux','amd64','1',now())`, uuid.Must(uuid.NewV7()), u)
 	}
 	f.exec("INSERT INTO login_logs(id,subject_type,login_name,result) VALUES($1,'admin','operator','success')", uuid.Must(uuid.NewV7()))
+	f.exec("UPDATE ip_allocations SET revoked_at=now()-interval '31 minutes' WHERE status='revoking'")
 	p := f.call("GET", "/dashboard/summary", nil, 200, "")
-	for k, want := range map[string]payload{"users": {"total": 2.0, "active": 1.0, "disabled": 1.0}, "devices": {"total": 2.0, "online": 1.0}, "ips": {"total": 2.0, "by_status": payload{"allocated": 2.0}}, "nodes": {"total": 2.0, "enabled": 1.0, "disabled": 1.0}, "allocations": {"active": 1.0, "revoking": 1.0}} {
+	for k, want := range map[string]payload{"users": {"total": 2.0, "active": 1.0, "disabled": 1.0}, "devices": {"total": 2.0, "online": 1.0}, "ips": {"total": 2.0, "by_status": payload{"allocated": 2.0}}, "nodes": {"total": 2.0, "enabled": 1.0, "disabled": 1.0}, "allocations": {"active": 1.0, "revoking": 1.0, "revoking_overdue": 1.0}, "panels": {"total": 0.0, "failing": 0.0}} {
 		if !reflect.DeepEqual(p[k], want) {
 			t.Fatalf("summary %s = %v, want %v", k, p[k], want)
 		}
@@ -46,17 +47,18 @@ func TestDashboardAndSettings(t *testing.T) {
 		t.Fatalf("unexpected activity: %v", p)
 	}
 	settings := f.call("GET", "/settings", nil, 200, "")
-	if settings["expiry_reminder_days"] != 7.0 || len(settings) != 4 {
+	if settings["expiry_reminder_days"] != 7.0 || settings["sync_interval_seconds"] != 60.0 || len(settings) != 5 {
 		t.Fatal(settings)
 	}
-	for _, bad := range []payload{{}, {"site_name": nil}, {"unknown": 3}, {"expiry_reminder_days": 91}, {"revoke_alert_minutes": 0}, {"user_ip_retention_days": -1}} {
+	for _, bad := range []payload{{}, {"site_name": nil}, {"unknown": 3}, {"expiry_reminder_days": 91}, {"revoke_alert_minutes": 0}, {"user_ip_retention_days": -1}, {"sync_interval_seconds": 29}, {"sync_interval_seconds": 3601}} {
 		f.call("PATCH", "/settings", bad, 400, "VALIDATION_FAILED")
 	}
 	original, err := json.Marshal(settings)
 	check(t, err)
+	settings["sync_interval_seconds"] = 3600.0
 	settings["site_name"] = "Example"
 	settings["expiry_reminder_days"] = 90.0
-	for _, got := range []payload{f.call("PATCH", "/settings", payload{"site_name": "Example", "expiry_reminder_days": 90}, 200, ""), f.call("GET", "/settings", nil, 200, "")} {
+	for _, got := range []payload{f.call("PATCH", "/settings", payload{"site_name": "Example", "expiry_reminder_days": 90, "sync_interval_seconds": 3600}, 200, ""), f.call("GET", "/settings", nil, 200, "")} {
 		if !reflect.DeepEqual(got, settings) {
 			t.Fatal(got)
 		}
