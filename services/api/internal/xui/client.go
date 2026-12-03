@@ -1,4 +1,4 @@
-// Package xui implements the M0 subset of the 3x-ui panel API.
+// Package xui implements the read-only subset of the 3x-ui panel API.
 package xui
 
 import (
@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -25,17 +24,19 @@ var (
 	ErrMismatch  = errors.New("panel readback differs from requested state")
 )
 
-// Panel serializes writes. Share one instance per managed panel.
+// Panel reads from a single authenticated endpoint.
 type Panel struct {
 	base, token string
 	http        *http.Client
-	writes      sync.Mutex
 }
 
 func New(base, token string) (*Panel, error) {
 	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || token == "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.ForceQuery || strings.Contains(base, "#") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || token == "" {
 		return nil, errors.New("invalid panel URL or empty token")
+	}
+	if !strings.HasPrefix(base, u.Scheme+"://") {
+		return nil, errors.New("invalid panel URL")
 	}
 	if u.Scheme == "http" && !net.ParseIP(u.Hostname()).IsLoopback() && u.Hostname() != "localhost" {
 		return nil, errors.New("remote panel requires HTTPS")
@@ -47,23 +48,13 @@ func New(base, token string) (*Panel, error) {
 	}, nil
 }
 
-func (p *Panel) call(ctx context.Context, method, path string, body, dst any) error {
-	var r io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		r = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, p.base+path, r)
+func (p *Panel) get(ctx context.Context, path string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base+path, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
+
 	resp, err := p.http.Do(req)
 	if err != nil {
 		return err
@@ -99,7 +90,7 @@ func decode(status int, r io.Reader, dst any) error {
 		if env.Msg == "record not found" || strings.HasSuffix(env.Msg, " (record not found)") {
 			return ErrMissing
 		}
-		return fmt.Errorf("%w: %s", ErrPanel, env.Msg)
+		return ErrPanel
 	}
 	if dst != nil {
 		if len(env.Obj) == 0 || bytes.Equal(env.Obj, []byte("null")) {
@@ -136,31 +127,16 @@ type Inbound struct {
 	Port                               int
 	Enable                             bool
 	Settings, StreamSettings, Sniffing Object
+	ClientStats                        []Traffic
 }
 
 func (p *Panel) Inbounds(ctx context.Context) ([]Inbound, error) {
 	var v []Inbound
-	err := p.call(ctx, "GET", "inbounds/list", nil, &v)
+	err := p.get(ctx, "inbounds/list", &v)
 	return v, err
 }
 func (p *Panel) Inbound(ctx context.Context, id int) (Inbound, error) {
 	var v Inbound
-	err := p.call(ctx, "GET", fmt.Sprintf("inbounds/get/%d", id), nil, &v)
+	err := p.get(ctx, fmt.Sprintf("inbounds/get/%d", id), &v)
 	return v, err
-}
-func (p *Panel) SetEnable(ctx context.Context, id int, on bool) error {
-	p.writes.Lock()
-	defer p.writes.Unlock()
-	err := p.call(ctx, "POST", fmt.Sprintf("inbounds/setEnable/%d", id), map[string]bool{"enable": on}, nil)
-	if err != nil {
-		return err
-	}
-	got, err := p.Inbound(ctx, id)
-	if err != nil {
-		return err
-	}
-	if got.ID != id || got.Enable != on {
-		return ErrMismatch
-	}
-	return nil
 }

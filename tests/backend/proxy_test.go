@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
+
 	"fmt"
 	"io"
 	"net"
 	"strings"
-	"syscall"
+
 	"testing"
 	"time"
 
@@ -76,13 +76,6 @@ func exchange(c net.Conn, data []byte) error {
 	}
 	return readEcho(c, data)
 }
-func probe(addr string, a xui.Account) error {
-	c, e := dialProxy(addr, a)
-	if e == nil {
-		c.Close()
-	}
-	return e
-}
 func live(t *testing.T, addr string, a xui.Account) net.Conn {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -97,24 +90,4 @@ func live(t *testing.T, addr string, a xui.Account) net.Conn {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-}
-
-// A deadline alone does not establish that Xray closed the TCP stream.
-func disconnected(err error) bool {
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNABORTED)
-}
-
-// Probe the original socket. A timeout or corrupted echo is inconclusive.
-func streamAlive(t *testing.T, c net.Conn) bool {
-	t.Helper()
-	err := exchange(c, []byte(nonce(16)))
-	if err != nil && !disconnected(err) {
-		t.Fatalf("存量连接状态无法确认：%v", err)
-	}
-	return err == nil
-}
-
-func listenerOff(err error) bool {
-	return errors.Is(err, syscall.ECONNREFUSED) || disconnected(err)
 }

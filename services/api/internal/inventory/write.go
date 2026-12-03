@@ -81,7 +81,7 @@ func (k resource) add(r *request, env *secret.Envelope, id uuid.UUID, f fields) 
 	}
 	if node := f["node_id"]; node != nil {
 		var protocol string
-		e := r.Tx.QueryRow(r, "SELECT protocol FROM nodes WHERE id=$1 FOR KEY SHARE", node).Scan(&protocol)
+		e := r.Tx.QueryRow(r, "SELECT protocol FROM nodes WHERE id=$1 AND NOT retired FOR KEY SHARE", node).Scan(&protocol)
 		if errors.Is(e, pgx.ErrNoRows) && k == ips {
 			return invalid
 		}
@@ -125,17 +125,19 @@ func validateCredential(protocol string, f fields) error {
 	return nil
 }
 func (k resource) lock(r *request, id uuid.UUID) (audit.Changes, error) {
-	status := "status"
-	extra := ""
+	status, source, extra := "status", "''", ""
 	if k == credentials {
-		status = "source"
+		status, source = "''", "source"
 		extra = " AND deleted_at IS NULL"
 	}
+	if k == nodes {
+		source = "CASE WHEN kind='xui' THEN 'xui' ELSE 'manual' END"
+		extra = " AND NOT retired"
+	}
 	var current audit.Changes
-	e := r.Tx.QueryRow(r, "SELECT "+status+",version FROM "+k.table+" WHERE id=$1"+extra+" FOR UPDATE", id).Scan(&current.Status, &current.Version)
-	if k == credentials {
-		current.Source = current.Status
-		current.Status = ""
+	e := r.Tx.QueryRow(r, "SELECT "+status+",version,"+source+" FROM "+k.table+" WHERE id=$1"+extra+" FOR UPDATE", id).Scan(&current.Status, &current.Version, &current.Source)
+	if e == nil && current.Source == "xui" {
+		return current, auth.Problem(409, "SYNCED_READ_ONLY")
 	}
 	return current, sqlError(e)
 }
@@ -169,9 +171,6 @@ func (k resource) edit(env *secret.Envelope) identified {
 				}
 			}
 		case credentials:
-			if old.Source != "manual" {
-				return nil, inUse
-			}
 			var protocol string
 			var encrypted []byte
 			var upstreamState string
@@ -208,7 +207,7 @@ func (k resource) edit(env *secret.Envelope) identified {
 				}
 				if node := f["node_id"]; node != nil {
 					var found uuid.UUID
-					if e = r.Tx.QueryRow(r, "SELECT id FROM nodes WHERE id=$1 FOR KEY SHARE", node).Scan(&found); errors.Is(e, pgx.ErrNoRows) {
+					if e = r.Tx.QueryRow(r, "SELECT id FROM nodes WHERE id=$1 AND NOT retired FOR KEY SHARE", node).Scan(&found); errors.Is(e, pgx.ErrNoRows) {
 						return nil, invalid
 					} else if e != nil {
 						return nil, e
@@ -351,7 +350,7 @@ func (k resource) remove(r *request, id uuid.UUID) (any, error) {
 		if e != nil {
 			return nil, e
 		}
-		if held || before.Source != "manual" {
+		if held {
 			return nil, inUse
 		}
 		if history {

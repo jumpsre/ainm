@@ -38,12 +38,20 @@ func docker(t *testing.T, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	return dockerOutput(t, ctx, args...)
+}
+
+func dockerOutput(t *testing.T, ctx context.Context, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	b, err := cmd.Output()
 	if err != nil {
 		if args[0] == "exec" {
 			t.Fatalf("docker exec: %v", err)
 		}
-		t.Fatalf("docker %s: %v: %s", args[0], err, b)
+		t.Fatalf("docker %s: %v: %s", args[0], err, stderr.String())
 	}
 	return strings.TrimSpace(string(b))
 }
@@ -157,13 +165,18 @@ func buildEchoOrigin(t *testing.T) string {
 
 func startPanel(t *testing.T, mode restartMode, binary string) *fixture {
 	t.Helper()
+	return startPanelImage(t, mode, binary, image)
+}
+
+func startPanelImage(t *testing.T, mode restartMode, binary, release string) *fixture {
+	t.Helper()
 	// Initialize credentials before the panel starts listening. No host mounts.
 	const boot = `set -eu
 /app/x-ui migrate-db -restore /tmp/panel.sql -out /etc/x-ui/x-ui.db
 /app/x-ui setting -username m0-admin -password "$(cat /proc/sys/kernel/random/uuid)" -port 2053 -webBasePath / | grep -F "Username and password updated successfully" >/dev/null
 /tmp/echo-origin &
 exec /app/DockerEntrypoint.sh`
-	f := &fixture{id: docker(t, "create", "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", image, "-ec", boot)}
+	f := &fixture{id: docker(t, "create", "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", release, "-ec", boot)}
 	t.Cleanup(func() { docker(t, "rm", "-fv", f.id) })
 	f.logOnFailure(t)
 	docker(t, "cp", binary, f.id+":/tmp/echo-origin")
@@ -201,6 +214,9 @@ exec /app/DockerEntrypoint.sh`
 	check(t, e)
 	_, e = f.p.Status(context.Background())
 	check(t, e)
+	if release != image {
+		return f
+	} // Only status and bearer authentication are needed from older releases.
 	var settings struct {
 		Restart *bool `json:"restartXrayOnClientDisable"`
 	}

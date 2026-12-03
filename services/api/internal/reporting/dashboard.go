@@ -26,7 +26,7 @@ func summary(r *auth.Request) (any, error) {
  'users',(SELECT jsonb_build_object('total',count(*),'active',count(*) FILTER(WHERE status='active'),'disabled',count(*) FILTER(WHERE status='disabled')) FROM users),
  'devices',(SELECT jsonb_build_object('total',count(*),'online',count(*) FILTER(WHERE d.status='active' AND u.status='active' AND d.last_seen_at >= now()-interval '5 minutes')) FROM devices d JOIN users u ON u.id=d.user_id),
  'ips',(SELECT jsonb_build_object('total',coalesce(sum(n),0),'by_status',coalesce(jsonb_object_agg(status,n),'{}')) FROM (SELECT status,count(*) n FROM ip_resources GROUP BY status) counts),
- 'nodes',(SELECT jsonb_build_object('total',count(*),'enabled',count(*) FILTER(WHERE status='enabled'),'disabled',count(*) FILTER(WHERE status='disabled')) FROM nodes),
+ 'nodes',(SELECT jsonb_build_object('total',count(*),'enabled',count(*) FILTER(WHERE status='enabled'),'disabled',count(*) FILTER(WHERE status='disabled')) FROM nodes WHERE NOT retired),
  'allocations',(SELECT jsonb_build_object('active',count(*) FILTER(WHERE status='active'),'revoking',count(*) FILTER(WHERE status='revoking')) FROM ip_allocations),
  'expiring',(SELECT coalesce(jsonb_agg(e ORDER BY expires_at,id,kind),'[]') FROM (
  SELECT 'user' AS kind,id,coalesce(nullif(display_name,''),username) AS label,expires_at FROM users

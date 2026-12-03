@@ -1,0 +1,191 @@
+// Package panels synchronizes read-only 3x-ui inventory.
+package panels
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jumpsre/ainm/services/api/internal/db"
+	"github.com/jumpsre/ainm/services/api/internal/secret"
+	"github.com/jumpsre/ainm/services/api/internal/xui"
+)
+
+type service struct{ env *secret.Envelope }
+type panel struct {
+	ID                        uuid.UUID
+	Name, Base, Address, Note string
+	Token                     []byte
+	Enabled                   bool
+	Version                   int64
+}
+type result struct {
+	OK       bool      `json:"ok"`
+	Error    *string   `json:"error"`
+	Started  time.Time `json:"started_at"`
+	Finished time.Time `json:"finished_at"`
+	Inbounds int       `json:"inbounds"`
+	Skipped  int       `json:"inbounds_skipped"`
+	Added    int       `json:"credentials_added"`
+	Updated  int       `json:"credentials_updated"`
+	Missing  int64     `json:"credentials_missing"`
+	Released int       `json:"allocations_released"`
+}
+
+func panelError(err error) string {
+	switch {
+	case errors.Is(err, xui.ErrAuth), errors.Is(err, xui.ErrForbidden):
+		return "PANEL_REJECTED"
+	case errors.Is(err, xui.ErrVersion):
+		return "PANEL_UNSUPPORTED"
+	default:
+		return "PANEL_UNREACHABLE"
+	}
+}
+func (s service) read(ctx context.Context, p panel) (xui.Snapshot, error) {
+	token, e := s.env.Decrypt(p.ID, p.Token)
+	if e != nil {
+		return xui.Snapshot{}, e
+	}
+	defer clear(token)
+	client, e := xui.New(p.Base, string(token))
+	if e != nil {
+		return xui.Snapshot{}, e
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return client.Snapshot(ctx)
+}
+func (s service) sync(ctx context.Context, tx pgx.Tx, p panel) (result, error) {
+	r := result{Started: time.Now().UTC()}
+	snapshot, e := s.read(ctx, p)
+	if e != nil {
+		code := panelError(e)
+		r.Error = &code
+		r.Finished = time.Now().UTC()
+		_, e = tx.Exec(ctx, "UPDATE panels SET last_attempt_at=$2,last_sync_ok=false,last_sync_error=$3 WHERE id=$1", p.ID, r.Finished, code)
+		return r, e
+	}
+	return s.apply(ctx, tx, p, snapshot, r)
+}
+func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Snapshot, r result) (result, error) {
+	nodes, credentials := []uuid.UUID{}, []uuid.UUID{}
+	changedNodes, changedCreds := []uuid.UUID{}, []uuid.UUID{}
+	for _, n := range snapshot.Nodes {
+		id, changed, e := saveNode(ctx, tx, p, n)
+		if e != nil {
+			return r, e
+		}
+		nodes = append(nodes, id)
+		if changed {
+			changedNodes = append(changedNodes, id)
+		}
+		for _, c := range n.Clients {
+			cid, added, updated, e := s.saveClient(ctx, tx, id, c, r.Started)
+			if e != nil {
+				return r, e
+			}
+			credentials = append(credentials, cid)
+			if added {
+				r.Added++
+			}
+			if updated {
+				r.Updated++
+				changedCreds = append(changedCreds, cid)
+			}
+		}
+	}
+	rows, e := tx.Query(ctx, `UPDATE nodes SET upstream_state='missing',version=version+1,updated_at=now()
+ WHERE panel_id=$1 AND NOT(id=ANY($2::uuid[])) AND upstream_state<>'missing' RETURNING id`, p.ID, nodes)
+	if e != nil {
+		return r, e
+	}
+	absent, e := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if e != nil {
+		return r, e
+	}
+	changedNodes = append(changedNodes, absent...)
+	rows, e = tx.Query(ctx, `UPDATE proxy_credentials SET upstream_state='missing',version=version+1,updated_at=now()
+ WHERE source='xui' AND node_id IN (SELECT id FROM nodes WHERE panel_id=$1) AND NOT(id=ANY($2::uuid[]))
+ AND upstream_state<>'missing' RETURNING id`, p.ID, credentials)
+	if e != nil {
+		return r, e
+	}
+	absent, e = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if e != nil {
+		return r, e
+	}
+	r.Missing = int64(len(absent))
+	changedCreds = append(changedCreds, absent...)
+	rows, e = tx.Query(ctx, `SELECT id FROM users WHERE id IN (SELECT user_id FROM ip_allocations WHERE status='active' AND
+ (node_id=ANY($1::uuid[]) OR credential_id=ANY($2::uuid[]))) ORDER BY id FOR UPDATE`, changedNodes, changedCreds)
+	if e != nil {
+		return r, e
+	}
+	users, e := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if e != nil {
+		return r, e
+	}
+	for _, user := range users {
+		if e = db.BumpConfig(ctx, tx, user, "panel.sync"); e != nil {
+			return r, e
+		}
+	}
+	r.OK = true
+	r.Inbounds = len(nodes)
+	r.Skipped = snapshot.Skipped
+	r.Finished = time.Now().UTC()
+	_, e = tx.Exec(ctx, `UPDATE panels SET last_sync_at=$2,last_attempt_at=$2,last_sync_ok=true,last_sync_error=NULL,xui_version=$3 WHERE id=$1`, p.ID, r.Finished, snapshot.Version)
+	return r, e
+}
+
+func saveNode(ctx context.Context, tx pgx.Tx, p panel, n xui.Node) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	e := tx.QueryRow(ctx, `INSERT INTO nodes(id,panel_id,inbound_id,kind,assurance,name,protocol,server_address,server_port,transport,upstream_state)
+ VALUES($1,$2,$3,'xui','managed',$4,$5,$6,$7,$8,$9) ON CONFLICT(panel_id,inbound_id) DO UPDATE SET
+ name=excluded.name,protocol=excluded.protocol,server_address=excluded.server_address,server_port=excluded.server_port,
+ transport=excluded.transport,upstream_state=excluded.upstream_state,updated_at=now(),version=nodes.version+1
+ WHERE (nodes.name,nodes.protocol,nodes.server_address,nodes.server_port,nodes.transport,nodes.upstream_state)
+ IS DISTINCT FROM (excluded.name,excluded.protocol,excluded.server_address,excluded.server_port,excluded.transport,excluded.upstream_state)
+ RETURNING id`, uuid.Must(uuid.NewV7()), p.ID, n.InboundID, n.Name, n.Protocol, p.Address, n.Port, n.Transport, n.State).Scan(&id)
+	if !errors.Is(e, pgx.ErrNoRows) {
+		return id, true, e
+	}
+	e = tx.QueryRow(ctx, "SELECT id FROM nodes WHERE panel_id=$1 AND inbound_id=$2", p.ID, n.InboundID).Scan(&id)
+	return id, false, e
+}
+func (s service) saveClient(ctx context.Context, tx pgx.Tx, node uuid.UUID, c xui.Client, checked time.Time) (uuid.UUID, bool, bool, error) {
+	var id uuid.UUID
+	var encrypted []byte
+	var differs bool
+	e := tx.QueryRow(ctx, `SELECT id,secret_enc,(upstream_state,upstream_expires_at,upstream_quota_bytes,upstream_enabled,note)
+ IS DISTINCT FROM ($3::text,$4::timestamptz,$5::bigint,$6::boolean,$7::text) FROM proxy_credentials WHERE node_id=$1 AND upstream_email=$2 FOR UPDATE`,
+		node, c.Email, c.State, c.Expires, c.Quota, c.Enabled, c.Note).Scan(&id, &encrypted, &differs)
+	if errors.Is(e, pgx.ErrNoRows) {
+		id = uuid.Must(uuid.NewV7())
+		_, e = tx.Exec(ctx, `INSERT INTO proxy_credentials(id,node_id,label,upstream_email,secret_enc,source,upstream_state,upstream_expires_at,upstream_quota_bytes,upstream_enabled,last_synced_at,note)
+  VALUES($1,$2,$3,$3,$4,'xui',$5,$6,$7,$8,$9,$10)`, id, node, c.Email, s.env.Encrypt(id, []byte(c.Secret)), c.State, c.Expires, c.Quota, c.Enabled, checked, c.Note)
+		return id, true, false, e
+	}
+	if e != nil {
+		return id, false, false, e
+	}
+	old, e := s.env.Decrypt(id, encrypted)
+	if e != nil {
+		return id, false, false, e
+	}
+	same := bytes.Equal(old, []byte(c.Secret))
+	clear(old)
+	if same && !differs {
+		return id, false, false, nil
+	}
+	if !same {
+		encrypted = s.env.Encrypt(id, []byte(c.Secret))
+	}
+	_, e = tx.Exec(ctx, `UPDATE proxy_credentials SET secret_enc=$2,upstream_state=$3,upstream_expires_at=$4,upstream_quota_bytes=$5,upstream_enabled=$6,note=$7,
+ version=version+1,updated_at=now() WHERE id=$1`, id, encrypted, c.State, c.Expires, c.Quota, c.Enabled, c.Note)
+	return id, false, true, e
+}

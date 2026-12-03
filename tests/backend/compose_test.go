@@ -39,11 +39,7 @@ func TestComposeStartup(t *testing.T) {
 	}
 	docker := func(args ...string) string {
 		t.Helper()
-		out, err := exec.CommandContext(t.Context(), "docker", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("docker %s: %v\n%s", args[0], err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return dockerOutput(t, t.Context(), args...)
 	}
 	cleanup := func(args ...string) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

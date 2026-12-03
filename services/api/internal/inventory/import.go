@@ -83,7 +83,7 @@ func importIP(r *request, b json.RawMessage, dry bool, seen map[netip.Addr]bool)
 	}
 	if dry {
 		var duplicateAddress, validNode bool
-		e = r.Tx.QueryRow(r, `SELECT EXISTS(SELECT FROM ip_resources WHERE address=$1), $2::uuid IS NULL OR EXISTS(SELECT FROM nodes WHERE id=$2)`, f["address"], f["node_id"]).Scan(&duplicateAddress, &validNode)
+		e = r.Tx.QueryRow(r, `SELECT EXISTS(SELECT FROM ip_resources WHERE address=$1), $2::uuid IS NULL OR EXISTS(SELECT FROM nodes WHERE id=$2 AND NOT retired)`, f["address"], f["node_id"]).Scan(&duplicateAddress, &validNode)
 		if e != nil {
 			return "", e
 		}

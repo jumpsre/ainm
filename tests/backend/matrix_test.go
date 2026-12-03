@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jumpsre/ainm/packages/mihomo"
+	"github.com/jumpsre/ainm/services/api/xui"
 )
 
 type protocolCase struct {
@@ -139,16 +140,25 @@ func (c protocolCase) createInbound(t *testing.T, f *fixture) map[string]any {
 		"enable": true, "remark": "matrix", "port": 21001, "protocol": c.protocol,
 		"settings": settings, "streamSettings": stream, "sniffing": map[string]bool{"enabled": false},
 	})
-	rows, err := f.p.Inbounds(context.Background())
+	reader, err := xui.New(f.base, f.token(t, "node-sync"))
 	check(t, err)
-	if len(rows) != 1 || rows[0].Port != 21001 || !rows[0].Enable || rows[0].Protocol != c.protocol {
-		t.Fatal("面板入站回读与请求不符")
-	}
-	record, err := f.p.Account(context.Background(), account.Email)
+	snapshot, err := reader.Snapshot(t.Context())
 	check(t, err)
-	if !record.Client.Enable || len(record.InboundIDs) != 1 || record.InboundIDs[0] != rows[0].ID {
-		t.Fatal("面板客户端未绑定到测试入站")
+	if len(snapshot.Nodes) != 1 || snapshot.Nodes[0].Port != 21001 || snapshot.Nodes[0].Protocol != c.protocol || snapshot.Nodes[0].State != "ok" || len(snapshot.Nodes[0].Clients) != 1 {
+		t.Fatal("unexpected synchronized inbound")
 	}
+	cred := snapshot.Nodes[0].Clients[0]
+	if cred.Email != account.Email || cred.State != "ok" {
+		t.Fatal("incorrect synchronized client")
+	}
+	key := "password"
+	if c.protocol == "vless" || c.protocol == "vmess" {
+		key = "uuid"
+	}
+	if proxy[key] != cred.Secret {
+		t.Fatal("synchronized client secret differs from operator setup")
+	}
+	proxy[key] = cred.Secret
 	return proxy
 }
 

@@ -18,7 +18,7 @@ func (p *Panel) Traffic(ctx context.Context, email string) (Traffic, error) {
 	if !managed.MatchString(email) {
 		return v, errors.New("invalid allocation email")
 	}
-	err := p.call(ctx, "GET", "clients/traffic/"+url.PathEscape(email), nil, &v)
+	err := p.get(ctx, "clients/traffic/"+url.PathEscape(email), &v)
 	if err == nil && v.Email != email {
 		return v, ErrMismatch
 	}
@@ -26,6 +26,6 @@ func (p *Panel) Traffic(ctx context.Context, email string) (Traffic, error) {
 }
 func (p *Panel) Status(ctx context.Context) (json.RawMessage, error) {
 	var v json.RawMessage
-	err := p.call(ctx, "GET", "server/status", nil, &v)
+	err := p.get(ctx, "server/status", &v)
 	return v, err
 }

@@ -24,10 +24,10 @@ type resource struct{ name, table, path, selectSQL, search string }
 const holder = "(SELECT json_build_object('allocation_id',a.id,'user_id',u.id,'username',u.username) FROM ip_allocations a JOIN users u ON u.id=a.user_id WHERE a.status IN ('pending','active','revoking') AND "
 
 var ips = resource{"ip", "ip_resources", "/ips", `SELECT i.id,host(i.address) AS address,i.ip_version,i.label,i.country,i.region,i.city,i.asn,i.isp,i.ip_type,i.node_id,n.name AS node_name,i.status,i.allocation_mode,` + holder + `a.ip_id=i.id) AS allocated_to,i.expires_at,i.note,i.version,i.created_at FROM ip_resources i LEFT JOIN nodes n ON i.node_id=n.id`, "concat_ws(' ',v.address,v.label,v.country,v.region,v.city,v.isp,v.node_name)"}
-var nodes = resource{"node", "nodes", "/nodes", `SELECT n.id,n.name,n.group_name,n.protocol,n.server_address,n.server_port,n.transport,n.status,n.expires_at,n.note,n.version,n.created_at,
+var nodes = resource{"node", "nodes", "/nodes", `SELECT n.id,n.name,n.group_name,CASE WHEN n.kind='xui' THEN 'xui' ELSE 'manual' END AS source,n.panel_id,p.name AS panel_name,n.upstream_state,n.protocol,n.server_address,n.server_port,n.transport,n.status,n.expires_at,n.note,n.version,n.created_at,
  (SELECT count(*) FROM proxy_credentials c WHERE c.node_id=n.id) AS credential_count,
- (SELECT count(*) FROM ip_resources i WHERE i.node_id=n.id) AS ip_count FROM nodes n`, "concat_ws(' ',v.name,v.group_name,v.server_address)"}
-var credentials = resource{"credential", "proxy_credentials", "/credentials", `SELECT c.id,c.node_id,n.name AS node_name,c.label,c.source,'********' AS secret_masked,c.username,c.upstream_state,` + holder + `a.credential_id=c.id) AS allocated_to,c.note,c.version,c.created_at FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE c.deleted_at IS NULL`, "concat_ws(' ',v.label,v.username,v.node_name)"}
+ (SELECT count(*) FROM ip_resources i WHERE i.node_id=n.id) AS ip_count FROM nodes n LEFT JOIN panels p ON p.id=n.panel_id WHERE NOT n.retired`, "concat_ws(' ',v.name,v.group_name,v.server_address)"}
+var credentials = resource{"credential", "proxy_credentials", "/credentials", `SELECT c.id,c.node_id,n.name AS node_name,c.label,c.source,'********' AS secret_masked,c.username,CASE WHEN c.source='xui' THEN coalesce(p.last_sync_at,c.last_synced_at) END AS upstream_checked_at,c.upstream_expires_at,c.upstream_state,` + holder + `a.credential_id=c.id) AS allocated_to,c.note,c.version,c.created_at FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id LEFT JOIN panels p ON p.id=n.panel_id WHERE c.deleted_at IS NULL`, "concat_ws(' ',v.label,v.username,v.node_name)"}
 var invalid = auth.Problem(400, "VALIDATION_FAILED")
 var missing = auth.Problem(404, "NOT_FOUND")
 var duplicate = auth.Problem(409, "ALREADY_EXISTS")

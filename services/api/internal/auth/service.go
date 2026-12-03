@@ -85,6 +85,13 @@ type Request struct {
 // CSVRows holds a bounded result set, encoded only after the transaction commits.
 type CSVRows [][]string
 
+func (r *Request) RequireReauth() error {
+	if !r.recent {
+		return Problem(403, "REAUTH_REQUIRED")
+	}
+	return nil
+}
+
 type Handler func(*Request) (any, error)
 type problem struct {
 	status int

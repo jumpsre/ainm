@@ -88,13 +88,13 @@ func TestPostgresLifecycle(t *testing.T) {
 		}
 		return list
 	}
-	expected := strings.Fields("admin_recovery_codes admin_roles admin_sessions admins audit_logs config_versions devices idempotency_keys ip_allocations ip_resources login_logs nodes policies proxy_credentials roles schema_migrations settings user_sessions users")
+	expected := strings.Fields("admin_recovery_codes admin_roles admin_sessions admins audit_logs config_versions devices idempotency_keys ip_allocations ip_resources login_logs nodes panels policies proxy_credentials roles schema_migrations settings user_sessions users")
 	migrate("up")
 	migrate("up")
 	if got := tables(); !slices.Equal(got, expected) {
 		t.Fatalf("tables after up: %v", got)
 	}
-	for _, count := range []int{len(expected), len(expected), 14, 10, 0} {
+	for _, count := range []int{len(expected) - 1, len(expected) - 1, len(expected) - 1, 14, 10, 0} {
 		migrate("down")
 		if got := tables(); len(got) != count {
 			t.Fatalf("down: expected %d tables, got %v", count, got)
