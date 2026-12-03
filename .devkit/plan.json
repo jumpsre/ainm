@@ -1,9 +1,9 @@
 {
-  "feature": "M1b",
-  "requirements": "M1 收尾（产品经理 2026-12-02 确认按 M1b 推进，并同意把契约解释写入契约文件）。范围、任务与契约修订见 docs/plan/M1b-plan.md；M1 的里程碑验收条件见 docs/plan/M1-plan.md；接口契约为 packages/contracts/openapi/admin-v1.yaml（1.0.1-m1）；工程约定见 docs/architecture/17-m1-implementation-notes.md；审核口径见 docs/plan/REVIEW-STANDARD.md。所有功能必须真实实现：使用真实 PostgreSQL 与真实容器，不使用 Mock 数据库；测试不得以跳过或空断言代替验证；生产构建不得包含 Mock 数据。契约由 Claude 维护，实现方发现契约问题时停止并报告，不自行修改。",
+  "feature": "M1c",
+  "requirements": "M1 的补充：默认网络策略的后台页面（产品经理 2026-12-03 确认补做）。范围、页面设计与任务见 docs/plan/M1c-plan.md；接口契约为 packages/contracts/openapi/admin-v1.yaml（1.0.1-m1，不改）；审核口径见 docs/plan/REVIEW-STANDARD.md。所有功能必须真实实现；测试不得以跳过或空断言代替验证；生产构建不得包含 Mock 数据。",
   "tasks": [
     {
-      "id": "M1b-FE",
+      "id": "M1c-FE",
       "owner": "claude",
       "depends": [],
       "paths": [
@@ -11,22 +11,20 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        ".ai/CURRENT.md",
-        "docs/plan/M1b-plan.md",
-        "docs/plan/M1-plan.md",
+        "docs/plan/M1c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/17-m1-implementation-notes.md",
         "packages/contracts/openapi/admin-v1.yaml",
         "docs/design/10-ui-ux.md"
       ],
-      "objective": "修复后台前端：按修订后的契约（1.0.1-m1）重新生成接口类型；修复端到端验收发现的无障碍问题（着色徽标、当前导航项等在浅色与深色主题下文字对比度不低于 4.5:1；带 aria-label 的按钮其无障碍名称包含可见文字）；修复 M1-FE4 审核遗留（取消重新验证时表单不得显示错误；审计导出使用界面上当前的筛选值；确认对话框在请求进行中不可关闭；CSV 导出的 text/csv 路径有测试）；创建用户遇到幂等重放的 409 时提示用户已创建并指引重置密码。",
+      "objective": "后台新增默认网络策略页面（路由 /policy，导航“策略”分组）：读取并展示 GET /policies/default，按 docs/plan/M1c-plan.md 的页面设计以结构化表单修改，经确认后以 PUT 整份替换并携带读取时的 version；版本冲突时要求先载入最新内容；无 policy:write 时只读。",
       "acceptance": [
-        "由契约生成的类型文件与修订后的契约无漂移（有测试：重新生成后比对）",
-        "着色徽标与当前导航项的文字与其背景的对比度在浅色与深色主题下均不低于 4.5:1（有测试：按设计令牌的实际色值计算）",
-        "每个带 aria-label 的按钮，其无障碍名称包含该按钮的可见文字，中英文均成立（有测试）",
-        "取消重新验证后表单不显示任何错误，且未发出被取消的改写请求（有测试，覆盖创建管理员与修改角色）",
-        "审计导出发送的是界面上当前的筛选值，不受输入防抖影响（有测试）；确认对话框在请求进行中不可关闭（有测试）",
-        "界面文案全部来自国际化资源，中英文键一致（有测试）",
+        "页面展示默认策略的全部字段与最后修改人、时间；保存时发送的请求体符合契约 PolicyInput，且只在确认对话框确认后发送（有测试）",
+        "各字段的校验与契约的取值范围一致（上游 DNS 1–8 个、规则最多 2000 条且匹配值非空、退避间隔 1–10 项每项 1–600、有效期 60–86400、轮询 30–3600、离线租约 1–168 等），无效时保存不可用并在字段旁说明（有测试）",
+        "分流规则可以增加、删除、调整顺序，保存的顺序与界面一致（有测试）",
+        "收到 VERSION_CONFLICT 时提示并禁止直接重存，载入最新内容后以新的 version 保存，他人的修改不被旧表单覆盖（有测试）",
+        "没有 policy:write 的角色可以查看，全部输入只读、保存与增删按钮禁用并说明原因；页面有加载、错误、无权限状态（有测试）",
+        "界面文案全部来自国际化资源，中英文键一致；颜色与尺寸来自设计令牌；带 aria-label 的按钮其无障碍名称包含可见文字（有测试）",
         "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
       ],
       "checks": [
@@ -67,96 +65,29 @@
       ]
     },
     {
-      "id": "M1b-OPS",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "services/api",
-        "tests/backend",
-        "deploy"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        ".ai/CURRENT.md",
-        "docs/plan/M1b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/17-m1-implementation-notes.md",
-        "docs/plan/15-deployment.md",
-        "docs/security/11-security.md",
-        "packages/contracts/openapi/admin-v1.yaml"
-      ],
-      "objective": "部署加固与后端审核遗留：deploy/compose 中 postgres、api、caddy 设置重启策略；迁移前备份归档按保留数量自动清理；init.sh 在 SECRETS_DIR 不是绝对路径或缺少 openssl 时给出明确提示且不留下半成品；Caddyfile 提供按来源 IP 限制后台访问的示例（默认不启用）；replaceAllocation 先确认旧分配存在（未知分配返回 404）；按修订后的契约（1.0.1-m1）核对实现，不一致处修正实现。",
-      "acceptance": [
-        "真实起栈测试中，强制终止 api 容器内的服务进程后，api 自动恢复为健康状态，且经 Caddy 的 /healthz 再次返回 200（有测试，使用仓库的 compose.yaml）",
-        "迁移前备份归档只保留最近若干份，更早的被自动清理，保留数量可配置并写入 README（有测试）",
-        "init.sh 对相对路径的 SECRETS_DIR 与缺少 openssl 的情形给出明确错误并以非零退出，不留下目录或空文件（有测试）",
-        "replaceAllocation 对不存在的分配返回 404 NOT_FOUND，即使所给 IP 不可用（有测试）",
-        "实现与契约 1.0.1-m1 一致：createUser 的幂等重放、disableDevice 与 enableDevice 对已解绑设备的 409、exportAuditLogs 的 5000 条上限与 400（各有测试）",
-        "需要数据库或容器的测试使用锁定摘要的真实镜像，Docker 不可用时失败而不是跳过",
-        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "services/api",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "services/api",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M1b-E2E",
+      "id": "M1c-E2E",
       "owner": "claude",
       "depends": [
-        "M1b-FE",
-        "M1b-OPS"
+        "M1c-FE"
       ],
       "paths": [
         "tests/e2e"
       ],
       "context": [
         ".ai/PROJECT.md",
-        ".ai/CURRENT.md",
-        "docs/plan/M1b-plan.md",
-        "docs/plan/M1-plan.md",
+        "docs/plan/M1c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/architecture/17-m1-implementation-notes.md",
         "packages/contracts/openapi/admin-v1.yaml",
+        "docs/design/10-ui-ux.md",
         "docs/plan/16-testing-acceptance.md"
       ],
-      "objective": "编写端到端验收：tests/e2e/run.py 启动锁定摘要的 PostgreSQL 容器、构建并启动真实 API、创建超级管理员并完成双因素绑定，然后运行（1）契约一致性：对契约中每个接口发出真实请求并校验响应结构；（2）权限矩阵：五种角色乘以全部接口，实际结果与契约 x-permission 一致，未登录与缺少 CSRF 的情形一并覆盖；（3）Playwright（Chromium）浏览器流程：登录与双因素、创建用户、导入 IP、添加节点与凭据、分配、回收、确认上游已禁用，在浅色、深色、手机宽度下各跑一遍，并做无障碍扫描；最后清理。",
+      "objective": "端到端验收的浏览器流程加入默认网络策略页面：在真实浏览器中打开页面、修改设置并增加一条规则、确认保存，然后用真实 API 核对保存结果与版本递增；对该页面做无障碍扫描；三种布局各跑一遍。改正 tests/e2e/README.md 中过时的 Node.js 版本要求。",
       "acceptance": [
-        "契约中的每个 operationId 都被契约一致性测试覆盖，新增接口未覆盖时测试失败",
-        "权限矩阵覆盖契约中全部 operationId 与五种角色，结果与 x-permissions.grants 一致",
-        "浏览器流程对真实 API 与真实数据库运行，不使用任何 Mock；流程中途的关键状态（待上游禁用、IP 释放）有断言",
-        "无障碍扫描没有严重与关键级别的问题",
-        "run.py 在 Docker 不可用、端口冲突、任一步失败时非零退出并清理已启动的进程与容器"
+        "浏览器流程在浅色、深色、手机宽度下都经过策略页面：修改并保存后，真实 API 返回的策略与界面所填一致、version 递增、updated_by 为当前管理员（有断言）",
+        "策略页面及其确认对话框通过无障碍扫描，没有严重与关键级别的问题",
+        "原有的契约一致性、权限矩阵、失败演练与浏览器流程全部仍然通过，没有被删减",
+        "tests/e2e/README.md 写明的 Node.js 版本要求与两个锁文件的实际要求一致"
       ],
       "checks": [
         [
@@ -166,67 +97,28 @@
       ]
     },
     {
-      "id": "M1b-CI",
+      "id": "M1c-RP",
       "owner": "claude",
       "depends": [
-        "M1b-E2E"
-      ],
-      "paths": [
-        "ci"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M1b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/architecture/17-m1-implementation-notes.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/plan/14-cicd.md"
-      ],
-      "objective": "让 DevKit CI 的 Linux amd64 目标在检查阶段额外运行后台前端的 typecheck、lint、test、build 与端到端验收 tests/e2e/run.py；其他目标不变。只修改 ci/ 下的适配脚本及其测试，不修改 DevKit 生成并锁定的三个文件。",
-      "acceptance": [
-        "ci/devkit_checks.py 在 linux-amd64 上依次运行 Go 检查、前端检查、端到端验收，任一步失败即失败；在其他目标上不运行前端与端到端（有测试）",
-        "ci/ 的单元测试全部通过"
-      ],
-      "checks": [
-        [
-          "python3",
-          "-m",
-          "unittest",
-          "discover",
-          "-s",
-          "ci",
-          "-p",
-          "test_*.py",
-          "-v"
-        ]
-      ]
-    },
-    {
-      "id": "M1b-RP",
-      "owner": "claude",
-      "depends": [
-        "M1b-FE",
-        "M1b-OPS",
-        "M1b-E2E",
-        "M1b-CI"
+        "M1c-FE",
+        "M1c-E2E"
       ],
       "paths": [
         "docs/m1"
       ],
       "context": [
-        ".ai/CURRENT.md",
         ".ai/PROJECT.md",
-        "docs/architecture/17-m1-implementation-notes.md",
+        ".ai/DECISIONS.md",
         "docs/plan/M1-plan.md",
         "docs/plan/M1b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/admin-v1.yaml"
+        "docs/plan/M1c-plan.md",
+        "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "撰写 M1 交付报告 docs/m1/report.md（覆盖 feature M1 已合并的任务与 M1b 的全部任务）：逐条对照 docs/plan/M1-plan.md 的验收条件写明结果与依据的测试；列出审核遗留的改进项；列出未验证项并与审核口径的延后验证类别对应；说明 M1 废弃并由 M1b 接续的原因与契约 1.0.1-m1 的修订内容。结论必须来自真实测试输出与代码。",
+      "objective": "更新 M1 交付报告 docs/m1/report.md：写明验收条件 10 的实际结果（DevKit CI 运行 46914086787 的各次尝试与最终结果、产物核对），写明默认网络策略页面已在 M1c 补做及其依据的测试，记录决策 D-008，并相应更新遗留项与未验证项。M1c 自身的最终 CI 结果在撰写时尚未产生，须如实写明。结论必须来自真实测试输出与代码。",
       "acceptance": [
-        "报告对 M1 计划的 10 条验收条件逐条给出结果与依据；尚未取得证据的（如最终提交上的 DevKit CI）写明未验证",
-        "未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应",
-        "没有把未运行或未通过的内容写成已通过"
+        "报告如实记录 DevKit CI 运行 46914086787：哪些尝试因何失败或被取消，哪一次六个目标全部成功并通过产物核对，并写明依据的来源",
+        "报告把默认网络策略页面从功能缺口改为已补做，并给出依据的测试；尚未取得证据的（M1c 最终提交上的 DevKit CI）写明未验证",
+        "没有把未运行或未通过的内容写成已通过；未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应"
       ],
       "checks": [
         [
@@ -407,7 +299,8 @@
     "docs/m0/capability-matrix.md",
     "packages/contracts/openapi/admin-v1.yaml",
     "packages/contracts/xui/README.md",
-    "docs/plan/M1b-plan.md"
+    "docs/plan/M1b-plan.md",
+    "docs/plan/M1c-plan.md"
   ],
   "locked_checks": []
 }

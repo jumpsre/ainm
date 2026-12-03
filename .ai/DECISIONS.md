@@ -53,3 +53,7 @@
 ## D-008 API 测试只在 Linux 的 CI 目标上运行（2026-12-03）
 
 产品经理确认：DevKit CI 中 `services/api` 的测试只在 Linux amd64 与 Linux arm64 两个目标上运行；macOS 与 Windows 四个目标上只做 `go vet`。原因是这些测试需要用 Docker 启动 PostgreSQL，GitHub 的 macOS 与 Windows Runner 无法运行 Linux 容器；API 只部署在 Linux 上。桌面客户端与设计令牌在六个目标上的测试不变。这一调整发生在一次 CI 失败之后（运行 46906516444），经确认不属于以降低覆盖率逃避失败。
+
+## D-009 补做默认网络策略的后台页面（2026-12-03）
+
+产品经理确认补做。作为 feature `M1c` 实施，范围与页面设计见 `docs/plan/M1c-plan.md`；不改契约与后端。
