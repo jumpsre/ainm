@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: AI Network Manager — Admin API
-  version: 1.1.0-m2
+  version: 1.2.0-m2b
   description: |
-    The API of the web admin console, as of milestone M2 (control plane core
+    The API of the web admin console, as of milestone M2b (control plane core
     and read-only synchronisation with 3x-ui panels).
     Every operation except those under "auth" marked `x-permission: none`
     requires a signed-in admin session with the permission named in
@@ -728,7 +728,9 @@ paths:
         Registers a panel. Before anything is stored the panel is asked for its
         version and its inbounds with the given token: a panel that cannot be
         reached answers 502 `PANEL_UNREACHABLE`, one that refuses the token 502
-        `PANEL_REJECTED`, one whose version is not 3.12.x 409
+        `PANEL_REJECTED`, one that answers with something that is not a 3x-ui
+        API response (for example a wrong secret path) 502
+        `PANEL_BAD_RESPONSE`, one whose version is not 3.12.x 409
         `PANEL_UNSUPPORTED`. The token is stored encrypted and never returned.
         Requires a recent `reauth`. The first synchronisation runs at once.
       x-permission: panel:write
@@ -755,7 +757,16 @@ paths:
       description: |
         Changes a panel's name, note, the address clients connect to, or
         whether it is synchronised. Giving a new `token` or `base_url` checks
-        the panel as `createPanel` does and requires a recent `reauth`. A
+        the panel as `createPanel` does and requires a recent `reauth`.
+
+        A `base_url` whose scheme, host or port differs from the stored one
+        must come with a `token` in the same request; without it the answer
+        is 400 `VALIDATION_FAILED` with `details.field` = `token`, and no
+        request is sent to the new address. The stored token is only ever
+        sent to the host it was entered for. A new path on the same scheme,
+        host and port keeps the stored token.
+
+        A
         disabled panel is not synchronised: its nodes and credentials keep the
         state they had, and reclaimed allocations on it can be released by an
         admin's statement (`confirmUpstreamDisabled`).
@@ -801,13 +812,25 @@ paths:
         nothing. A client that is disabled, expired or out of traffic on the
         panel is shown with that state; one that is gone is kept and marked
         `missing`. Inbounds whose account is shared by everyone (SOCKS, HTTP)
-        are counted as skipped. A changed secret gives the users holding the
+        are counted as skipped. An inbound that cannot be read (clients whose
+        settings disagree with each other, or a client with invalid data) is
+        skipped on its own while the other inbounds are synchronised; if it
+        was synchronised before, its node, credentials and allocations keep
+        the state they had (not `missing`, nothing released). An inbound whose
+        transport the platform does not support is skipped and, if it was
+        synchronised before, its node is marked `missing`. Every skipped
+        inbound is listed in `skipped` with the reason. A changed secret gives the users holding the
         credential a new configuration version. A reclaimed allocation
         (`revoking`) whose credential is now `disabled` or `missing` is
         released: it becomes `revoked` and its IP is no longer held.
 
         When the panel cannot be read, nothing is changed: 200 with
-        `ok: false` and the reason in `error`.
+        `ok: false` and the reason in `error`: `PANEL_UNREACHABLE` (no
+        connection or timed out), `PANEL_REJECTED` (token refused),
+        `PANEL_BAD_RESPONSE` (an answer that is not a 3x-ui API response),
+        `PANEL_UNSUPPORTED` (version not 3.12.x) or `PANEL_TOKEN_UNREADABLE`
+        (the platform cannot decrypt the stored token, for example after its
+        key changed; enter the token again).
       x-permission: panel:write
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
@@ -1293,6 +1316,8 @@ components:
         - PANEL_UNREACHABLE
         - PANEL_REJECTED
         - PANEL_UNSUPPORTED
+        - PANEL_BAD_RESPONSE
+        - PANEL_TOKEN_UNREADABLE
         - RATE_LIMITED
         - SERVICE_UNAVAILABLE
         - INTERNAL
@@ -1708,7 +1733,7 @@ components:
 
     Panel:
       type: object
-      required: [id, name, base_url, server_address, enabled, xui_version, last_sync_at, last_sync_ok, last_sync_error, node_count, credential_count, note, version, created_at]
+      required: [id, name, base_url, server_address, enabled, xui_version, last_sync_at, last_sync_ok, last_sync_error, last_sync_skipped, node_count, credential_count, note, version, created_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
@@ -1718,7 +1743,8 @@ components:
         xui_version: {type: string, description: The 3x-ui version the panel reported when it was last read.}
         last_sync_at: {type: [string, "null"], format: date-time, description: When the panel was last read successfully.}
         last_sync_ok: {type: [boolean, "null"], description: Whether the latest attempt succeeded. Null before the first.}
-        last_sync_error: {type: [string, "null"], enum: [PANEL_UNREACHABLE, PANEL_REJECTED, PANEL_UNSUPPORTED, null]}
+        last_sync_error: {type: [string, "null"], enum: [PANEL_UNREACHABLE, PANEL_REJECTED, PANEL_UNSUPPORTED, PANEL_BAD_RESPONSE, PANEL_TOKEN_UNREADABLE, null]}
+        last_sync_skipped: {type: array, items: {$ref: "#/components/schemas/SkippedInbound"}, description: Inbounds skipped by the last successful synchronisation. Empty before the first.}
         node_count: {type: integer}
         credential_count: {type: integer}
         note: {type: string}
@@ -1748,18 +1774,37 @@ components:
         note: {type: string, maxLength: 1000}
     SyncResult:
       type: object
-      required: [ok, error, started_at, finished_at, inbounds, inbounds_skipped, credentials_added, credentials_updated, credentials_missing, allocations_released]
+      required: [ok, error, started_at, finished_at, inbounds, inbounds_skipped, skipped, credentials_added, credentials_updated, credentials_missing, allocations_released]
       properties:
         ok: {type: boolean}
-        error: {type: [string, "null"], enum: [PANEL_UNREACHABLE, PANEL_REJECTED, PANEL_UNSUPPORTED, null]}
+        error: {type: [string, "null"], enum: [PANEL_UNREACHABLE, PANEL_REJECTED, PANEL_UNSUPPORTED, PANEL_BAD_RESPONSE, PANEL_TOKEN_UNREADABLE, null]}
         started_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time}
         inbounds: {type: integer, description: Inbounds that are nodes after this synchronisation.}
-        inbounds_skipped: {type: integer, description: "Inbounds left out: a protocol without per-client accounts, or one the platform does not support."}
+        inbounds_skipped: {type: integer, description: "Inbounds left out; the number of items in `skipped`."}
+        skipped: {type: array, items: {$ref: "#/components/schemas/SkippedInbound"}, description: "Empty when `ok` is false."}
         credentials_added: {type: integer}
         credentials_updated: {type: integer}
         credentials_missing: {type: integer, description: Credentials whose client is no longer on the panel.}
         allocations_released: {type: integer, description: Reclaimed allocations this synchronisation released.}
+    SkippedInbound:
+      type: object
+      required: [inbound_id, remark, protocol, reason]
+      properties:
+        inbound_id: {type: integer, description: The inbound's id on the panel.}
+        remark: {type: string, maxLength: 256}
+        protocol: {type: string, maxLength: 32}
+        reason:
+          type: string
+          enum: [protocol_not_per_client, transport_unsupported, clients_inconsistent, clients_malformed]
+          description: |
+            `protocol_not_per_client`: SOCKS, HTTP and other protocols whose
+            account is shared by everyone. `transport_unsupported`: a
+            transport the platform cannot put in a client configuration.
+            `clients_inconsistent`: the inbound's clients disagree on settings
+            that must be the same for the whole node (flow, security).
+            `clients_malformed`: a client has data the platform does not
+            accept (missing or invalid fields, NUL characters, too long).
 
     AllocationStatus: {type: string, enum: [active, revoking, revoked, expired]}
     Allocation:
