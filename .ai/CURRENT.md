@@ -56,3 +56,4 @@
 - M2 范围已确认（D-010），尚未制定任务计划；制定后须经产品经理确认才能 `devctl approve`。
 - **2026-12-03：M2 已批准并开始**（3x-ui 只读同步，计划 `docs/plan/M2-plan.md`，契约 1.1.0-m2）。任务：M2-BE1、M2-BE2（Codex），M2-FE、M2-E2E、M2-RP（Claude）。本文件在 M2 期间不作为任务上下文，可继续用 `devctl memory` 记录。
 - M2 同步对入站的取舍（契约解释，不改契约文件）：`SyncResult.inbounds_skipped` 的说明是"没有每客户端账号的协议，或平台不支持的入站"。"平台不支持"包括：协议受支持但传输方式或安全层无法用契约的 `Transport` 表达的入站（例如 VLESS over XHTTP、mKCP、HTTPUpgrade 等，`network` 只有 tcp、ws、grpc；`security` 只有 none、tls、reality）。这类入站整体跳过、计入 `inbounds_skipped`，其客户端不生成凭据；不得改写或省略传输参数来硬塞进现有模型。此前已同步、后来在面板上被改成不支持形态的入站，其节点标为上游 `missing`、凭据标为 `missing`。支持更多传输方式留待后续契约修订。
+- M2-FE 已集成（469c0a4，独立审核 PASS）。审核遗留（写入 M2 报告）：P2 已停用的面板不显示上次同步时间；P3 面板或节点列表查询失败时，已停用面板上的待上游禁用分配既无声明按钮也无同步按钮；P3 更换对话框未单独测试上游状态过滤（与向导共用同一选择器）；P3 从未成功同步的失败面板显示"数据截至 —"；P3 已停用面板的"立即同步"禁用但未说明原因；P3 `nodes.upstream.ok`、`nodes.upstream.unknown` 两个文案未使用；P3 登记成功后令牌仍留在已关闭对话框的内存状态中直到下次打开。
