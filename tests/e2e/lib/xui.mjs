@@ -24,15 +24,27 @@ async function ops(path, body) {
   return answer.obj;
 }
 
-// Inbounds of one run get ports of their own inside the panel's container.
-let nextPort = 22000 + Math.floor(Math.random() * 20) * 100;
+/**
+ * A port no inbound of the panel uses yet. Several processes of one run add
+ * inbounds (the API suites, the browser flows), so the panel is asked rather
+ * than each process keeping its own count.
+ */
+async function freePort() {
+  const res = await fetch(`${xui.direct}/panel/api/inbounds/list`, { headers: { Authorization: `Bearer ${xui.adminToken}` } });
+  const answer = await res.json();
+  assert.equal(answer.success, true, `3x-ui inbounds/list: ${answer.msg}`);
+  const used = new Set((answer.obj ?? []).map((inbound) => inbound.port));
+  let port = 22000;
+  while (used.has(port)) port++;
+  return port;
+}
 
 /** Adds a VLESS inbound over plain TCP, as an operator does in 3x-ui. Returns its id. */
 export async function addInbound(remark) {
   const created = await ops("inbounds/add", {
     enable: true,
     remark,
-    port: nextPort++,
+    port: await freePort(),
     protocol: "vless",
     settings: { clients: [], decryption: "none" },
     streamSettings: { network: "tcp", security: "none" },
