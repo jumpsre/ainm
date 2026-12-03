@@ -9,7 +9,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { newPassword } from "../lib/accounts.mjs";
 import { freshCode } from "../lib/totp.mjs";
-import { addClient, addInbound, setClientEnabled, xui } from "../lib/xui.mjs";
+import { addClient, addInbound, addSharedInbound, recorded, setClientEnabled, xui } from "../lib/xui.mjs";
 
 const state = JSON.parse(readFileSync(process.env.E2E_STATE, "utf8"));
 const NUMBER = { light: 1, dark: 2, phone: 3 };
@@ -224,6 +224,10 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // ---- 3x-ui: ops create an inbound and a client in the panel; the admin registers the panel.
   const synced = { panel: `web-panel-${layout}`, inbound: `web-inbound-${layout}`, ip: `192.0.2.${n}5` };
   const client = await addClient(await addInbound(synced.inbound), `web-client-${layout}`);
+  // And one whose account everyone shares, which the platform leaves out.
+  const shared = { remark: `web-shared-${layout}` };
+  shared.id = await addSharedInbound(shared.remark);
+  const sharedItem = `${shared.remark} (#${shared.id}, http): its protocol has no account per client`;
   await open("3x-ui panels");
   await expect(page.getByText("The platform only reads from a panel")).toBeVisible();
   await page.getByRole("button", { name: "Register panel" }).first().click();
@@ -237,12 +241,12 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // Registering needs a fresh confirmation of identity; the sign-in may still count as one.
   const registered = page.getByText("The panel was registered and is being synchronised.");
   const reauth = dialog("Confirm it's you");
-  await expect(registered.or(reauth)).toBeVisible();
-  if (await reauth.isVisible()) {
-    await reauth.getByRole("button", { name: "Use your password instead" }).click();
-    await reauth.getByLabel("Password").fill(password);
-    await reauth.getByRole("button", { name: "Verify" }).click();
-  }
+  // Signing in does not count as a recent confirmation, so it is always asked for here.
+  await expect(reauth).toBeVisible();
+  await scan(page, "confirm it's you");
+  await reauth.getByRole("button", { name: "Use your password instead" }).click();
+  await reauth.getByLabel("Password").fill(password);
+  await reauth.getByRole("button", { name: "Verify" }).click();
   await expect(registered).toBeVisible();
   await expect(form).toBeHidden();
   expect(await page.content(), "the token is not on the page").not.toContain(xui.syncToken);
@@ -250,22 +254,47 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await page.getByRole("button", { name: `Sync now: ${synced.panel}` }).click();
   const result = dialog(`Synchronisation of ${synced.panel}`);
   await expect(result.getByRole("status")).toContainText("inbounds are nodes");
+  // The inbounds left out are listed at once, with why.
+  await expect(result.getByRole("listitem").filter({ hasText: shared.remark })).toHaveText(sharedItem);
   await scan(page, "synchronisation result");
   await result.getByRole("button", { name: "Done" }).click();
   await expect(panelRow.getByText("Up to date")).toBeVisible();
+  // The list stays with the panel, folded away until asked for.
+  await panelRow.getByText(/\d+ inbounds skipped/).click();
+  await expect(panelRow.getByRole("listitem").filter({ hasText: shared.remark })).toHaveText(sharedItem);
   await scan(page, "3x-ui panels");
+
+  // Moving the panel to another host asks for its token again: the stored one is not sent elsewhere.
+  // (The API suites moved a panel of their own there earlier, so the record is compared, not expected empty.)
+  const elsewhereBefore = recorded({ elsewhere: true }).length;
+  await page.getByRole("button", { name: `Edit ${synced.panel}` }).click();
+  form = dialog("Edit panel");
+  await form.getByLabel("Panel address").fill(xui.elsewhere);
+  const hostChanged = form.getByText("The address is on another host. Enter that panel's token: the current token is only ever sent to the host it was entered for.");
+  await expect(hostChanged).toBeVisible();
+  await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+  await scan(page, "panel moved to another host");
+  // The same host with another path keeps the token.
+  await form.getByLabel("Panel address").fill(`${xui.proxy}/`);
+  await expect(hostChanged).toBeHidden();
+  await expect(form.getByRole("button", { name: "Save" })).toBeEnabled();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toBeHidden();
+  expect(recorded({ elsewhere: true }).length, "the other host was not asked").toBe(elsewhereBefore);
 
   // What came from the panel is shown as such and cannot be changed here.
   await open("Nodes");
-  // The source column is left out at the width of a phone.
+  // The source column is left out at the width of a phone; there the disabled buttons still say where the node comes from.
   if (!phone) await expect(page.getByRole("row").filter({ hasText: synced.inbound }).filter({ hasText: synced.panel }).getByText("3x-ui")).toBeVisible();
   await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toBeDisabled();
+  await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toHaveAccessibleDescription("This node is synchronised from a 3x-ui panel and is changed there.");
   await expect(page.getByRole("button", { name: `Delete ${synced.inbound}` })).toBeDisabled();
   await open("Credentials");
   const clientRow = page.getByRole("row").filter({ hasText: client.email });
   if (!phone) await expect(clientRow.getByText("Working")).toBeVisible();
   else await expect(clientRow).toBeVisible();
   await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toBeDisabled();
+  await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toHaveAccessibleDescription("This credential is synchronised from the proxy panel and is changed there.");
   await expect(page.getByRole("button", { name: `Delete ${client.email}` })).toBeDisabled();
   await scan(page, "synchronised credentials");
 
@@ -332,6 +361,8 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await stop.getByRole("button", { name: "Disable" }).click();
   await expect(stop).toBeHidden();
   await expect(panelRow.getByText("Switched off")).toBeVisible();
+  // A panel that is no longer read still says how old its data is.
+  await expect(panelRow).toContainText("Data as of");
 
   // ---- The default network policy: change it, add a rule, store it after the confirmation.
   await open("Network policy");

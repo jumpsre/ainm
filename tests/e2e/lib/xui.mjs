@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-/** { direct, proxy, adminToken, syncToken, record } written by run.py. */
+/** { direct, proxy, adminToken, syncToken, record, elsewhere, elsewhereRecord } written by run.py. */
 export const xui = JSON.parse(readFileSync(process.env.E2E_XUI, "utf8"));
 
 /** Paths the platform's connector reads. Anything else on the record is a failure. */
@@ -31,6 +31,7 @@ async function ops(path, body) {
  */
 async function freePort() {
   const res = await fetch(`${xui.direct}/panel/api/inbounds/list`, { headers: { Authorization: `Bearer ${xui.adminToken}` } });
+  assert.equal(res.status, 200, `3x-ui inbounds/list: HTTP ${res.status}`);
   const answer = await res.json();
   assert.equal(answer.success, true, `3x-ui inbounds/list: ${answer.msg}`);
   const used = new Set((answer.obj ?? []).map((inbound) => inbound.port));
@@ -54,6 +55,24 @@ export async function addInbound(remark) {
   return created.id;
 }
 
+/**
+ * Adds an inbound whose account everyone shares (HTTP), which the platform
+ * cannot give to one user and leaves out. Returns its id.
+ */
+export async function addSharedInbound(remark) {
+  const created = await ops("inbounds/add", {
+    enable: true,
+    remark,
+    port: await freePort(),
+    protocol: "http",
+    settings: { accounts: [] },
+    streamSettings: { network: "tcp", security: "none" },
+    sniffing: { enabled: false },
+  });
+  assert.ok(created.id > 0, "3x-ui returned the new inbound's id");
+  return created.id;
+}
+
 /** Adds a client to an inbound. Returns the client as 3x-ui stores it. */
 export async function addClient(inboundId, email) {
   const client = { email, id: randomUUID(), enable: true, subId: randomUUID().slice(0, 16) };
@@ -66,9 +85,9 @@ export async function setClientEnabled(client, enable) {
   await ops(`clients/update/${encodeURIComponent(client.email)}`, { ...client, enable });
 }
 
-/** Every request the platform sent to the panel so far. */
-export function recorded() {
-  return readFileSync(xui.record, "utf8")
+/** Every request the platform sent to the panel so far; with `elsewhere`, to the panel as another host. */
+export function recorded({ elsewhere = false } = {}) {
+  return readFileSync(elsewhere ? xui.elsewhereRecord : xui.record, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));

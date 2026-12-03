@@ -11,7 +11,7 @@ import { enroll, newPassword, signIn } from "../lib/accounts.mjs";
 import { Client } from "../lib/client.mjs";
 import { loadContract, pathOf } from "../lib/contract.mjs";
 import { clientFor, sql, state } from "../lib/state.mjs";
-import { addClient, addInbound, xui } from "../lib/xui.mjs";
+import { addClient, addInbound, addSharedInbound, recorded, writes, xui } from "../lib/xui.mjs";
 
 const contract = loadContract();
 const covered = new Set();
@@ -321,6 +321,10 @@ test("allocating, replacing and reclaiming", async () => {
   assert.ok((await call(root, "ipHistory", { params: { id: ipA.id }, expect: 200 })).body.items.some((a) => a.id === first.id));
 });
 
+test("the contract is the revision this run accepts", () => {
+  assert.equal(contract.doc.info.version, "1.2.0-m2b");
+});
+
 test("3x-ui panels: registering, reading, synchronising, the read-only guards, deleting", async () => {
   await call(root, "reauth", { body: { password: state.root.password }, expect: 204 });
   await call(root, "listPanels", { expect: 200 });
@@ -337,6 +341,8 @@ test("3x-ui panels: registering, reading, synchronising, the read-only guards, d
   const closed = new URL(xui.proxy);
   closed.port = String(Number(closed.port) === 65535 ? 65534 : 65535);
   assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: closed.origin }), expect: 502 })), "PANEL_UNREACHABLE");
+  // The console answers every path with a page: something, but not the 3x-ui API.
+  assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: process.env.E2E_WEB }), expect: 502 })), "PANEL_BAD_RESPONSE");
   // Plain HTTP is accepted only to this same machine.
   await call(root, "createPanel", { body: register({ base_url: "http://panel.example.test:2053/" }), expect: 400 });
   assert.equal(await count(), before, "no panel was stored for the refused registrations");
@@ -352,9 +358,53 @@ test("3x-ui panels: registering, reading, synchronising, the read-only guards, d
   const synced = (await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body;
   assert.equal(synced.ok, true, JSON.stringify(synced));
   assert.ok(synced.inbounds >= 1);
+  // An inbound whose account everyone shares is left out, and said to be.
+  const sharedRemark = `e2e-shared-${suffix}`;
+  const shared = await addSharedInbound(sharedRemark);
   // A second synchronisation finds nothing new.
   const again = (await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body;
   assert.deepEqual([again.ok, again.credentials_added, again.credentials_updated], [true, 0, 0]);
+  assert.equal(again.inbounds_skipped, again.skipped.length, "every skipped inbound is listed");
+  assert.deepEqual(
+    again.skipped.find((s) => s.inbound_id === shared),
+    { inbound_id: shared, remark: sharedRemark, protocol: "http", reason: "protocol_not_per_client" },
+    "the shared inbound is listed with its reason",
+  );
+  assert.ok(!(await call(root, "listNodes", { query: { q: sharedRemark }, expect: 200 })).body.items.length, "and is not a node");
+  assert.deepEqual((await call(root, "getPanel", { params: { id: panel.id }, expect: 200 })).body.last_sync_skipped, again.skipped);
+
+  // ---- The stored token goes only to the host it was entered for.
+  const current = async () => (await call(root, "getPanel", { params: { id: panel.id }, expect: 200 })).body;
+  let at = await current();
+  const moved = await call(root, "updatePanel", { params: { id: panel.id }, body: { version: at.version, base_url: xui.elsewhere }, expect: 400 });
+  assert.equal(errorCode(moved), "VALIDATION_FAILED");
+  assert.equal(moved.body.error.details?.field, "token");
+  assert.deepEqual(recorded({ elsewhere: true }), [], "nothing was sent to the other host");
+  assert.deepEqual([(await current()).base_url, (await current()).version], [at.base_url, at.version], "the panel is unchanged");
+  // A new path on the same host keeps the stored token, which is checked there.
+  const asked = recorded().length;
+  at = (await call(root, "updatePanel", { params: { id: panel.id }, body: { version: at.version, base_url: `${xui.proxy}/` }, expect: 200 })).body;
+  assert.equal(new URL(at.base_url).origin, new URL(xui.proxy).origin);
+  assert.ok(recorded().length > asked, "the panel was checked at its new address with the stored token");
+  // With a token entered for it, the panel may move; only then is the other host asked.
+  at = (await call(root, "updatePanel", { params: { id: panel.id }, body: { version: at.version, base_url: xui.elsewhere, token: xui.syncToken }, expect: 200 })).body;
+  assert.equal(at.base_url, xui.elsewhere);
+  assert.equal((await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body.ok, true);
+  const there = recorded({ elsewhere: true });
+  assert.ok(there.length > 0, "the moved panel is read at its new host");
+  assert.deepEqual(writes(there), [], "and only read");
+
+  // ---- A token the platform can no longer decrypt (say its key changed) is reported as such, and nothing changes.
+  const nodesBefore = (await call(root, "listNodes", { query: { q: remark }, expect: 200 })).body.items;
+  sql(`UPDATE panels SET token_enc = '\\x00'::bytea WHERE id = '${panel.id}'`);
+  const unreadable = (await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body;
+  assert.deepEqual([unreadable.ok, unreadable.error, unreadable.skipped], [false, "PANEL_TOKEN_UNREADABLE", []]);
+  assert.equal((await current()).last_sync_error, "PANEL_TOKEN_UNREADABLE");
+  assert.deepEqual((await call(root, "listNodes", { query: { q: remark }, expect: 200 })).body.items, nodesBefore, "nothing changed");
+  // Entering the token again mends it.
+  at = await current();
+  await call(root, "updatePanel", { params: { id: panel.id }, body: { version: at.version, token: xui.syncToken }, expect: 200 });
+  assert.equal((await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body.ok, true);
 
   const node = (await call(root, "listNodes", { query: { q: remark }, expect: 200 })).body.items.find((n) => n.panel_id === panel.id);
   assert.ok(node, "the inbound became a node");

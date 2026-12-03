@@ -9,10 +9,12 @@ whole, with nothing mocked:
    v3.12.0 (digest-pinned, fresh database, published on the loopback address
    only), creates an `admin` token for the tests that act as ops and a
    `node-sync` token for the platform, and starts the recording proxy
-   (`lib/recorder.mjs`) that the platform is given as the panel's address;
-2. rehearses two failures — Docker not available, the API's port already
-   taken — and checks that each exits non-zero and leaves no process or
-   container behind;
+   (`lib/recorder.mjs`) that the platform is given as the panel's address,
+   plus a second recording proxy on another port that stands for the panel
+   moved to another host;
+2. rehearses three failures — Docker not available, the API's port already
+   taken, an unexpected error in `run.py` itself — and checks that each says
+   FAILED, exits non-zero and leaves no process or container behind;
 3. builds the console from `apps/admin-web` and serves it with `/admin/v1`
    passed on to the API, as the reverse proxy does in a deployment;
 4. signs the first admin in through the real first-time flow and creates one
@@ -21,7 +23,11 @@ whole, with nothing mocked:
    - `contract.test.mjs` calls every operation of
      `packages/contracts/openapi/admin-v1.yaml` and checks every response
      against the contract; it fails if any operation has no success response
-     in the run, so a new operation needs a test here;
+     in the run, so a new operation needs a test here. It also checks the
+     contract revision, that moving a panel to another host without its
+     token is refused with nothing sent to that host, and the panel errors
+     (`PANEL_BAD_RESPONSE` against the console, `PANEL_TOKEN_UNREADABLE` after
+     the stored token is made undecryptable in the database);
    - `sync.test.mjs` is the 3x-ui chain: ops create a client in 3x-ui
      (`lib/xui.mjs`, directly with the admin token), the platform
      synchronises it, it is allocated and reclaimed, ops disable it in
@@ -40,12 +46,12 @@ whole, with nothing mocked:
    light theme, dark theme, phone width — with an accessibility scan of
    every page and of the main dialogs (axe, WCAG 2.1 A and AA rules; serious
    and critical findings fail the run);
-7. reads the recording proxy's record of every request the platform sent to
-   the panel: it must hold requests, and only `GET /panel/api/server/status`
+7. reads both recording proxies' records of every request the platform sent
+   to the panel: they must hold requests, and only `GET /panel/api/server/status`
    and `GET /panel/api/inbounds/list` (the platform is read-only toward
    3x-ui);
 8. stops and removes everything it started — both containers, the API, the
-   proxy, the console server — whether it passed or failed.
+   proxies, the console server — whether it passed or failed.
 
 It exits 0 only if every step passed.
 

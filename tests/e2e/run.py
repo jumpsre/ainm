@@ -16,14 +16,16 @@ them:
 
 The platform reaches the panel only through a recording proxy
 (lib/recorder.mjs). After all suites the record must hold requests, and
-only reads of the panel: the platform never changes anything in 3x-ui.
+only reads of the panel: the platform never changes anything in 3x-ui. A
+second recording proxy, on another port, stands for the panel moved to
+another host: the tests show that the stored token is not sent there.
 
 Nothing is mocked. Any step that fails makes this script exit non-zero, and
 everything it started is stopped and removed whether it passed or failed.
 
-Before the real run it rehearses two failures (Docker not available, the
-API's port already taken) and checks that each exits non-zero and leaves
-nothing behind. Set E2E_SKIP_DRILLS=1 to leave the rehearsals out while
+Before the real run it rehearses three failures (Docker not available, the
+API's port already taken, an unexpected error in this script) and checks
+that each says FAILED, exits non-zero and leaves nothing behind. Set E2E_SKIP_DRILLS=1 to leave the rehearsals out while
 working on the tests; the acceptance run does not set it.
 """
 from __future__ import annotations
@@ -39,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -227,29 +230,34 @@ exec /app/DockerEntrypoint.sh"""
             if not json.load(response).get("success"):
                 raise StepFailed("3x-ui: the status request did not succeed")
 
-        record = self.tmp / "panel-requests.jsonl"
-        record.touch()
-        port = free_port()
-        recorder = self.start("recorder", ["node", str(HERE / "lib" / "recorder.mjs"), direct, str(port), str(record)])
-        proxy = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + 30
-        while not listens(recorder.pid, port):
-            if recorder.poll() is not None or time.monotonic() > deadline:
-                raise StepFailed("recorder: the recording proxy did not start")
-            time.sleep(0.1)
-        # Nothing has asked the panel anything through the proxy yet.
-        if record.read_text():
-            raise StepFailed("recorder: the record is not empty before the platform started")
+        def recorder(name: str) -> tuple[str, Path]:
+            record = self.tmp / f"{name}-requests.jsonl"
+            record.touch()
+            port = free_port()
+            process = self.start("recorder", ["node", str(HERE / "lib" / "recorder.mjs"), direct, str(port), str(record)])
+            deadline = time.monotonic() + 30
+            while not listens(process.pid, port):
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise StepFailed(f"recorder: the recording proxy {name} did not start")
+                time.sleep(0.1)
+            # Nothing has asked the panel anything through the proxy yet.
+            if record.read_text():
+                raise StepFailed(f"recorder: the record of {name} is not empty before the platform started")
+            return f"http://127.0.0.1:{port}", record
+
+        proxy, record = recorder("panel")
+        # The same panel on another port: to the platform, another host.
+        elsewhere, elsewhere_record = recorder("elsewhere")
         details = self.tmp / "xui.json"
         details.touch(mode=0o600)
-        details.write_text(json.dumps({"direct": direct, "proxy": proxy, "adminToken": admin, "syncToken": sync, "record": str(record)}))
-        log(f"3x-ui {direct}, recorded at {proxy}")
+        details.write_text(json.dumps({"direct": direct, "proxy": proxy, "adminToken": admin, "syncToken": sync, "record": str(record), "elsewhere": elsewhere, "elsewhereRecord": str(elsewhere_record)}))
+        log(f"3x-ui {direct}, recorded at {proxy} and, as another host, at {elsewhere}")
         return details
 
     def check_read_only(self, details: Path) -> None:
         """The platform's requests to the panel, all of them: there are some, and every one is a read."""
-        record = Path(json.loads(details.read_text())["record"])
-        requests = [json.loads(line) for line in record.read_text().splitlines() if line]
+        xui = json.loads(details.read_text())
+        requests = [json.loads(line) for name in ("record", "elsewhereRecord") for line in Path(xui[name]).read_text().splitlines() if line]
         if not requests:
             raise StepFailed("read-only: the platform sent no request to the panel; nothing was shown")
         written = [f"{r['method']} {r['url']}" for r in requests if r["method"] != "GET" or r["path"] not in READ_PATHS]
@@ -321,6 +329,9 @@ exec /app/DockerEntrypoint.sh"""
         panel = self.start_panel()
         binary = self.build_api()
         api, first_admin = self.start_api(binary, database_url)
+        if drill == "unexpected-error":
+            # Not a failed step: a fault in this script itself, which must be reported and cleaned up like one.
+            raise RuntimeError("rehearsed fault in run.py")
         if drill:
             # A rehearsal of a failure got further than it should have.
             log(f"drill {drill}: reached a running API")
@@ -362,6 +373,7 @@ exec /app/DockerEntrypoint.sh"""
             "docker-unavailable": {"E2E_DOCKER": str(self.tmp / "no-such-docker")},
             # The API of this run already listens on the port.
             "port-conflict": {"E2E_API_PORT": port, "E2E_API_BIN": str(binary)},
+            "unexpected-error": {"E2E_API_BIN": str(binary)},
         }
         for name, env in cases.items():
             log(f"drill {name}: expecting a non-zero exit and a clean stop")
@@ -448,6 +460,9 @@ def main() -> int:
         log(f"FAILED: {failure}")
     except KeyboardInterrupt:
         log("FAILED: interrupted")
+    except Exception as error:  # noqa: BLE001 - any fault of this script ends the run the same way.
+        traceback.print_exc(file=sys.stdout)
+        log(f"FAILED: unexpected {type(error).__name__}: {error}")
     finally:
         run.cleanup()
     return code
