@@ -8,8 +8,7 @@
       "depends": [],
       "paths": [
         "services/api",
-        "tests/backend",
-        "packages/contracts/xui"
+        "tests/backend"
       ],
       "context": [
         ".ai/PROJECT.md",
@@ -24,7 +23,7 @@
         "packages/contracts/openapi/admin-v1.yaml",
         "packages/contracts/xui/README.md"
       ],
-      "objective": "实现对 3x-ui 的只读同步的基础：把 xui 连接器收敛为只读（移除创建、修改、删除、启停等全部写方法及其测试，packages/contracts/xui 的接口子集说明同步收敛为读取类）；核对只读同步所需的最小令牌范围并写入 packages/contracts/xui/README.md（哪个范围够用、够不够读取版本与入站内的客户端；若只能用 admin 范围须明确写出）；实现契约 1.1.0-m2 的 panels 六个接口与权限；实现同步引擎（入站→节点、客户端→凭据，以面板与面板内标识为键，幂等；客户端的启用、到期、流量用尽、消失映射为 upstream_state；共用账号的入站计入跳过；面板不可达时不改动数据）与按 sync_interval_seconds 运行的定时任务；同步来的节点与凭据在 nodes、credentials 接口上只读（409 SYNCED_READ_ONLY）；Node 与 Credential 的新字段；面板令牌信封加密。契约有问题时停止并报告，不自行修改契约。",
+      "objective": "实现对 3x-ui 的只读同步的基础：把 xui 连接器收敛为只读（移除创建、修改、删除、启停等全部写方法及其测试）；核对只读同步所需的最小令牌范围并写入 services/api/internal/xui/README.md（哪个范围够用、够不够读取版本与入站内的客户端；若只能用 admin 范围须明确写出）；实现契约 1.1.0-m2 的 panels 六个接口与权限；实现同步引擎（入站→节点、客户端→凭据，以面板与面板内标识为键，幂等；客户端的启用、到期、流量用尽、消失映射为 upstream_state；共用账号的入站计入跳过；面板不可达时不改动数据）与按 sync_interval_seconds 运行的定时任务；同步来的节点与凭据在 nodes、credentials 接口上只读（409 SYNCED_READ_ONLY）；Node 与 Credential 的新字段；面板令牌信封加密。契约有问题时停止并报告，不自行修改契约。",
       "acceptance": [
         "实现与契约 1.1.0-m2 中 panels 六个接口及 Node、Credential 新字段的路径、方法、请求体、响应结构、错误码、x-permission、x-requires-reauth 一致（有路由与契约一致的测试）",
         "登记面板时验证连通性、令牌与版本：不可达返回 502 PANEL_UNREACHABLE，令牌被拒返回 502 PANEL_REJECTED，版本不在 3.12.x 返回 409 PANEL_UNSUPPORTED，非回环地址的 HTTP 返回 400；均不留下记录（有测试，使用真实 3x-ui 容器）",
@@ -32,7 +31,7 @@
         "同步过程中连接器发往面板的请求全部是读取类请求（有测试：经记录型代理或传输层钩子记录每个请求的方法与路径并断言）；仓库中不再有调用 3x-ui 写接口的代码（有测试扫描连接器源码中的写方法调用）",
         "同步来的节点与凭据经 nodes、credentials 接口修改或删除时返回 409 SYNCED_READ_ONLY；手动添加的不受影响（有测试）",
         "面板令牌与同步来的凭据密钥在库中为密文；面板接口响应、审计记录、服务日志中不出现令牌或密钥明文（有测试：注入哨兵值后扫描）",
-        "最小令牌范围的核对结果写入 packages/contracts/xui/README.md，并有测试证明所写范围确实足以完成一次同步",
+        "最小令牌范围的核对结果写入 services/api/internal/xui/README.md，并有测试证明所写范围确实足以完成一次同步",
         "需要数据库或 3x-ui 的测试使用锁定摘要的真实容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库或假的面板",
         "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
       ],
@@ -215,7 +214,8 @@
         "M2-FE"
       ],
       "paths": [
-        "tests/e2e"
+        "tests/e2e",
+        "packages/contracts/xui"
       ],
       "context": [
         ".ai/PROJECT.md",
@@ -229,13 +229,14 @@
         "packages/contracts/xui/README.md",
         "docs/m0/capability-matrix.md"
       ],
-      "objective": "端到端验收加入真实 3x-ui：run.py 启动锁定摘要的 3x-ui 容器并在其前面放一个记录每个请求的转发代理，测试脚本扮演运维直接操作 3x-ui（建入站与客户端、禁用客户端）；契约一致性测试覆盖面板的全部接口与新增字段；权限矩阵随契约自动扩展；新增全链路测试；浏览器流程加入面板登记、同步、分配同步来的凭据、回收、上游禁用后自动释放；失败演练与清理覆盖新容器。",
+      "objective": "端到端验收加入真实 3x-ui：run.py 启动锁定摘要的 3x-ui 容器并在其前面放一个记录每个请求的转发代理，测试脚本扮演运维直接操作 3x-ui（建入站与客户端、禁用客户端）；契约一致性测试覆盖面板的全部接口与新增字段；权限矩阵随契约自动扩展；新增全链路测试；浏览器流程加入面板登记、同步、分配同步来的凭据、回收、上游禁用后自动释放；失败演练与清理覆盖新容器。同时把 packages/contracts/xui 的说明收敛为只读同步实际使用的读取类接口子集，并写入最小令牌范围的结论（依据 services/api/internal/xui/README.md 与其测试）。",
       "acceptance": [
         "契约中的每个 operationId（含面板的六个）都被契约一致性测试覆盖并取得成功响应；权限矩阵覆盖契约 1.1.0-m2 的全部接口与五种角色，结果与 x-permissions.grants 一致",
         "全链路（真实 API、真实 PostgreSQL、真实 3x-ui）：运维在 3x-ui 建客户端 → 平台同步到凭据 → 分配 → 回收后 IP 仍被占用 → 运维在 3x-ui 禁用客户端 → 同步后分配为 revoked、IP 为 available 并可再次分配，全程没有调用声明接口（有断言）",
         "平台发往 3x-ui 的全部请求由转发代理记录，断言其中没有任何写请求（只有读取类方法），并且确实记录到了同步产生的请求（记录非空）",
         "浏览器流程在浅色、深色、手机宽度下各经过：登记面板、立即同步、看到同步来的节点与凭据为只读、分配同步来的凭据、回收、运维禁用后同步、分配显示已回收；面板管理页及其对话框通过无障碍扫描，没有严重与关键级别的问题",
-        "run.py 在 Docker 不可用、端口冲突、任一步失败时非零退出并清理已启动的进程与全部容器（含 3x-ui）；原有的失败演练仍然通过"
+        "run.py 在 Docker 不可用、端口冲突、任一步失败时非零退出并清理已启动的进程与全部容器（含 3x-ui）；原有的失败演练仍然通过",
+        "packages/contracts/xui/README.md 只列出只读同步实际使用的读取类接口，并写明所需的令牌范围，与 services/api/internal/xui 的代码和 README 一致"
       ],
       "checks": [
         [
@@ -266,7 +267,7 @@
       "objective": "撰写 M2 交付报告 docs/m2/report.md：逐条对照 docs/plan/M2-plan.md 第 5 节的验收条件写明结果与依据的测试；写明最小令牌范围的核对结论；列出审核遗留的改进项与本里程碑推迟的内容；列出未验证项并与审核口径的延后验证类别对应。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
       "acceptance": [
         "报告对 M2 计划的 9 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
-        "报告写明只读同步实际使用的令牌范围及其含义（是否同时具备写权限），依据来自 packages/contracts/xui/README.md 与对应测试",
+        "报告写明只读同步实际使用的令牌范围及其含义（是否同时具备写权限），依据来自 services/api/internal/xui/README.md 与对应测试",
         "没有把未运行或未通过的内容写成已通过；未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应；无存证的陈述标注为实现者自述"
       ],
       "checks": [
