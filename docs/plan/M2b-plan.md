@@ -76,7 +76,7 @@
 | M2b-BE | Codex | 2.1–2.4 的后端实现与测试（使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器） | — |
 | M2b-FE | Claude | 2.5 | — |
 | M2b-E2E | Claude | 2.6 | M2b-BE、M2b-FE |
-| M2b-RP | Claude | 交付报告 `docs/m2b/report.md`；更新 `docs/m2/report.md` 第 5 节各项的处理结果 | 以上全部 |
+| M2b-RP | Claude | 交付报告 `docs/m2b/report.md`，其中逐项列出 `docs/m2/report.md` 第 5 节遗留项的处理结果 | 以上全部 |
 
 ## 5. 验收条件
 

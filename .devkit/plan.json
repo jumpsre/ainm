@@ -183,19 +183,19 @@
         "M2b-E2E"
       ],
       "paths": [
-        "docs/m2b",
-        "docs/m2"
+        "docs/m2b"
       ],
       "context": [
         ".ai/PROJECT.md",
         ".ai/DECISIONS.md",
         "docs/plan/M2b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md"
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/m2/report.md"
       ],
-      "objective": "撰写 M2b 交付报告 docs/m2b/report.md：逐条对照 docs/plan/M2b-plan.md 第 5 节验收条件写明结果与依据的测试；列出审核遗留项与未验证项（与审核口径第 2 节类别对应）；在 docs/m2/report.md 第 5 节各遗留项后注明在 M2b 中的处理结果（已修复、不做及原因）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
+      "objective": "撰写 M2b 交付报告 docs/m2b/report.md：逐条对照 docs/plan/M2b-plan.md 第 5 节验收条件写明结果与依据的测试；列出审核遗留项与未验证项（与审核口径第 2 节类别对应）；逐项列出 docs/m2/report.md 第 5 节遗留项在 M2b 中的处理结果（已修复、不做及原因）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
       "acceptance": [
         "报告对 M2b 计划的 8 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
-        "docs/m2/report.md 第 5 节每个遗留项都注明处理结果，与代码和测试一致",
+        "报告逐项列出 docs/m2/report.md 第 5 节的每个遗留项及其处理结果，与代码和测试一致",
         "没有把未运行或未通过的内容写成已通过；未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应；无存证的陈述标注为实现者自述"
       ],
       "checks": [
