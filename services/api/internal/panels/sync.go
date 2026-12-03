@@ -160,14 +160,15 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 }
 
 // Recheck all revoking allocations, including ones reclaimed since the last
-// successful snapshot of an already-disabled or missing client.
+// successful snapshot. Expiry and quota can mask the client's enable flag
+// in upstream_state, and a disabled traffic counter alone is insufficient.
 func releaseConfirmed(ctx context.Context, tx pgx.Tx, pending []uuid.UUID) (int, error) {
 	if len(pending) == 0 {
 		return 0, nil
 	}
 	rows, err := tx.Query(ctx, `UPDATE ip_allocations a SET status='revoked',upstream_disabled_seen_at=clock_timestamp(),
  version=a.version+1,updated_at=now() FROM proxy_credentials c
- WHERE a.id=ANY($1::uuid[]) AND c.upstream_state IN ('disabled','missing')
+ WHERE a.id=ANY($1::uuid[]) AND (c.upstream_enabled IS FALSE OR c.upstream_state='missing')
  AND a.credential_id=c.id AND a.status='revoking' RETURNING a.id,a.ip_id`, pending)
 	if err != nil {
 		return 0, err

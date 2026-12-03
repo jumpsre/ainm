@@ -95,6 +95,77 @@ func TestSyncedAllocationReclamation(t *testing.T) {
 	api.exec("ALTER TABLE audit_logs DROP CONSTRAINT reject_sync_release")
 	verifyRelease(first)
 	waitEcho(t, address, false)
+	// Reuse the released IP for each client. The panel's expiry and quota
+	// states take precedence even after the operator disables the client.
+	for _, state := range []string{"expired", "depleted"} {
+		limited := add(state)
+		update := func() { f.setupRequest(t, "clients/update/"+limited["email"].(string), limited) }
+		if got := syncNow(); got["ok"] != true || got["credentials_added"] != 1.0 {
+			t.Fatalf("%s scenario did not import the client", state)
+		}
+		c := credential(limited)
+		p := revoke(allocate(c, 201, ""))
+		if state == "expired" {
+			limited["expiryTime"] = time.Now().Add(-time.Hour).UnixMilli()
+			update()
+		} else {
+			addr := tunnel(c)
+			waitEcho(t, addr, true)
+			conn, err := net.DialTimeout("tcp4", addr, time.Second)
+			check(t, err)
+			err = exchange(conn, make([]byte, 65536))
+			conn.Close()
+			check(t, err)
+
+			// With a quota already set, 3x-ui can disable the client in the
+			// same collection cycle that first records the traffic. Wait for
+			// that cycle with unlimited traffic, then lower the quota.
+			const quota = 32768
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				meter, err := f.p.Traffic(t.Context(), limited["email"].(string))
+				check(t, err)
+				if meter.Up+meter.Down >= quota {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("panel did not meter the echo traffic")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			limited["totalGB"] = quota
+			update()
+		}
+
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			got := syncNow()
+			if got["ok"] != true {
+				t.Fatalf("%s scenario sync failed: %v", state, got["error"])
+			}
+			if got["allocations_released"] != 0.0 {
+				t.Fatalf("%s scenario released %v allocations before manual disable", state, got["allocations_released"])
+			}
+			if credential(limited)["upstream_state"] == state {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("sync did not observe %s", state)
+			}
+			time.Sleep(time.Second)
+		}
+		if api.call("GET", p, nil, 200, "")["status"] != "revoking" {
+			t.Fatalf("%s client did not remain revoking", state)
+		}
+		api.assertDB("SELECT status='allocated' FROM ip_resources WHERE id=$1", ip)
+		allocate(second, 409, "IP_ALREADY_ALLOCATED")
+		limited["enable"] = false
+		update()
+		verifyRelease(p)
+		if got := credential(limited)["upstream_state"]; got != state {
+			t.Fatalf("disabled client has state %v, want %s", got, state)
+		}
+	}
 	next := allocate(second, 201, "")
 	waitEcho(t, tunnel(second), true)
 	waitEcho(t, address, false)
