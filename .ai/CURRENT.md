@@ -54,3 +54,4 @@
 - 上线前建议处理：迁移前备份清理在时钟回拨时可能误删本次备份；尚无人按 `deploy/compose/README.md` 手工部署过；`tests/e2e/README.md` 中 Node.js 版本要求过时（应为 22.22.2+ 的 22.x、24.15+ 的 24.x 或 26+）。
 - **2026-12-03：M1c 已交付**（默认网络策略后台页面，D-009）。feature `M1c` 为 DONE，最终提交 `aa110ee`，DevKit CI 运行 47014958264 第 1 次尝试六个目标全部成功、产物核对通过。`docs/m1/report.md` 已更新（其中写 M1c 的 CI 未验证，是因为报告写于该次运行之前；实际已通过）。
 - M2 范围已确认（D-010），尚未制定任务计划；制定后须经产品经理确认才能 `devctl approve`。
+- **2026-12-03：M2 已批准并开始**（3x-ui 只读同步，计划 `docs/plan/M2-plan.md`，契约 1.1.0-m2）。任务：M2-BE1、M2-BE2（Codex），M2-FE、M2-E2E、M2-RP（Claude）。本文件在 M2 期间不作为任务上下文，可继续用 `devctl memory` 记录。

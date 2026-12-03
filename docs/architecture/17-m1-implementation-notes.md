@@ -77,3 +77,10 @@ services/api/
 ## 3. 端到端（`tests/e2e`）
 
 `python3 tests/e2e/run.py` 负责：启动 PostgreSQL 容器 → 构建并启动真实 API → 创建超级管理员 → 运行契约一致性与权限矩阵测试 → 构建前端并由 API 之外的静态服务提供 → 运行 Playwright（Chromium）→ 清理。任一步失败即非零退出。
+
+## 实现后的修订记录
+
+- M1 实现时，IP 资源、节点、凭据三组接口合并在 `services/api/internal/inventory` 一个包内，而不是上文布局中的 `ippool/`、`nodes/`、`credentials/` 三个包。
+- 测试直接依赖 `github.com/goccy/go-yaml`（读取契约文件），它原本已作为间接依赖存在。
+- `proxy_credentials` 增加了软删除列 `deleted_at`（迁移 0004），用于在凭据被删除后保留分配历史；分配逻辑排除已软删除的凭据。
+- 运行前端与端到端工具需要的 Node.js：22.22.2 及以上的 22.x、24.15 及以上的 24.x，或 26 及以上（以两个锁文件声明的范围为准）。

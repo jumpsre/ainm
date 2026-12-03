@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: AI Network Manager — Admin API
-  version: 1.0.1-m1
+  version: 1.1.0-m2
   description: |
-    The API of the web admin console, as of milestone M1 (control plane core).
+    The API of the web admin console, as of milestone M2 (control plane core
+    and read-only synchronisation with 3x-ui panels).
     Every operation except those under "auth" marked `x-permission: none`
     requires a signed-in admin session with the permission named in
     `x-permission`. Mutating requests made with a session (operations whose
@@ -26,6 +27,7 @@ tags:
   - {name: ips}
   - {name: nodes}
   - {name: credentials}
+  - {name: panels}
   - {name: allocations}
   - {name: policies}
   - {name: audit}
@@ -48,6 +50,8 @@ x-permissions:
     credential:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
     credential:write: [super_admin, network_admin]
     credential:reveal: [super_admin, network_admin]
+    panel:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
+    panel:write: [super_admin, network_admin]
     allocation:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
     allocation:write: [super_admin, user_admin, network_admin]
     policy:read: [super_admin, user_admin, network_admin, ops_admin, auditor]
@@ -704,6 +708,113 @@ paths:
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
 
+  /panels:
+    get:
+      tags: [panels]
+      operationId: listPanels
+      description: |
+        The 3x-ui panels the platform reads from. The platform only ever reads
+        from a panel: it never creates, changes, disables or deletes anything
+        there. A panel's token is never returned.
+      x-permission: panel:read
+      responses:
+        "200":
+          description: Panels
+          content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: "#/components/schemas/Panel"}}}}}}
+    post:
+      tags: [panels]
+      operationId: createPanel
+      description: |
+        Registers a panel. Before anything is stored the panel is asked for its
+        version and its inbounds with the given token: a panel that cannot be
+        reached answers 502 `PANEL_UNREACHABLE`, one that refuses the token 502
+        `PANEL_REJECTED`, one whose version is not 3.12.x 409
+        `PANEL_UNSUPPORTED`. The token is stored encrypted and never returned.
+        Requires a recent `reauth`. The first synchronisation runs at once.
+      x-permission: panel:write
+      x-requires-reauth: true
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PanelCreate"}}}}
+      responses:
+        "201": {description: Registered, content: {application/json: {schema: {$ref: "#/components/schemas/Panel"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+  /panels/{id}:
+    get:
+      tags: [panels]
+      operationId: getPanel
+      x-permission: panel:read
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Panel, content: {application/json: {schema: {$ref: "#/components/schemas/Panel"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [panels]
+      operationId: updatePanel
+      description: |
+        Changes a panel's name, note, the address clients connect to, or
+        whether it is synchronised. Giving a new `token` or `base_url` checks
+        the panel as `createPanel` does and requires a recent `reauth`. A
+        disabled panel is not synchronised: its nodes and credentials keep the
+        state they had, and reclaimed allocations on it can be released by an
+        admin's statement (`confirmUpstreamDisabled`).
+      x-permission: panel:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PanelUpdate"}}}}
+      responses:
+        "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Panel"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [panels]
+      operationId: deletePanel
+      description: |
+        Removes a panel with the nodes and credentials synchronised from it.
+        Answers 409 `RESOURCE_IN_USE` while one of its credentials has a
+        holding allocation or one of its nodes has IP resources linked.
+        Nothing is changed on the panel itself.
+      x-permission: panel:write
+      x-requires-reauth: true
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "204": {description: Removed}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /panels/{id}/sync:
+    post:
+      tags: [panels]
+      operationId: syncPanel
+      description: |
+        Synchronises the panel now and answers with what was found. Every
+        enabled panel is also synchronised on its own every
+        `sync_interval_seconds` (see settings).
+
+        A synchronisation reads the panel's inbounds and their clients. Each
+        inbound of a per-client protocol (VLESS, VMess, Trojan, Shadowsocks)
+        becomes a node, each of its clients a credential; both are keyed by
+        the panel and the panel's own identifiers, so repeating it changes
+        nothing. A client that is disabled, expired or out of traffic on the
+        panel is shown with that state; one that is gone is kept and marked
+        `missing`. Inbounds whose account is shared by everyone (SOCKS, HTTP)
+        are counted as skipped. A changed secret gives the users holding the
+        credential a new configuration version. A reclaimed allocation
+        (`revoking`) whose credential is now `disabled` or `missing` is
+        released: it becomes `revoked` and its IP is no longer held.
+
+        When the panel cannot be read, nothing is changed: 200 with
+        `ok: false` and the reason in `error`.
+      x-permission: panel:write
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200": {description: Result, content: {application/json: {schema: {$ref: "#/components/schemas/SyncResult"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
   /allocations:
     get:
       tags: [allocations]
@@ -835,6 +946,13 @@ paths:
         credential is marked disabled upstream and cannot be allocated again
         until an admin gives a manual credential a new secret with
         `updateCredential`. The statement is audited with the admin's name.
+
+        For a credential synchronised from an enabled panel the platform sees
+        for itself whether it was disabled, so a statement is not accepted
+        (409 `SYNCED_READ_ONLY`); the next synchronisation releases the
+        allocation, with `upstream_disabled_confirmed_by` set to `sync`. When
+        the panel is disabled the statement is accepted as for a manual
+        credential.
       x-permission: allocation:write
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
@@ -1171,6 +1289,10 @@ components:
         - INVALID_STATE_TRANSITION
         - RESOURCE_IN_USE
         - LAST_SUPER_ADMIN
+        - SYNCED_READ_ONLY
+        - PANEL_UNREACHABLE
+        - PANEL_REJECTED
+        - PANEL_UNSUPPORTED
         - RATE_LIMITED
         - SERVICE_UNAVAILABLE
         - INTERNAL
@@ -1232,7 +1354,7 @@ components:
 
     DashboardSummary:
       type: object
-      required: [generated_at, users, devices, ips, nodes, allocations, expiring, recent_logins]
+      required: [generated_at, users, devices, ips, nodes, panels, allocations, expiring, recent_logins]
       properties:
         generated_at: {type: string, format: date-time}
         users:
@@ -1255,8 +1377,17 @@ components:
           properties: {total: {type: integer}, enabled: {type: integer}, disabled: {type: integer}}
         allocations:
           type: object
-          required: [active, revoking]
-          properties: {active: {type: integer}, revoking: {type: integer}}
+          required: [active, revoking, revoking_overdue]
+          properties:
+            active: {type: integer}
+            revoking: {type: integer}
+            revoking_overdue: {type: integer, description: Reclaimed allocations that have waited longer than `revoke_alert_minutes` for the upstream to be disabled.}
+        panels:
+          type: object
+          required: [total, failing]
+          properties:
+            total: {type: integer}
+            failing: {type: integer, description: Enabled panels whose last synchronisation failed.}
         expiring:
           type: array
           description: Users and IP resources that expire within seven days.
@@ -1449,11 +1580,15 @@ components:
     Protocol: {type: string, enum: [vless, vmess, trojan, shadowsocks, socks5, http]}
     Node:
       type: object
-      required: [id, name, group_name, protocol, server_address, server_port, transport, status, credential_count, ip_count, expires_at, note, version, created_at]
+      required: [id, name, group_name, source, panel_id, panel_name, upstream_state, protocol, server_address, server_port, transport, status, credential_count, ip_count, expires_at, note, version, created_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
         group_name: {type: string}
+        source: {type: string, enum: [manual, xui], description: "`xui`: synchronised from a panel. Such a node cannot be edited or deleted here (409 `SYNCED_READ_ONLY`); it changes when the panel does."}
+        panel_id: {type: [string, "null"], format: uuid}
+        panel_name: {type: [string, "null"]}
+        upstream_state: {type: string, enum: [unknown, ok, disabled, missing], description: "The inbound's state on the panel. `unknown` for manual nodes. A node that is not `ok` or `unknown` is left out of users' configurations."}
         protocol: {$ref: "#/components/schemas/Protocol"}
         server_address: {type: string, description: What a client connects to. Never treated as the egress IP.}
         server_port: {type: integer, minimum: 1, maximum: 65535}
@@ -1519,19 +1654,21 @@ components:
 
     Credential:
       type: object
-      required: [id, node_id, node_name, label, source, secret_masked, upstream_state, allocated_to, note, version, created_at]
+      required: [id, node_id, node_name, label, source, secret_masked, upstream_state, upstream_checked_at, upstream_expires_at, allocated_to, note, version, created_at]
       properties:
         id: {type: string, format: uuid}
         node_id: {type: string, format: uuid}
         node_name: {type: string}
         label: {type: string}
-        source: {type: string, enum: [manual, xui], description: "`xui` appears from M2 on."}
+        source: {type: string, enum: [manual, xui], description: "`xui`: synchronised from a panel. Such a credential cannot be edited or deleted here (409 `SYNCED_READ_ONLY`)."}
+        upstream_checked_at: {type: [string, "null"], format: date-time, description: When the panel was last read successfully for this credential. Null for manual credentials.}
+        upstream_expires_at: {type: [string, "null"], format: date-time, description: The client's expiry on the panel, if it has one.}
         secret_masked: {type: string, description: A fixed mask. It does not depend on the secret.}
         username: {type: [string, "null"], description: For protocols with a username (SOCKS5, HTTP).}
         upstream_state:
           type: string
           enum: [unknown, ok, disabled, expired, depleted, missing]
-          description: "`unknown` for manual credentials: the platform cannot see their state."
+          description: "`unknown` for manual credentials: the platform cannot see their state. Only a credential that is `ok` or `unknown` can be allocated; others answer 409 `CREDENTIAL_NOT_AVAILABLE`."
         allocated_to:
           type: [object, "null"]
           required: [user_id, username, allocation_id]
@@ -1568,6 +1705,61 @@ components:
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/Credential"}}
         next_cursor: {type: [string, "null"]}
+
+    Panel:
+      type: object
+      required: [id, name, base_url, server_address, enabled, xui_version, last_sync_at, last_sync_ok, last_sync_error, node_count, credential_count, note, version, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        base_url: {type: string, description: "The panel's address including its secret path. HTTPS; plain HTTP is accepted only when the host is a loopback address (127.0.0.1, ::1, localhost), for a panel on the same machine. Anything else answers 400."}
+        server_address: {type: string, description: "The host name or IP that clients connect to for this panel's inbounds. Not the egress IP."}
+        enabled: {type: boolean, description: Whether the panel is synchronised.}
+        xui_version: {type: string, description: The 3x-ui version the panel reported when it was last read.}
+        last_sync_at: {type: [string, "null"], format: date-time, description: When the panel was last read successfully.}
+        last_sync_ok: {type: [boolean, "null"], description: Whether the latest attempt succeeded. Null before the first.}
+        last_sync_error: {type: [string, "null"], enum: [PANEL_UNREACHABLE, PANEL_REJECTED, PANEL_UNSUPPORTED, null]}
+        node_count: {type: integer}
+        credential_count: {type: integer}
+        note: {type: string}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+    PanelCreate:
+      type: object
+      required: [name, base_url, token, server_address]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        base_url: {type: string, minLength: 1, maxLength: 512, pattern: "^https?://"}
+        token: {type: string, minLength: 1, maxLength: 512, description: "An API token of the panel. Stored encrypted; never returned, logged or audited."}
+        server_address: {type: string, minLength: 1, maxLength: 253}
+        note: {type: string, maxLength: 1000}
+    PanelUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: {type: integer}
+        name: {type: string, minLength: 1, maxLength: 100}
+        base_url: {type: string, minLength: 1, maxLength: 512, pattern: "^https?://"}
+        token: {type: string, minLength: 1, maxLength: 512}
+        server_address: {type: string, minLength: 1, maxLength: 253}
+        enabled: {type: boolean}
+        note: {type: string, maxLength: 1000}
+    SyncResult:
+      type: object
+      required: [ok, error, started_at, finished_at, inbounds, inbounds_skipped, credentials_added, credentials_updated, credentials_missing, allocations_released]
+      properties:
+        ok: {type: boolean}
+        error: {type: [string, "null"], enum: [PANEL_UNREACHABLE, PANEL_REJECTED, PANEL_UNSUPPORTED, null]}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        inbounds: {type: integer, description: Inbounds that are nodes after this synchronisation.}
+        inbounds_skipped: {type: integer, description: "Inbounds left out: a protocol without per-client accounts, or one the platform does not support."}
+        credentials_added: {type: integer}
+        credentials_updated: {type: integer}
+        credentials_missing: {type: integer, description: Credentials whose client is no longer on the panel.}
+        allocations_released: {type: integer, description: Reclaimed allocations this synchronisation released.}
 
     AllocationStatus: {type: string, enum: [active, revoking, revoked, expired]}
     Allocation:
@@ -1724,12 +1916,13 @@ components:
 
     Settings:
       type: object
-      required: [site_name, expiry_reminder_days, revoke_alert_minutes, user_ip_retention_days]
+      required: [site_name, expiry_reminder_days, revoke_alert_minutes, user_ip_retention_days, sync_interval_seconds]
       properties:
         site_name: {type: string, maxLength: 100}
         expiry_reminder_days: {type: integer, minimum: 1, maximum: 90}
         revoke_alert_minutes: {type: integer, minimum: 1, maximum: 10080, description: How long a reclaim may wait for the upstream to be disabled before it is alerted.}
         user_ip_retention_days: {type: integer, minimum: 0, maximum: 365, description: How long a disabled or expired user's IPs are kept before they are reclaimed.}
+        sync_interval_seconds: {type: integer, minimum: 30, maximum: 3600, description: How often each enabled panel is synchronised. 60 by default.}
     SettingsUpdate:
       type: object
       additionalProperties: false
@@ -1739,3 +1932,4 @@ components:
         expiry_reminder_days: {type: integer, minimum: 1, maximum: 90}
         revoke_alert_minutes: {type: integer, minimum: 1, maximum: 10080}
         user_ip_retention_days: {type: integer, minimum: 0, maximum: 365}
+        sync_interval_seconds: {type: integer, minimum: 30, maximum: 3600}
