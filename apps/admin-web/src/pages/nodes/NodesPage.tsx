@@ -51,9 +51,9 @@ export function NodesPage() {
             <Badge>{t(`credentials.source.${n.source}` as MessageKey)}</Badge>
           </span>
           {n.panel_name ? <span className="text-xs text-(--color-fg-muted)">{n.panel_name}</span> : null}
-          {n.source === "xui" && n.upstream_state !== "ok" ? (
+          {n.source === "xui" && (n.upstream_state === "disabled" || n.upstream_state === "missing") ? (
             <span>
-              <Badge tone={n.upstream_state === "missing" ? "danger" : "warning"}>{t(`nodes.upstream.${n.upstream_state}` as MessageKey)}</Badge>
+              <Badge tone={n.upstream_state === "missing" ? "danger" : "warning"}>{t(n.upstream_state === "missing" ? "nodes.upstream.missing" : "nodes.upstream.disabled")}</Badge>
             </span>
           ) : null}
         </span>

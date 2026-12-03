@@ -693,7 +693,9 @@ export interface paths {
          * @description Registers a panel. Before anything is stored the panel is asked for its
          *     version and its inbounds with the given token: a panel that cannot be
          *     reached answers 502 `PANEL_UNREACHABLE`, one that refuses the token 502
-         *     `PANEL_REJECTED`, one whose version is not 3.12.x 409
+         *     `PANEL_REJECTED`, one that answers with something that is not a 3x-ui
+         *     API response (for example a wrong secret path) 502
+         *     `PANEL_BAD_RESPONSE`, one whose version is not 3.12.x 409
          *     `PANEL_UNSUPPORTED`. The token is stored encrypted and never returned.
          *     Requires a recent `reauth`. The first synchronisation runs at once.
          */
@@ -726,7 +728,16 @@ export interface paths {
         /**
          * @description Changes a panel's name, note, the address clients connect to, or
          *     whether it is synchronised. Giving a new `token` or `base_url` checks
-         *     the panel as `createPanel` does and requires a recent `reauth`. A
+         *     the panel as `createPanel` does and requires a recent `reauth`.
+         *
+         *     A `base_url` whose scheme, host or port differs from the stored one
+         *     must come with a `token` in the same request; without it the answer
+         *     is 400 `VALIDATION_FAILED` with `details.field` = `token`, and no
+         *     request is sent to the new address. The stored token is only ever
+         *     sent to the host it was entered for. A new path on the same scheme,
+         *     host and port keeps the stored token.
+         *
+         *     A
          *     disabled panel is not synchronised: its nodes and credentials keep the
          *     state they had, and reclaimed allocations on it can be released by an
          *     admin's statement (`confirmUpstreamDisabled`).
@@ -755,13 +766,25 @@ export interface paths {
          *     nothing. A client that is disabled, expired or out of traffic on the
          *     panel is shown with that state; one that is gone is kept and marked
          *     `missing`. Inbounds whose account is shared by everyone (SOCKS, HTTP)
-         *     are counted as skipped. A changed secret gives the users holding the
+         *     are counted as skipped. An inbound that cannot be read (clients whose
+         *     settings disagree with each other, or a client with invalid data) is
+         *     skipped on its own while the other inbounds are synchronised; if it
+         *     was synchronised before, its node, credentials and allocations keep
+         *     the state they had (not `missing`, nothing released). An inbound whose
+         *     transport the platform does not support is skipped and, if it was
+         *     synchronised before, its node is marked `missing`. Every skipped
+         *     inbound is listed in `skipped` with the reason. A changed secret gives the users holding the
          *     credential a new configuration version. A reclaimed allocation
          *     (`revoking`) whose credential is now `disabled` or `missing` is
          *     released: it becomes `revoked` and its IP is no longer held.
          *
          *     When the panel cannot be read, nothing is changed: 200 with
-         *     `ok: false` and the reason in `error`.
+         *     `ok: false` and the reason in `error`: `PANEL_UNREACHABLE` (no
+         *     connection or timed out), `PANEL_REJECTED` (token refused),
+         *     `PANEL_BAD_RESPONSE` (an answer that is not a 3x-ui API response),
+         *     `PANEL_UNSUPPORTED` (version not 3.12.x) or `PANEL_TOKEN_UNREADABLE`
+         *     (the platform cannot decrypt the stored token, for example after its
+         *     key changed; enter the token again).
          */
         post: operations["syncPanel"];
         delete?: never;
@@ -1132,7 +1155,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "TOTP_INVALID" | "SESSION_REVOKED" | "PERMISSION_DENIED" | "ACCOUNT_DISABLED" | "REAUTH_REQUIRED" | "CSRF_FAILED" | "NOT_FOUND" | "VERSION_CONFLICT" | "ALREADY_EXISTS" | "IP_ALREADY_ALLOCATED" | "IP_NOT_AVAILABLE" | "CREDENTIAL_NOT_AVAILABLE" | "INVALID_STATE_TRANSITION" | "RESOURCE_IN_USE" | "LAST_SUPER_ADMIN" | "SYNCED_READ_ONLY" | "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "TOTP_INVALID" | "SESSION_REVOKED" | "PERMISSION_DENIED" | "ACCOUNT_DISABLED" | "REAUTH_REQUIRED" | "CSRF_FAILED" | "NOT_FOUND" | "VERSION_CONFLICT" | "ALREADY_EXISTS" | "IP_ALREADY_ALLOCATED" | "IP_NOT_AVAILABLE" | "CREDENTIAL_NOT_AVAILABLE" | "INVALID_STATE_TRANSITION" | "RESOURCE_IN_USE" | "LAST_SUPER_ADMIN" | "SYNCED_READ_ONLY" | "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "PANEL_BAD_RESPONSE" | "PANEL_TOKEN_UNREADABLE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -1571,7 +1594,9 @@ export interface components {
             /** @description Whether the latest attempt succeeded. Null before the first. */
             last_sync_ok: boolean | null;
             /** @enum {string|null} */
-            last_sync_error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | null;
+            last_sync_error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "PANEL_BAD_RESPONSE" | "PANEL_TOKEN_UNREADABLE" | null;
+            /** @description Inbounds skipped by the last successful synchronisation. Empty before the first. */
+            last_sync_skipped: components["schemas"]["SkippedInbound"][];
             node_count: number;
             credential_count: number;
             note: string;
@@ -1599,21 +1624,40 @@ export interface components {
         SyncResult: {
             ok: boolean;
             /** @enum {string|null} */
-            error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | null;
+            error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "PANEL_BAD_RESPONSE" | "PANEL_TOKEN_UNREADABLE" | null;
             /** Format: date-time */
             started_at: string;
             /** Format: date-time */
             finished_at: string;
             /** @description Inbounds that are nodes after this synchronisation. */
             inbounds: number;
-            /** @description Inbounds left out: a protocol without per-client accounts, or one the platform does not support. */
+            /** @description Inbounds left out; the number of items in `skipped`. */
             inbounds_skipped: number;
+            /** @description Empty when `ok` is false. */
+            skipped: components["schemas"]["SkippedInbound"][];
             credentials_added: number;
             credentials_updated: number;
             /** @description Credentials whose client is no longer on the panel. */
             credentials_missing: number;
             /** @description Reclaimed allocations this synchronisation released. */
             allocations_released: number;
+        };
+        SkippedInbound: {
+            /** @description The inbound's id on the panel. */
+            inbound_id: number;
+            remark: string;
+            protocol: string;
+            /**
+             * @description `protocol_not_per_client`: SOCKS, HTTP and other protocols whose
+             *     account is shared by everyone. `transport_unsupported`: a
+             *     transport the platform cannot put in a client configuration.
+             *     `clients_inconsistent`: the inbound's clients disagree on settings
+             *     that must be the same for the whole node (flow, security).
+             *     `clients_malformed`: a client has data the platform does not
+             *     accept (missing or invalid fields, NUL characters, too long).
+             * @enum {string}
+             */
+            reason: "protocol_not_per_client" | "transport_unsupported" | "clients_inconsistent" | "clients_malformed";
         };
         /** @enum {string} */
         AllocationStatus: "active" | "revoking" | "revoked" | "expired";

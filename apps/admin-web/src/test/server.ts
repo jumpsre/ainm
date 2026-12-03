@@ -28,8 +28,8 @@ export function fakeServer(routes: Record<string, Handler>) {
   return { calls, keys: () => calls.map((c) => c.key) };
 }
 
-export function apiError(code: string, status: number) {
-  return { status, body: { error: { code, message: code, request_id: "req-123" } } };
+export function apiError(code: string, status: number, details?: Record<string, unknown>) {
+  return { status, body: { error: { code, message: code, request_id: "req-123", ...(details ? { details } : {}) } } };
 }
 
 export function session(permissions: string[] = [], roles: string[] = ["auditor"]) {

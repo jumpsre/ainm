@@ -13,7 +13,8 @@ import { en } from "./i18n/en";
 const root = resolve(__dirname, "..");
 const contractPath = resolve(root, "../../packages/contracts/openapi/admin-v1.yaml");
 const contract = parse(readFileSync(contractPath, "utf8")) as {
-  components: { schemas: { ErrorCode: { enum: string[] }; RoleName: { enum: string[] } } };
+  info: { version: string };
+  components: { schemas: { ErrorCode: { enum: string[] }; RoleName: { enum: string[] }; SkippedInbound: { properties: { reason: { enum: string[] } } } } };
 };
 
 function sourceFiles(dir: string): string[] {
@@ -51,12 +52,40 @@ describe("the contract", () => {
     }
   });
 
+  it("is the revision these pages are written for", () => {
+    expect(contract.info.version).toBe("1.2.0-m2b");
+  });
+
+  it("every reason an inbound is skipped has a message in every language", () => {
+    const reasons = contract.components.schemas.SkippedInbound.properties.reason.enum;
+    expect(reasons.length).toBeGreaterThan(0);
+    for (const [lang, catalog] of Object.entries(catalogs)) {
+      for (const reason of reasons) expect((catalog as Record<string, string>)[`panels.skipped.reason.${reason}`], `${lang}: ${reason}`).toBeTruthy();
+    }
+  });
+
   it("every role has a name in every language", () => {
     for (const [lang, catalog] of Object.entries(catalogs)) {
       for (const role of contract.components.schemas.RoleName.enum) {
         expect((catalog as Record<string, string>)[`role.${role}`], `${lang}: role.${role}`).toBeTruthy();
       }
     }
+  });
+});
+
+describe("the catalogs", () => {
+  it("have no message that nothing shows", () => {
+    // The application's own code, where messages are asked for by key.
+    const code = sourceFiles(resolve(root, "src"))
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.includes(join("src", "test")) && !f.includes(join("src", "i18n")))
+      .map((f) => readFileSync(f, "utf8"))
+      .join("\n");
+    // A key built at run time, such as `role.${name}`, stands for every key it can make.
+    const built = [...code.matchAll(/`([\w.-]*\$\{[^`]*)`/g)].map(
+      (m) => new RegExp(`^${m[1]!.split(/\$\{[^}]*\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\w-]+")}$`),
+    );
+    const unused = Object.keys(en).filter((key) => !code.includes(`"${key}"`) && !built.some((re) => re.test(key)));
+    expect(unused).toEqual([]);
   });
 });
 

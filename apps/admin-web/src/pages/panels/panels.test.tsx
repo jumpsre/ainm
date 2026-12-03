@@ -7,7 +7,7 @@ import { useLangStore } from "../../i18n";
 import { panel } from "../../test/data";
 import { renderPage } from "../../test/render";
 import { apiError, fakeServer, session } from "../../test/server";
-import { PanelsPage, panelUrlProblem } from "./PanelsPage";
+import { hostChanged, PanelsPage, panelUrlProblem } from "./PanelsPage";
 
 const admin = session(["panel:read", "panel:write"], ["network_admin"]);
 const viewer = session(["panel:read"], ["auditor"]);
@@ -20,6 +20,7 @@ const result = (over: Partial<Schemas["SyncResult"]> = {}): Schemas["SyncResult"
   finished_at: "2026-12-03T03:00:01Z",
   inbounds: 2,
   inbounds_skipped: 1,
+  skipped: [{ inbound_id: 7, remark: "socks-in", protocol: "socks", reason: "protocol_not_per_client" }],
   credentials_added: 3,
   credentials_updated: 1,
   credentials_missing: 0,
@@ -53,12 +54,33 @@ describe("a panel's address", () => {
   });
 });
 
+describe("moving a panel to another host", () => {
+  it("is another scheme, host or port; a new path on the same host is not", () => {
+    const at = "https://panel.example.test:2053/secret";
+    for (const other of ["https://evil.example.test:2053/secret", "https://panel.example.test:2054/secret", "http://panel.example.test:2053/secret", "https://sub.panel.example.test:2053/secret"]) expect(hostChanged(at, other), other).toBe(true);
+    for (const same of ["https://panel.example.test:2053/other-path", "https://PANEL.example.test:2053/secret", " https://panel.example.test:2053/secret/ "]) expect(hostChanged(at, same), same).toBe(false);
+    // The default port is the same port, written or not.
+    expect(hostChanged("https://panel.example.test/x", "https://panel.example.test:443/y")).toBe(false);
+    // An address that is not one yet is left to the address check.
+    expect(hostChanged(at, "panel.example")).toBe(false);
+  });
+});
+
 describe("3x-ui panels", () => {
   const tokyo = panel({ name: "tokyo-panel" });
   const failing = panel({ name: "osaka-panel", last_sync_ok: false, last_sync_error: "PANEL_UNREACHABLE", last_sync_at: "2026-12-02T20:00:00Z" });
-  const off = panel({ name: "old-panel", enabled: false });
+  const off = panel({ name: "old-panel", enabled: false, last_sync_at: "2026-11-30T09:00:00Z" });
   const fresh = panel({ name: "new-panel", last_sync_ok: null, last_sync_at: null, xui_version: "" });
-  const routes = { "GET /panels": () => list([tokyo, failing, off, fresh]) };
+  const broken = panel({ name: "kyoto-panel", last_sync_ok: false, last_sync_error: "PANEL_BAD_RESPONSE", last_sync_at: null });
+  const skipping = panel({
+    name: "nara-panel",
+    last_sync_skipped: [
+      { inbound_id: 3, remark: "socks-in", protocol: "socks", reason: "protocol_not_per_client" },
+      { inbound_id: 4, remark: "xhttp-in", protocol: "vless", reason: "transport_unsupported" },
+      { inbound_id: 5, remark: "", protocol: "vmess", reason: "clients_malformed" },
+    ],
+  });
+  const routes = { "GET /panels": () => list([tokyo, failing, off, fresh, broken, skipping]) };
   const row = (name: string) => screen.getByText(name).closest("tr")!;
 
   it("has the loading, error, empty and no-access states", async () => {
@@ -91,11 +113,35 @@ describe("3x-ui panels", () => {
     expect(row("osaka-panel")).toHaveTextContent("The panel cannot be reached.");
     expect(row("osaka-panel")).toHaveTextContent(/Data as of .*2026/);
     expect(within(row("old-panel")).getByText("Switched off")).toBeInTheDocument();
+    // A panel that is switched off still says how old its data is.
+    expect(row("old-panel")).toHaveTextContent(/Data as of .*2026/);
     expect(within(row("new-panel")).getByText("Not yet synchronised")).toBeInTheDocument();
-    // A panel that is switched off is not synchronised by hand either.
-    expect(within(row("old-panel")).getByRole("button", { name: "Sync now: old-panel" })).toBeDisabled();
+    // One that never succeeded says so, rather than showing an empty date.
+    expect(row("kyoto-panel")).toHaveTextContent("Never synchronised successfully");
+    expect(row("kyoto-panel")).toHaveTextContent("The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.");
+    expect(row("kyoto-panel")).not.toHaveTextContent("—");
+    // A panel that is switched off is not synchronised by hand either, and the button says why.
+    const syncOff = within(row("old-panel")).getByRole("button", { name: "Sync now: old-panel" });
+    expect(syncOff).toBeDisabled();
+    expect(syncOff).toHaveAccessibleDescription("The panel is switched off. Enable it to synchronise it.");
+    expect(within(row("tokyo-panel")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeEnabled();
     // No token is anywhere on the page.
     expect(document.body.textContent).not.toMatch(/token/i);
+  });
+
+  it("lists the inbounds the last synchronisation skipped, and why", async () => {
+    fakeServer(routes);
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    expect(within(row("tokyo-panel")).queryByText(/inbounds skipped/)).not.toBeInTheDocument();
+    await ue.click(within(row("nara-panel")).getByText("3 inbounds skipped"));
+    const items = within(row("nara-panel")).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual([
+      "socks-in (#3, socks): its protocol has no account per client",
+      "xhttp-in (#4, vless): its transport is not supported",
+      "— (#5, vmess): a client has invalid data; kept as last synchronised",
+    ]);
   });
 
   it("registers a panel after confirming identity, without clicking again, and does not keep the token on the page", async () => {
@@ -133,7 +179,7 @@ describe("3x-ui panels", () => {
   });
 
   it("says what is wrong with a panel that cannot be registered, and keeps the form", async () => {
-    const answers = [apiError("PANEL_UNREACHABLE", 502), apiError("PANEL_REJECTED", 502), apiError("PANEL_UNSUPPORTED", 409)];
+    const answers = [apiError("PANEL_UNREACHABLE", 502), apiError("PANEL_REJECTED", 502), apiError("PANEL_BAD_RESPONSE", 502), apiError("PANEL_UNSUPPORTED", 409)];
     fakeServer({ ...routes, "POST /panels": () => answers.shift()! });
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
@@ -144,7 +190,7 @@ describe("3x-ui panels", () => {
     await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test/x");
     await ue.type(within(form).getByLabelText("API token"), "tok");
     await ue.type(within(form).getByLabelText("Address clients connect to"), "kr.example.test");
-    for (const message of ["The panel cannot be reached. Check the address and that the panel is running.", "The panel refused the token.", "This version of 3x-ui is not supported. Version 3.12 is."]) {
+    for (const message of ["The panel cannot be reached. Check the address and that the panel is running.", "The panel refused the token.", "The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.", "This version of 3x-ui is not supported. Version 3.12 is."]) {
       await ue.click(within(form).getByRole("button", { name: "Save" }));
       expect(await within(form).findByText(message)).toBeInTheDocument();
       expect(within(form).getByLabelText("Name")).toHaveValue("seoul-panel");
@@ -175,8 +221,99 @@ describe("3x-ui panels", () => {
     expect(bodies[1]).toEqual({ version: 1, name: "tokyo-panel", server_address: "jp.example.test", note: "", base_url: `${tokyo.base_url}2`, token: "tok-NEW" });
   });
 
+  it("asks for the token again when the address moves to another host, and not for a new path on the same host", async () => {
+    const server = fakeServer({ ...routes, [`PATCH /panels/${tokyo.id}`]: () => ({ body: tokyo }) });
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    const HOST_CHANGED = "The address is on another host. Enter that panel's token: the current token is only ever sent to the host it was entered for.";
+    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    let form = screen.getByRole("dialog", { name: "Edit panel" });
+    const address = within(form).getByLabelText("Panel address");
+    await ue.clear(address);
+    await ue.type(address, "https://elsewhere.example.test:2053/secret-path");
+    expect(within(form).getByText(HOST_CHANGED)).toBeInTheDocument();
+    expect(within(form).getByLabelText("New API token")).toBeRequired();
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    await ue.type(within(form).getByLabelText("New API token"), "tok-THERE");
+    expect(within(form).queryByText(HOST_CHANGED)).not.toBeInTheDocument();
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // Only the path changes: the stored token is kept.
+    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    form = screen.getByRole("dialog", { name: "Edit panel" });
+    await ue.clear(within(form).getByLabelText("Panel address"));
+    await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test:2053/new-path");
+    expect(within(form).queryByText(HOST_CHANGED)).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("New API token")).not.toBeRequired();
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const bodies = server.calls.filter((c) => c.key === `PATCH /panels/${tokyo.id}`).map((c) => c.body);
+    expect(bodies).toEqual([
+      { version: 1, name: "tokyo-panel", server_address: "jp.example.test", note: "", base_url: "https://elsewhere.example.test:2053/secret-path", token: "tok-THERE" },
+      { version: 1, name: "tokyo-panel", server_address: "jp.example.test", note: "", base_url: "https://panel.example.test:2053/new-path" },
+    ]);
+  });
+
+  it("shows at the token when the server wants it for the new address, and keeps the form", async () => {
+    fakeServer({ ...routes, [`PATCH /panels/${tokyo.id}`]: () => apiError("VALIDATION_FAILED", 400, { field: "token" }) });
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    const form = screen.getByRole("dialog", { name: "Edit panel" });
+    // The page sees no other host here (say the server resolves it differently); the server has the last word.
+    await ue.clear(within(form).getByLabelText("Panel address"));
+    await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test:2053/moved");
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("The address is on another host. Enter that panel's token: the current token is only ever sent to the host it was entered for.")).toBeInTheDocument();
+    expect(within(form).getByLabelText("Panel address")).toHaveValue("https://panel.example.test:2053/moved");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("says what is wrong when an edit is refused by the panel, and points at the token when it cannot be read", async () => {
+    const answers = [apiError("PANEL_BAD_RESPONSE", 502), apiError("PANEL_TOKEN_UNREADABLE", 502)];
+    const server = fakeServer({ ...routes, [`PATCH /panels/${tokyo.id}`]: () => answers.shift() ?? { body: tokyo } });
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    const form = screen.getByRole("dialog", { name: "Edit panel" });
+    await ue.clear(within(form).getByLabelText("Panel address"));
+    await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test:2053/other");
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    const BAD = "The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.";
+    expect(await within(form).findByRole("alert")).toHaveTextContent(BAD);
+    expect(within(form).getByLabelText("Panel address")).toHaveValue("https://panel.example.test:2053/other");
+    // A bad answer is about the address: the token is not asked for.
+    expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled();
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    const UNREADABLE = "The stored token can no longer be read by the platform. Enter the panel's token again.";
+    // The form says so, and so does the token field; saving waits for a token.
+    await waitFor(() => expect(within(form).getAllByRole("alert").map((e) => e.textContent)).toEqual([UNREADABLE, UNREADABLE]));
+    expect(within(form).getByLabelText("New API token")).toHaveAccessibleDescription(expect.stringContaining(UNREADABLE));
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    await ue.type(within(form).getByLabelText("New API token"), "tok-AGAIN");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled();
+    await ue.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(server.calls.filter((c) => c.key === `PATCH /panels/${tokyo.id}`).at(-1)!.body).toMatchObject({ token: "tok-AGAIN" });
+  });
+
+  it("says to enter the token again when the platform can no longer read it", async () => {
+    fakeServer({ ...routes, [`POST /panels/${tokyo.id}/sync`]: () => ({ body: result({ ok: false, error: "PANEL_TOKEN_UNREADABLE", skipped: [] }) }) });
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The stored token can no longer be read by the platform. Enter the panel's token again.");
+    expect(within(dialog).queryByText(/inbounds skipped/)).not.toBeInTheDocument();
+  });
+
   it("synchronises now and shows what was found, or why it could not be read", async () => {
-    const answers = [result(), result({ ok: false, error: "PANEL_REJECTED", inbounds: 0, inbounds_skipped: 0, credentials_added: 0, credentials_updated: 0, allocations_released: 0 })];
+    const failed = { inbounds: 0, inbounds_skipped: 0, skipped: [], credentials_added: 0, credentials_updated: 0, allocations_released: 0 };
+    const answers = [result(), result({ ok: false, error: "PANEL_REJECTED", ...failed }), result({ ok: false, error: "PANEL_BAD_RESPONSE", ...failed })];
     const server = fakeServer({ ...routes, [`POST /panels/${tokyo.id}/sync`]: () => ({ body: answers.shift() }) });
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
@@ -184,10 +321,16 @@ describe("3x-ui panels", () => {
     await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
     let dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
     expect(within(dialog).getByRole("status")).toHaveTextContent("2 inbounds are nodes (1 skipped). Credentials: 3 new, 1 changed, 0 no longer on the panel. 2 reclaimed allocations were released.");
+    // Which were skipped is shown at once.
+    expect(within(dialog).getByRole("listitem")).toHaveTextContent("socks-in (#7, socks): its protocol has no account per client");
     await ue.click(within(dialog).getByRole("button", { name: "Done" }));
     await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
     dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel refused the token.");
+    await ue.click(within(dialog).getByRole("button", { name: "Done" }));
+    await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
+    dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.");
     // The list is asked for again each time, so the state shown is current.
     expect(server.keys().filter((k) => k === "GET /panels").length).toBeGreaterThanOrEqual(3);
   });
@@ -231,7 +374,7 @@ describe("3x-ui panels", () => {
     fakeServer(routes);
     renderPage(<PanelsPage />, { session: viewer });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    for (const name of ["Register panel", "Sync now: tokyo-panel", "Edit tokyo-panel", "Disable tokyo-panel", "Delete tokyo-panel", "Enable old-panel"]) {
+    for (const name of ["Register panel", "Sync now: tokyo-panel", "Sync now: old-panel", "Edit tokyo-panel", "Disable tokyo-panel", "Delete tokyo-panel", "Enable old-panel"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
       expect(screen.getByRole("button", { name }), name).toHaveAccessibleDescription(READ_ONLY);
     }

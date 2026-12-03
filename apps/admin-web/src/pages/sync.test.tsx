@@ -29,14 +29,18 @@ describe("nodes from a panel", () => {
     const tokyo = panel({ name: "tokyo-panel" });
     const synced = node({ name: "jp-vless", source: "xui", panel_id: tokyo.id, panel_name: tokyo.name, upstream_state: "ok" });
     const gone = node({ name: "jp-old", source: "xui", panel_id: tokyo.id, panel_name: tokyo.name, upstream_state: "missing" });
+    const off = node({ name: "jp-off", source: "xui", panel_id: tokyo.id, panel_name: tokyo.name, upstream_state: "disabled" });
     const manual = node({ name: "by-hand" });
-    fakeServer({ "GET /nodes": () => page([synced, gone, manual]) });
+    fakeServer({ "GET /nodes": () => page([synced, gone, off, manual]) });
     renderPage(<NodesPage />, { session: admin });
     const table = await screen.findByRole("table", { name: "Nodes" });
     const row = (name: string) => within(table).getByText(name).closest("tr")!;
     expect(within(row("jp-vless")).getByText("3x-ui")).toBeInTheDocument();
     expect(within(row("jp-vless")).getByText("tokyo-panel")).toBeInTheDocument();
     expect(within(row("jp-old")).getByText("No longer on the panel")).toBeInTheDocument();
+    expect(within(row("jp-off")).getByText("Disabled on the panel")).toBeInTheDocument();
+    // A node that works says nothing more than where it comes from.
+    expect(row("jp-vless")).not.toHaveTextContent("on the panel");
     expect(within(row("by-hand")).getByText("Manual")).toBeInTheDocument();
     for (const name of ["Edit jp-vless", "Disable jp-vless", "Delete jp-vless"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
@@ -70,6 +74,22 @@ describe("credentials from a panel", () => {
     // Its secret can still be looked at, with the same safeguards.
     expect(within(row("alice@panel")).getByRole("button", { name: "Show secret" })).toBeInTheDocument();
   });
+
+  it("say that a client which only ran out of traffic or expired is not released", async () => {
+    const depleted = credential({ label: "dan@panel", source: "xui", upstream_state: "depleted" });
+    const expired = credential({ label: "eve@panel", source: "xui", upstream_state: "expired" });
+    const working = credential({ label: "alice@panel", source: "xui", upstream_state: "ok" });
+    const disabled = credential({ label: "bob@panel", source: "xui", upstream_state: "disabled" });
+    fakeServer({ "GET /credentials": () => page([depleted, expired, working, disabled]), "GET /nodes": () => page([]) });
+    renderPage(<CredentialsPage />, { session: admin });
+    const table = await screen.findByRole("table", { name: "Credentials" });
+    const row = (label: string) => within(table).getByText(label).closest("tr")!;
+    const NOTE = "When reclaimed, only disabling or deleting this client in 3x-ui releases the IP. Running out of traffic or expiring does not.";
+    expect(row("dan@panel")).toHaveTextContent(NOTE);
+    expect(row("eve@panel")).toHaveTextContent(NOTE);
+    expect(row("alice@panel")).not.toHaveTextContent(NOTE);
+    expect(row("bob@panel")).not.toHaveTextContent(NOTE);
+  });
 });
 
 describe("reclaimed allocations and the panel", () => {
@@ -93,11 +113,40 @@ describe("reclaimed allocations and the panel", () => {
     renderPage(<AllocationsPage />, { session: admin });
     await screen.findByRole("table", { name: "IP allocations" });
     await waitFor(() => expect(row("203.0.113.61")).toHaveTextContent("Disable client alice@panel on tokyo-panel in 3x-ui. The next synchronisation confirms it and releases the IP."));
+    expect(row("203.0.113.61")).toHaveTextContent("Only disabling or deleting the client counts. A client that has only run out of traffic or expired keeps the IP held.");
     expect(within(row("203.0.113.61")).queryByRole("button", { name: /Confirm disabled upstream/ })).not.toBeInTheDocument();
     expect(within(row("203.0.113.61")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeInTheDocument();
     // A manual credential, and one whose panel was switched off, are released by an admin's statement.
     expect(within(row("203.0.113.63")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.63" })).toBeInTheDocument();
     expect(within(row("203.0.113.62")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.62" })).toBeInTheDocument();
+  });
+
+  it("says so and offers to try again when the panels cannot be loaded, instead of leaving the row without a way on", async () => {
+    let panelsFail = true;
+    const server = fakeServer({ ...routes, "GET /panels": () => (panelsFail ? apiError("SERVICE_UNAVAILABLE", 503) : { body: { items: [tokyo, stopped] } }) });
+    const ue = userEvent.setup();
+    renderPage(<AllocationsPage />, { session: admin });
+    await screen.findByRole("table", { name: "IP allocations" });
+    const UNKNOWN = "The panel of this credential could not be loaded, so what to do next cannot be shown.";
+    await waitFor(() => expect(row("203.0.113.61")).toHaveTextContent(UNKNOWN));
+    expect(row("203.0.113.62")).toHaveTextContent(UNKNOWN);
+    // A manual credential does not depend on the panels.
+    expect(row("203.0.113.63")).not.toHaveTextContent(UNKNOWN);
+    expect(within(row("203.0.113.63")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.63" })).toBeInTheDocument();
+    panelsFail = false;
+    const before = server.keys().filter((k) => k === "GET /panels").length;
+    await ue.click(within(row("203.0.113.61")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(row("203.0.113.61")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeInTheDocument());
+    expect(within(row("203.0.113.62")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.62" })).toBeInTheDocument();
+    expect(server.keys().filter((k) => k === "GET /panels").length).toBeGreaterThan(before);
+  });
+
+  it("does the same when the nodes cannot be loaded", async () => {
+    fakeServer({ ...routes, "GET /nodes": () => apiError("SERVICE_UNAVAILABLE", 503) });
+    renderPage(<AllocationsPage />, { session: admin });
+    await screen.findByRole("table", { name: "IP allocations" });
+    await waitFor(() => expect(row("203.0.113.61")).toHaveTextContent("The panel of this credential could not be loaded"));
+    expect(within(row("203.0.113.61")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("synchronises from the row and says what that released", async () => {
@@ -131,6 +180,7 @@ describe("reclaimed allocations and the panel", () => {
     const after = await screen.findByRole("dialog", { name: "Reclaimed. One step is left" });
     expect(after).toHaveTextContent("Now disable client alice@panel on tokyo-panel in 3x-ui. Until a synchronisation sees that, 203.0.113.61 stays held and cannot be allocated again.");
     expect(after).toHaveTextContent("Nobody has to confirm it here");
+    expect(after).toHaveTextContent("Only disabling or deleting the client counts.");
   });
 
   it("says why when the server refuses a statement for a synchronised credential", async () => {

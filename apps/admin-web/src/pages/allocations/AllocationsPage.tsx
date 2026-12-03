@@ -31,9 +31,13 @@ export function AllocationsPage() {
   const guard = useWriteGuard(useCan("allocation:write"));
   const panelGuard = useWriteGuard(useCan("panel:write"));
   const { run, busy } = useAction();
-  const nodes = useNodes(useCan("node:read")).data ?? [];
+  const nodesQuery = useNodes(useCan("node:read"));
+  const nodes = nodesQuery.data ?? [];
   const canReadPanels = useCan("panel:read");
-  const panels = useQuery({ queryKey: ["/panels"], queryFn: ({ signal }) => api.get<{ items: Schemas["Panel"][] }>("/panels", { signal }), enabled: canReadPanels }).data?.items ?? [];
+  const panelsQuery = useQuery({ queryKey: ["/panels"], queryFn: ({ signal }) => api.get<{ items: Schemas["Panel"][] }>("/panels", { signal }), enabled: canReadPanels });
+  const panels = panelsQuery.data?.items ?? [];
+  // Without the nodes and panels it is not known whether a credential's panel still synchronises.
+  const panelsUnknown = nodesQuery.isError || panelsQuery.isError;
   const [syncing, setSyncing] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -104,12 +108,23 @@ export function AllocationsPage() {
       header: t("common.actions"),
       cell: (a) => {
         const of = { address: a.ip_address };
+        if (a.status === "revoking" && a.credential_source === "xui" && panelsUnknown) {
+          return (
+            <span className="flex flex-col gap-2">
+              <span className="text-xs">{t("allocations.panelUnknown")}</span>
+              <span>
+                <Button onClick={() => void Promise.all([nodesQuery.refetch(), panelsQuery.refetch()])}>{t("common.retry")}</Button>
+              </span>
+            </span>
+          );
+        }
         if (a.status === "revoking" && awaitsSync(a)) {
           // The platform will see for itself when the client was disabled: no statement is asked for.
           const panel = panelOf(a);
           return (
             <span className="flex flex-col gap-2">
               <span className="text-xs">{t("allocations.awaitsSync", { credential: a.credential_label, panel: panel?.name ?? a.node_name })}</span>
+              <span className="text-xs text-(--color-fg-muted)">{t("allocations.awaitsSync.only")}</span>
               {panel ? (
                 <span>
                   <Button disabled={syncing} onClick={() => void syncNow(panel.id)} disabledReason={panelGuard} aria-label={t("panels.syncNow.of", { name: panel.name })}>
@@ -268,6 +283,7 @@ export function AllocationsPage() {
           <>
             <p className="m-0 text-sm font-semibold">{t("allocations.reclaimed.todo.synced", { credential: reclaimed.credential_label, panel: panelOf(reclaimed)?.name ?? reclaimed.node_name, address: reclaimed.ip_address })}</p>
             <p className="m-0 text-sm text-(--color-fg-muted)">{t("allocations.reclaimed.then.synced")}</p>
+            <p className="m-0 text-sm text-(--color-fg-muted)">{t("allocations.awaitsSync.only")}</p>
           </>
         ) : (
           <>

@@ -80,6 +80,8 @@ export function CredentialsPage() {
           </span>
           {c.upstream_expires_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.expires", { time: formatDateTime(lang, c.upstream_expires_at) })}</span> : null}
           {c.upstream_checked_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.checked", { time: formatDateTime(lang, c.upstream_checked_at) })}</span> : null}
+          {/* 3x-ui stops such a client by itself but leaves it enabled, and the platform releases only on a disabled or deleted client. */}
+          {c.source === "xui" && (c.upstream_state === "expired" || c.upstream_state === "depleted") ? <span className="text-xs">{t("credentials.upstream.notReleased")}</span> : null}
         </span>
       ),
       from: "md",

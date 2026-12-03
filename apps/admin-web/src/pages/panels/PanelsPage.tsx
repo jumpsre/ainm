@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Schemas } from "../../api/client";
+import { api, ApiError, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
 import { FormDialog } from "../../components/app/FormDialog";
@@ -16,6 +16,14 @@ import { useFormState } from "../../lib/useFormState";
 
 type Panel = Schemas["Panel"];
 type SyncResult = Schemas["SyncResult"];
+type SkippedInbound = Schemas["SkippedInbound"];
+
+const SKIP_REASONS: Record<SkippedInbound["reason"], MessageKey> = {
+  protocol_not_per_client: "panels.skipped.reason.protocol_not_per_client",
+  transport_unsupported: "panels.skipped.reason.transport_unsupported",
+  clients_inconsistent: "panels.skipped.reason.clients_inconsistent",
+  clients_malformed: "panels.skipped.reason.clients_malformed",
+};
 
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
 
@@ -32,18 +40,56 @@ export function panelUrlProblem(text: string): MessageKey | null {
   return url.protocol === "http:" && loopback ? null : "panels.url.https";
 }
 
+/**
+ * Whether a new address is on another host than the old one: another scheme,
+ * host or port. The server then wants the token anew, as the stored one is
+ * only ever sent to the host it was entered for.
+ */
+export function hostChanged(before: string, after: string): boolean {
+  try {
+    return new URL(before.trim()).origin !== new URL(after.trim()).origin;
+  } catch {
+    return false;
+  }
+}
+
+/** The inbounds a synchronisation left out, and why. */
+function SkippedList({ items, open = false }: { items: SkippedInbound[]; open?: boolean }) {
+  const t = useT();
+  if (items.length === 0) return null;
+  return (
+    <details className="text-xs" open={open}>
+      <summary className="cursor-pointer">{t("panels.skipped", { count: items.length })}</summary>
+      <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+        {items.map((i) => (
+          <li key={i.inbound_id}>{t("panels.skipped.item", { remark: i.remark || "—", id: i.inbound_id, protocol: i.protocol, reason: t(SKIP_REASONS[i.reason]) })}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /** What a panel's last synchronisation says, as a badge. */
 function SyncState({ panel }: { panel: Panel }) {
   const t = useT();
   const lang = useLang();
-  if (!panel.enabled) return <Badge>{t("panels.sync.off")}</Badge>;
+  // How old the data is, which matters most when it is not being refreshed.
+  const asOf = panel.last_sync_at ? t("panels.sync.asOf", { time: formatDateTime(lang, panel.last_sync_at) }) : t("panels.sync.neverOk");
+  if (!panel.enabled) {
+    return (
+      <span className="flex flex-col gap-1">
+        <Badge>{t("panels.sync.off")}</Badge>
+        <span className="text-xs text-(--color-fg-muted)">{asOf}</span>
+      </span>
+    );
+  }
   if (panel.last_sync_ok === null) return <Badge>{t("panels.sync.never")}</Badge>;
   if (!panel.last_sync_ok) {
     return (
       <span className="flex flex-col gap-1">
         <Badge tone="danger">{t("panels.sync.failing")}</Badge>
         <span className="text-xs">{panel.last_sync_error ? t(`error.${panel.last_sync_error}` as MessageKey) : null}</span>
-        <span className="text-xs text-(--color-fg-muted)">{t("panels.sync.asOf", { time: formatDateTime(lang, panel.last_sync_at) })}</span>
+        <span className="text-xs text-(--color-fg-muted)">{asOf}</span>
       </span>
     );
   }
@@ -67,13 +113,28 @@ function fieldsOf(panel?: Panel) {
 }
 
 /** Registers a panel, or edits one when `panel` is given. */
-function PanelFormDialog({ open, panel, onSubmit, onClose }: { open: boolean; panel?: Panel; onSubmit: (fields: ReturnType<typeof fieldsOf>, version: number) => Promise<void>; onClose: () => void }) {
+function PanelFormDialog({
+  open,
+  panel,
+  tokenWanted = null,
+  onSubmit,
+  onClose,
+}: {
+  open: boolean;
+  panel?: Panel;
+  /** Why the server wants a new token: the address moved to another host, or the stored token cannot be read. */
+  tokenWanted?: MessageKey | null;
+  onSubmit: (fields: ReturnType<typeof fieldsOf>, version: number) => Promise<void>;
+  onClose: () => void;
+}) {
   const t = useT();
   const { form, set, base, fill } = useFormState(open, panel, fieldsOf);
   const text = (key: keyof typeof form) => (e: { target: { value: string } }) => set(key, e.target.value);
   const urlProblem = form.baseUrl.trim() === "" ? null : panelUrlProblem(form.baseUrl);
   const addressBad = form.serverAddress.trim() !== "" && !HOST.test(form.serverAddress.trim()) && !/^[0-9A-Fa-f:.]+$/.test(form.serverAddress.trim());
-  const invalid = form.name.trim() === "" || form.baseUrl.trim() === "" || urlProblem !== null || form.serverAddress.trim() === "" || addressBad || (!panel && form.token === "");
+  const otherHost = base !== undefined && urlProblem === null && hostChanged(base.base_url, form.baseUrl);
+  const tokenMissing = form.token === "" && (!panel || otherHost || tokenWanted !== null);
+  const invalid = form.name.trim() === "" || form.baseUrl.trim() === "" || urlProblem !== null || form.serverAddress.trim() === "" || addressBad || tokenMissing;
   return (
     <FormDialog
       open={open}
@@ -92,9 +153,10 @@ function PanelFormDialog({ open, panel, onSubmit, onClose }: { open: boolean; pa
         value={form.token}
         onChange={text("token")}
         hint={t(panel ? "panels.token.keep" : "panels.token.hint")}
+        error={panel && tokenMissing ? t(otherHost ? "panels.token.hostChanged" : (tokenWanted ?? "panels.token.hostChanged")) : undefined}
         autoComplete="new-password"
         maxLength={512}
-        required={!panel}
+        required={!panel || otherHost}
       />
       <TextField label={t("panels.serverAddress")} value={form.serverAddress} onChange={text("serverAddress")} hint={t("panels.serverAddress.hint")} error={addressBad ? t("nodes.address.invalid") : undefined} maxLength={253} autoComplete="off" required />
       <TextField label={t("users.note")} value={form.note} onChange={text("note")} maxLength={1000} />
@@ -129,6 +191,7 @@ export function PanelsPage() {
   const query = useQuery({ queryKey: ["/panels"], queryFn: ({ signal }) => api.get<{ items: Panel[] }>("/panels", { signal }) });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Panel | null>(null);
+  const [tokenWanted, setTokenWanted] = useState<MessageKey | null>(null);
   const [pending, setPending] = useState<{ op: "enable" | "disable" | "delete"; panel: Panel } | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
@@ -173,7 +236,16 @@ export function PanelsPage() {
         </span>
       ),
     },
-    { key: "sync", header: t("panels.sync"), cell: (p) => <SyncState panel={p} /> },
+    {
+      key: "sync",
+      header: t("panels.sync"),
+      cell: (p) => (
+        <span className="flex flex-col gap-1">
+          <SyncState panel={p} />
+          <SkippedList items={p.last_sync_skipped} />
+        </span>
+      ),
+    },
     { key: "version", header: t("panels.version"), cell: (p) => p.xui_version || "—", from: "lg" },
     { key: "nodes", header: t("nav.nodes"), cell: (p) => p.node_count, numeric: true, from: "md" },
     { key: "credentials", header: t("nav.credentials"), cell: (p) => p.credential_count, numeric: true, from: "md" },
@@ -182,10 +254,15 @@ export function PanelsPage() {
       header: t("common.actions"),
       cell: (p) => (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void sync(p)} disabled={syncing !== null || !p.enabled} disabledReason={guard} aria-label={t("panels.syncNow.of", { name: p.name })}>
+          <Button onClick={() => void sync(p)} disabled={syncing !== null} disabledReason={guard ?? (p.enabled ? undefined : t("panels.syncNow.off"))} aria-label={t("panels.syncNow.of", { name: p.name })}>
             {t("panels.syncNow")}
           </Button>
-          <Button onClick={() => setEditing(p)} disabledReason={guard} aria-label={t("nodes.edit.of", { name: p.name })}>
+          <Button
+            onClick={() => {
+              setTokenWanted(null);
+              setEditing(p);
+            }}
+            disabledReason={guard} aria-label={t("nodes.edit.of", { name: p.name })}>
             {t("common.edit")}
           </Button>
           <Button onClick={() => setPending({ op: p.enabled ? "disable" : "enable", panel: p })} disabledReason={guard} aria-label={t(p.enabled ? "nodes.disable.of" : "nodes.enable.of", { name: p.name })}>
@@ -241,6 +318,7 @@ export function PanelsPage() {
       <PanelFormDialog
         open={editing !== null}
         panel={editing ?? undefined}
+        tokenWanted={tokenWanted}
         onClose={() => setEditing(null)}
         onSubmit={async (f, version) => {
           if (!editing) return;
@@ -255,6 +333,10 @@ export function PanelsPage() {
           };
           try {
             await withReauth(() => api.patch<Panel>(`/panels/${editing.id}`, body));
+          } catch (e) {
+            if (e instanceof ApiError && e.code === "VALIDATION_FAILED" && e.details.field === "token") setTokenWanted("panels.token.hostChanged");
+            if (e instanceof ApiError && e.code === "PANEL_TOKEN_UNREADABLE") setTokenWanted("error.PANEL_TOKEN_UNREADABLE");
+            throw e;
           } finally {
             await refresh();
           }
@@ -287,6 +369,7 @@ export function PanelsPage() {
         <p role={result && !result.result.ok ? "alert" : "status"} className="m-0 text-sm">
           {result ? syncSummary(t, result.result) : ""}
         </p>
+        {result?.result.ok ? <SkippedList items={result.result.skipped} open /> : null}
       </Dialog>
     </div>
   );
