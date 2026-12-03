@@ -20,8 +20,7 @@
         "docs/architecture/17-m1-implementation-notes.md",
         "docs/security/11-security.md",
         "docs/m0/capability-matrix.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "packages/contracts/xui/README.md"
+        "packages/contracts/openapi/admin-v1.yaml"
       ],
       "objective": "实现对 3x-ui 的只读同步的基础：把 xui 连接器收敛为只读（移除创建、修改、删除、启停等全部写方法及其测试）；核对只读同步所需的最小令牌范围并写入 services/api/internal/xui/README.md（哪个范围够用、够不够读取版本与入站内的客户端；若只能用 admin 范围须明确写出）；实现契约 1.1.0-m2 的 panels 六个接口与权限；实现同步引擎（入站→节点、客户端→凭据，以面板与面板内标识为键，幂等；客户端的启用、到期、流量用尽、消失映射为 upstream_state；共用账号的入站计入跳过；面板不可达时不改动数据）与按 sync_interval_seconds 运行的定时任务；同步来的节点与凭据在 nodes、credentials 接口上只读（409 SYNCED_READ_ONLY）；Node 与 Credential 的新字段；面板令牌信封加密。契约有问题时停止并报告，不自行修改契约。",
       "acceptance": [
@@ -90,8 +89,7 @@
         "docs/architecture/17-m1-implementation-notes.md",
         "docs/security/11-security.md",
         "docs/m0/capability-matrix.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "packages/contracts/xui/README.md"
+        "packages/contracts/openapi/admin-v1.yaml"
       ],
       "objective": "把同步接入分配与回收：只有 upstream_state 为 ok 或 unknown 的凭据可以分配（否则 409 CREDENTIAL_NOT_AVAILABLE），自动选取同样遵守；同步发现处于 revoking 的分配其凭据为 disabled 或 missing 时，在同一次同步中把分配转为 revoked、释放 IP、写系统审计，upstream_disabled_confirmed_by 记为 sync；confirmUpstreamDisabled 对启用面板同步来的凭据返回 409 SYNCED_READ_ONLY，面板停用后接受；同步改变凭据密钥或节点连接参数、节点上游状态变化时为受影响用户递增配置版本；DashboardSummary 的 panels 与 allocations.revoking_overdue；Settings 的 sync_interval_seconds 并使定时任务随之生效；删除面板的占用检查。",
       "acceptance": [
@@ -226,7 +224,6 @@
         "docs/design/10-ui-ux.md",
         "packages/contracts/openapi/admin-v1.yaml",
         "docs/plan/16-testing-acceptance.md",
-        "packages/contracts/xui/README.md",
         "docs/m0/capability-matrix.md"
       ],
       "objective": "端到端验收加入真实 3x-ui：run.py 启动锁定摘要的 3x-ui 容器并在其前面放一个记录每个请求的转发代理，测试脚本扮演运维直接操作 3x-ui（建入站与客户端、禁用客户端）；契约一致性测试覆盖面板的全部接口与新增字段；权限矩阵随契约自动扩展；新增全链路测试；浏览器流程加入面板登记、同步、分配同步来的凭据、回收、上游禁用后自动释放；失败演练与清理覆盖新容器。同时把 packages/contracts/xui 的说明收敛为只读同步实际使用的读取类接口子集，并写入最小令牌范围的结论（依据 services/api/internal/xui/README.md 与其测试）。",
@@ -450,7 +447,6 @@
     "docs/prd/02-feature-priorities.md",
     "docs/security/11-security.md",
     "packages/contracts/openapi/admin-v1.yaml",
-    "packages/contracts/xui/README.md",
     "require.md"
   ],
   "locked_checks": []
