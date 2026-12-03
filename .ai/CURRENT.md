@@ -55,3 +55,4 @@
 - **2026-12-03：M1c 已交付**（默认网络策略后台页面，D-009）。feature `M1c` 为 DONE，最终提交 `aa110ee`，DevKit CI 运行 47014958264 第 1 次尝试六个目标全部成功、产物核对通过。`docs/m1/report.md` 已更新（其中写 M1c 的 CI 未验证，是因为报告写于该次运行之前；实际已通过）。
 - M2 范围已确认（D-010），尚未制定任务计划；制定后须经产品经理确认才能 `devctl approve`。
 - **2026-12-03：M2 已批准并开始**（3x-ui 只读同步，计划 `docs/plan/M2-plan.md`，契约 1.1.0-m2）。任务：M2-BE1、M2-BE2（Codex），M2-FE、M2-E2E、M2-RP（Claude）。本文件在 M2 期间不作为任务上下文，可继续用 `devctl memory` 记录。
+- M2 同步对入站的取舍（契约解释，不改契约文件）：`SyncResult.inbounds_skipped` 的说明是"没有每客户端账号的协议，或平台不支持的入站"。"平台不支持"包括：协议受支持但传输方式或安全层无法用契约的 `Transport` 表达的入站（例如 VLESS over XHTTP、mKCP、HTTPUpgrade 等，`network` 只有 tcp、ws、grpc；`security` 只有 none、tls、reality）。这类入站整体跳过、计入 `inbounds_skipped`，其客户端不生成凭据；不得改写或省略传输参数来硬塞进现有模型。此前已同步、后来在面板上被改成不支持形态的入站，其节点标为上游 `missing`、凭据标为 `missing`。支持更多传输方式留待后续契约修订。
