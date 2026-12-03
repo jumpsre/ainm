@@ -49,3 +49,7 @@
 ## D-007 M1 由 M1b 接续，契约修订为 1.0.1-m1（2026-12-02）
 
 端到端验收发现需要修改后台前端的无障碍问题，而 DevKit 不允许在后续任务已准备时重开已完成任务。产品经理同意废弃 feature `M1` 的剩余部分并批准 `M1b`（前端修复、部署加固、端到端验收、CI、交付报告），同时同意把 M1 期间的契约解释写入契约文件。M1 已合并的成果全部保留。详见 `docs/plan/M1b-plan.md`。
+
+## D-008 API 测试只在 Linux 的 CI 目标上运行（2026-12-03）
+
+产品经理确认：DevKit CI 中 `services/api` 的测试只在 Linux amd64 与 Linux arm64 两个目标上运行；macOS 与 Windows 四个目标上只做 `go vet`。原因是这些测试需要用 Docker 启动 PostgreSQL，GitHub 的 macOS 与 Windows Runner 无法运行 Linux 容器；API 只部署在 Linux 上。桌面客户端与设计令牌在六个目标上的测试不变。这一调整发生在一次 CI 失败之后（运行 46906516444），经确认不属于以降低覆盖率逃避失败。
