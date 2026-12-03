@@ -176,8 +176,10 @@ func startPanelImage(t *testing.T, mode restartMode, binary, release string) *fi
 /app/x-ui setting -username m0-admin -password "$(cat /proc/sys/kernel/random/uuid)" -port 2053 -webBasePath / | grep -F "Username and password updated successfully" >/dev/null
 /tmp/echo-origin &
 exec /app/DockerEntrypoint.sh`
-	f := &fixture{id: docker(t, "create", "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", release, "-ec", boot)}
+	// The daemon may create the container even if the CLI times out before returning its ID.
+	f := &fixture{id: "ainm-test-panel-" + nonce(16)}
 	t.Cleanup(func() { docker(t, "rm", "-fv", f.id) })
+	docker(t, "create", "--name", f.id, "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", release, "-ec", boot)
 	f.logOnFailure(t)
 	docker(t, "cp", binary, f.id+":/tmp/echo-origin")
 	seedPath := "testdata/panel.sql"

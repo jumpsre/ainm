@@ -48,18 +48,28 @@ func Start(t testing.TB) Instance {
 	instance := Instance{ID: id, URL: endpoint.String()}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	var lastErr error
 	for ctx.Err() == nil {
-		conn, err := pgx.Connect(ctx, instance.URL)
+		attempt, finish := context.WithTimeout(ctx, 3*time.Second)
+		conn, err := pgx.Connect(attempt, instance.URL)
 		if err == nil {
-			err = conn.Ping(ctx)
-			conn.Close(ctx)
-			if err == nil {
-				return instance
-			}
+			err = conn.Ping(attempt)
+			conn.Close(attempt)
 		}
-		time.Sleep(150 * time.Millisecond)
+		finish()
+		if err == nil {
+			return instance
+		}
+		lastErr = err
+		select {
+		case <-ctx.Done():
+		case <-time.After(150 * time.Millisecond):
+		}
 	}
-	t.Fatal("PostgreSQL did not become ready")
+	logCtx, stopLogs := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopLogs()
+	logs, logErr := exec.CommandContext(logCtx, "docker", "logs", "--tail", "100", id).CombinedOutput()
+	t.Fatalf("PostgreSQL did not become ready: last connection or ping error: %v\ndocker logs --tail 100 %s (error: %v):\n%s", lastErr, id, logErr, logs)
 	return Instance{}
 }
 
