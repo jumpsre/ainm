@@ -11,6 +11,7 @@ import { DevicesPage } from "./devices/DevicesPage";
 import { IpImportPage } from "./ips/IpImportPage";
 import { IpsPage } from "./ips/IpsPage";
 import { NodesPage } from "./nodes/NodesPage";
+import { PanelsPage } from "./panels/PanelsPage";
 import { PolicyPage } from "./policy/PolicyPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { UserDetailPage } from "./users/UserDetailPage";
@@ -43,6 +44,7 @@ export const pages: PageEntry[] = [
   { path: "/ips/import", label: "nav.ips", permission: "ip:write", element: <IpImportPage /> },
   { path: "/allocations", group: "resources", label: "nav.allocations", permission: "allocation:read", element: <AllocationsPage /> },
   { path: "/nodes", group: "resources", label: "nav.nodes", permission: "node:read", element: <NodesPage /> },
+  { path: "/panels", group: "resources", label: "nav.panels", permission: "panel:read", element: <PanelsPage /> },
   { path: "/credentials", group: "resources", label: "nav.credentials", permission: "credential:read", element: <CredentialsPage /> },
   { path: "/policy", group: "policy", label: "nav.policy", permission: "policy:read", element: <PolicyPage /> },
   { path: "/audit", group: "system", label: "nav.audit", permission: "audit:read", element: <AuditPage /> },

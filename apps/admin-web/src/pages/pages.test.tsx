@@ -44,7 +44,7 @@ describe("operations console", () => {
   });
 
   it("calls out reclaimed allocations that wait for the upstream, and only when there are some", async () => {
-    fakeServer({ "GET /dashboard/summary": () => ({ body: summary({ allocations: { active: 9, revoking: 3 } }) }) });
+    fakeServer({ "GET /dashboard/summary": () => ({ body: summary({ allocations: { active: 9, revoking: 3, revoking_overdue: 0 } }) }) });
     const { unmount } = renderPage(<DashboardPage />, { session: admin });
     expect(await screen.findByRole("heading", { name: "3 reclaimed allocations wait for the credential to be disabled upstream" })).toBeInTheDocument();
     unmount();

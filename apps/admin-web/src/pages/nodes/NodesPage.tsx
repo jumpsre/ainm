@@ -28,6 +28,9 @@ export function NodesPage() {
   const list = useCursorList<Node>("/nodes", { q: search });
   const refresh = () => queryClient.invalidateQueries();
 
+  // A node that comes from a panel changes when the panel does, not here.
+  const synced = (n: Node) => (n.source === "xui" ? t("nodes.synced") : undefined);
+
   const columns: Array<Column<Node>> = [
     {
       key: "name",
@@ -39,6 +42,24 @@ export function NodesPage() {
         </span>
       ),
     },
+    {
+      key: "source",
+      header: t("credentials.source"),
+      cell: (n) => (
+        <span className="flex flex-col gap-1">
+          <span>
+            <Badge>{t(`credentials.source.${n.source}` as MessageKey)}</Badge>
+          </span>
+          {n.panel_name ? <span className="text-xs text-(--color-fg-muted)">{n.panel_name}</span> : null}
+          {n.source === "xui" && n.upstream_state !== "ok" ? (
+            <span>
+              <Badge tone={n.upstream_state === "missing" ? "danger" : "warning"}>{t(`nodes.upstream.${n.upstream_state}` as MessageKey)}</Badge>
+            </span>
+          ) : null}
+        </span>
+      ),
+      from: "md",
+    },
     { key: "protocol", header: t("nodes.protocol"), cell: (n) => <Badge>{t(`nodes.protocol.${n.protocol}` as MessageKey)}</Badge> },
     { key: "server", header: t("nodes.address"), cell: (n) => <span className="font-mono text-xs break-all">{`${n.server_address}:${n.server_port}`}</span>, from: "md" },
     { key: "status", header: t("common.status"), cell: (n) => (n.status === "enabled" ? <Badge tone="success">{t("nodes.status.enabled")}</Badge> : <Badge>{t("nodes.status.disabled")}</Badge>) },
@@ -49,13 +70,13 @@ export function NodesPage() {
       header: t("common.actions"),
       cell: (n) => (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setEditing(n)} disabledReason={guard} aria-label={t("nodes.edit.of", { name: n.name })}>
+          <Button onClick={() => setEditing(n)} disabledReason={guard ?? synced(n)} aria-label={t("nodes.edit.of", { name: n.name })}>
             {t("common.edit")}
           </Button>
-          <Button onClick={() => setPending({ op: n.status === "enabled" ? "disable" : "enable", node: n })} disabledReason={guard} aria-label={t(n.status === "enabled" ? "nodes.disable.of" : "nodes.enable.of", { name: n.name })}>
+          <Button onClick={() => setPending({ op: n.status === "enabled" ? "disable" : "enable", node: n })} disabledReason={guard ?? synced(n)} aria-label={t(n.status === "enabled" ? "nodes.disable.of" : "nodes.enable.of", { name: n.name })}>
             {t(n.status === "enabled" ? "devices.disable" : "devices.enable")}
           </Button>
-          <Button onClick={() => setPending({ op: "delete", node: n })} disabledReason={guard} aria-label={t("nodes.delete.of", { name: n.name })}>
+          <Button onClick={() => setPending({ op: "delete", node: n })} disabledReason={guard ?? synced(n)} aria-label={t("nodes.delete.of", { name: n.name })}>
             {t("common.delete")}
           </Button>
         </div>

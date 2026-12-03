@@ -48,6 +48,18 @@ function Body({ data }: { data: Summary }) {
         <Stat label={t("dashboard.nodes")} value={data.nodes.total} detail={t("dashboard.nodes.detail", { enabled: data.nodes.enabled, disabled: data.nodes.disabled })} />
       </section>
 
+      {data.panels.failing > 0 ? (
+        <Card role="alert" className="flex flex-col gap-2 border-(--color-danger) bg-(--tint-danger)">
+          <h2 className="m-0 text-md font-semibold">{t("dashboard.panelsFailing.title", { count: data.panels.failing, total: data.panels.total })}</h2>
+          <p className="m-0 text-sm">{t("dashboard.panelsFailing.body")}</p>
+        </Card>
+      ) : null}
+      {data.allocations.revoking_overdue > 0 ? (
+        <Card role="alert" className="flex flex-col gap-2 border-(--color-danger) bg-(--tint-danger)">
+          <h2 className="m-0 text-md font-semibold">{t("dashboard.overdue.title", { count: data.allocations.revoking_overdue })}</h2>
+          <p className="m-0 text-sm">{t("dashboard.overdue.body")}</p>
+        </Card>
+      ) : null}
       {data.allocations.revoking > 0 ? (
         <Card role="status" className="flex flex-col gap-2 border-(--color-warning) bg-(--tint-warning)">
           <h2 className="m-0 text-md font-semibold">{t("dashboard.revoking.title", { count: data.allocations.revoking })}</h2>

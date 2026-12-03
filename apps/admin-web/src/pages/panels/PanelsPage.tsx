@@ -1,0 +1,293 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api, type Schemas } from "../../api/client";
+import { errorMessage } from "../../api/errors";
+import { useCan } from "../../auth/store";
+import { FormDialog } from "../../components/app/FormDialog";
+import { PageHeader } from "../../components/app/PageHeader";
+import { QueryState } from "../../components/app/QueryState";
+import { useReauth } from "../../components/app/Reauth";
+import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
+import { Cancelled } from "../../lib/cancelled";
+import { formatDateTime } from "../../lib/format";
+import { useWriteGuard } from "../../lib/useAction";
+import { useFormState } from "../../lib/useFormState";
+
+type Panel = Schemas["Panel"];
+type SyncResult = Schemas["SyncResult"];
+
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
+
+/** Whether an address is one the server accepts for a panel: HTTPS, or HTTP to this same machine. */
+export function panelUrlProblem(text: string): MessageKey | null {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return "panels.url.invalid";
+  }
+  if (url.protocol === "https:") return null;
+  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  return url.protocol === "http:" && loopback ? null : "panels.url.https";
+}
+
+/** What a panel's last synchronisation says, as a badge. */
+function SyncState({ panel }: { panel: Panel }) {
+  const t = useT();
+  const lang = useLang();
+  if (!panel.enabled) return <Badge>{t("panels.sync.off")}</Badge>;
+  if (panel.last_sync_ok === null) return <Badge>{t("panels.sync.never")}</Badge>;
+  if (!panel.last_sync_ok) {
+    return (
+      <span className="flex flex-col gap-1">
+        <Badge tone="danger">{t("panels.sync.failing")}</Badge>
+        <span className="text-xs">{panel.last_sync_error ? t(`error.${panel.last_sync_error}` as MessageKey) : null}</span>
+        <span className="text-xs text-(--color-fg-muted)">{t("panels.sync.asOf", { time: formatDateTime(lang, panel.last_sync_at) })}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-col gap-1">
+      <Badge tone="success">{t("panels.sync.ok")}</Badge>
+      <span className="text-xs text-(--color-fg-muted)">{formatDateTime(lang, panel.last_sync_at)}</span>
+    </span>
+  );
+}
+
+function fieldsOf(panel?: Panel) {
+  return {
+    name: panel?.name ?? "",
+    baseUrl: panel?.base_url ?? "",
+    // Never filled from the server: it does not return a token.
+    token: "",
+    serverAddress: panel?.server_address ?? "",
+    note: panel?.note ?? "",
+  };
+}
+
+/** Registers a panel, or edits one when `panel` is given. */
+function PanelFormDialog({ open, panel, onSubmit, onClose }: { open: boolean; panel?: Panel; onSubmit: (fields: ReturnType<typeof fieldsOf>, version: number) => Promise<void>; onClose: () => void }) {
+  const t = useT();
+  const { form, set, base, fill } = useFormState(open, panel, fieldsOf);
+  const text = (key: keyof typeof form) => (e: { target: { value: string } }) => set(key, e.target.value);
+  const urlProblem = form.baseUrl.trim() === "" ? null : panelUrlProblem(form.baseUrl);
+  const addressBad = form.serverAddress.trim() !== "" && !HOST.test(form.serverAddress.trim()) && !/^[0-9A-Fa-f:.]+$/.test(form.serverAddress.trim());
+  const invalid = form.name.trim() === "" || form.baseUrl.trim() === "" || urlProblem !== null || form.serverAddress.trim() === "" || addressBad || (!panel && form.token === "");
+  return (
+    <FormDialog
+      open={open}
+      title={t(panel ? "panels.edit" : "panels.add")}
+      invalid={invalid}
+      onClose={onClose}
+      onLoadLatest={base ? async () => fill(await api.get<Panel>(`/panels/${base.id}`)) : undefined}
+      onSubmit={() => onSubmit(form, base?.version ?? 0)}
+    >
+      <p className="m-0 text-sm">{t("panels.form.body")}</p>
+      <TextField label={t("nodes.name")} value={form.name} onChange={text("name")} maxLength={100} required />
+      <TextField label={t("panels.url")} value={form.baseUrl} onChange={text("baseUrl")} hint={t("panels.url.hint")} error={urlProblem ? t(urlProblem) : undefined} maxLength={512} autoComplete="off" spellCheck={false} required />
+      <TextField
+        label={t(panel ? "panels.token.new" : "panels.token")}
+        type="password"
+        value={form.token}
+        onChange={text("token")}
+        hint={t(panel ? "panels.token.keep" : "panels.token.hint")}
+        autoComplete="new-password"
+        maxLength={512}
+        required={!panel}
+      />
+      <TextField label={t("panels.serverAddress")} value={form.serverAddress} onChange={text("serverAddress")} hint={t("panels.serverAddress.hint")} error={addressBad ? t("nodes.address.invalid") : undefined} maxLength={253} autoComplete="off" required />
+      <TextField label={t("users.note")} value={form.note} onChange={text("note")} maxLength={1000} />
+    </FormDialog>
+  );
+}
+
+/** What a synchronisation found, in words. */
+export function syncSummary(t: Translate, result: SyncResult): string {
+  if (!result.ok) return t("panels.result.failed", { reason: result.error ? t(`error.${result.error}` as MessageKey) : t("error.INTERNAL") });
+  return t("panels.result.ok", {
+    inbounds: result.inbounds,
+    skipped: result.inbounds_skipped,
+    added: result.credentials_added,
+    updated: result.credentials_updated,
+    missing: result.credentials_missing,
+    released: result.allocations_released,
+  });
+}
+
+/**
+ * The 3x-ui panels the platform synchronises with. The platform only reads
+ * from a panel; accounts are created, changed and disabled by the people
+ * who run it, in 3x-ui itself.
+ */
+export function PanelsPage() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const showToast = useToastStore((s) => s.show);
+  const guard = useWriteGuard(useCan("panel:write"));
+  const { withReauth, dialog: reauthDialog } = useReauth();
+  const query = useQuery({ queryKey: ["/panels"], queryFn: ({ signal }) => api.get<{ items: Panel[] }>("/panels", { signal }) });
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Panel | null>(null);
+  const [pending, setPending] = useState<{ op: "enable" | "disable" | "delete"; panel: Panel } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [result, setResult] = useState<{ panel: Panel; result: SyncResult } | null>(null);
+  const refresh = () => queryClient.invalidateQueries();
+
+  const sync = async (panel: Panel) => {
+    setSyncing(panel.id);
+    try {
+      setResult({ panel, result: await api.post<SyncResult>(`/panels/${panel.id}/sync`) });
+    } catch (e) {
+      showToast(errorMessage(t, e), "error");
+    } finally {
+      setSyncing(null);
+      await refresh();
+    }
+  };
+  const confirm = async () => {
+    if (!pending) return;
+    const { op, panel } = pending;
+    setBusy(true);
+    try {
+      if (op === "delete") await withReauth(() => api.delete(`/panels/${panel.id}`));
+      else await api.patch(`/panels/${panel.id}`, { version: panel.version, enabled: op === "enable" });
+      setPending(null);
+    } catch (e) {
+      if (!(e instanceof Cancelled)) showToast(errorMessage(t, e), "error");
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  };
+
+  const columns: Array<Column<Panel>> = [
+    {
+      key: "name",
+      header: t("nodes.name"),
+      cell: (p) => (
+        <span className="flex flex-col gap-1">
+          <span className="font-semibold">{p.name}</span>
+          <span className="font-mono text-xs break-all text-(--color-fg-muted)">{p.server_address}</span>
+        </span>
+      ),
+    },
+    { key: "sync", header: t("panels.sync"), cell: (p) => <SyncState panel={p} /> },
+    { key: "version", header: t("panels.version"), cell: (p) => p.xui_version || "—", from: "lg" },
+    { key: "nodes", header: t("nav.nodes"), cell: (p) => p.node_count, numeric: true, from: "md" },
+    { key: "credentials", header: t("nav.credentials"), cell: (p) => p.credential_count, numeric: true, from: "md" },
+    {
+      key: "actions",
+      header: t("common.actions"),
+      cell: (p) => (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void sync(p)} disabled={syncing !== null || !p.enabled} disabledReason={guard} aria-label={t("panels.syncNow.of", { name: p.name })}>
+            {t("panels.syncNow")}
+          </Button>
+          <Button onClick={() => setEditing(p)} disabledReason={guard} aria-label={t("nodes.edit.of", { name: p.name })}>
+            {t("common.edit")}
+          </Button>
+          <Button onClick={() => setPending({ op: p.enabled ? "disable" : "enable", panel: p })} disabledReason={guard} aria-label={t(p.enabled ? "nodes.disable.of" : "nodes.enable.of", { name: p.name })}>
+            {t(p.enabled ? "devices.disable" : "devices.enable")}
+          </Button>
+          <Button onClick={() => setPending({ op: "delete", panel: p })} disabledReason={guard} aria-label={t("nodes.delete.of", { name: p.name })}>
+            {t("common.delete")}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={t("nav.panels")}
+        actions={
+          <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
+            {t("panels.add")}
+          </Button>
+        }
+      />
+      <p className="m-0 text-sm text-(--color-fg-muted)">{t("panels.readOnly")}</p>
+      <QueryState
+        query={query}
+        isEmpty={(d) => d.items.length === 0}
+        empty={
+          <EmptyState
+            title={t("panels.empty.title")}
+            body={t("panels.empty.body")}
+            action={
+              <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
+                {t("panels.add")}
+              </Button>
+            }
+          />
+        }
+      >
+        {(data) => <Table caption={t("nav.panels")} columns={columns} rows={data.items} rowKey={(p) => p.id} />}
+      </QueryState>
+
+      <PanelFormDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onSubmit={async (f) => {
+          await withReauth(() => api.post<Panel>("/panels", { name: f.name.trim(), base_url: f.baseUrl.trim(), token: f.token, server_address: f.serverAddress.trim(), note: f.note }));
+          setAdding(false);
+          showToast(t("panels.added"));
+          await refresh();
+        }}
+      />
+      <PanelFormDialog
+        open={editing !== null}
+        panel={editing ?? undefined}
+        onClose={() => setEditing(null)}
+        onSubmit={async (f, version) => {
+          if (!editing) return;
+          // The address and the token are sent only when they were changed: giving them makes the server check the panel again.
+          const body = {
+            version,
+            name: f.name.trim(),
+            server_address: f.serverAddress.trim(),
+            note: f.note,
+            ...(f.baseUrl.trim() === editing.base_url ? {} : { base_url: f.baseUrl.trim() }),
+            ...(f.token === "" ? {} : { token: f.token }),
+          };
+          try {
+            await withReauth(() => api.patch<Panel>(`/panels/${editing.id}`, body));
+          } finally {
+            await refresh();
+          }
+          setEditing(null);
+        }}
+      />
+      <ConfirmDialog
+        open={pending !== null}
+        title={pending ? t(`panels.${pending.op}.title` as MessageKey, { name: pending.panel.name }) : ""}
+        body={pending ? t(`panels.${pending.op}.body` as MessageKey) : ""}
+        confirmLabel={pending ? t(pending.op === "delete" ? "common.delete" : pending.op === "enable" ? "devices.enable" : "devices.disable") : ""}
+        danger={pending?.op !== "enable"}
+        typeToConfirm={pending?.op === "delete" ? pending.panel.name : undefined}
+        typeLabel={t("panels.delete.type")}
+        busy={busy}
+        onCancel={() => setPending(null)}
+        onConfirm={() => void confirm()}
+      />
+      {reauthDialog}
+      <Dialog
+        open={result !== null}
+        title={t("panels.result.title", { name: result?.panel.name ?? "" })}
+        onClose={() => setResult(null)}
+        footer={
+          <Button variant="primary" onClick={() => setResult(null)}>
+            {t("common.done")}
+          </Button>
+        }
+      >
+        <p role={result && !result.result.ok ? "alert" : "status"} className="m-0 text-sm">
+          {result ? syncSummary(t, result.result) : ""}
+        </p>
+      </Dialog>
+    </div>
+  );
+}

@@ -675,6 +675,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/panels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The 3x-ui panels the platform reads from. The platform only ever reads
+         *     from a panel: it never creates, changes, disables or deletes anything
+         *     there. A panel's token is never returned.
+         */
+        get: operations["listPanels"];
+        put?: never;
+        /**
+         * @description Registers a panel. Before anything is stored the panel is asked for its
+         *     version and its inbounds with the given token: a panel that cannot be
+         *     reached answers 502 `PANEL_UNREACHABLE`, one that refuses the token 502
+         *     `PANEL_REJECTED`, one whose version is not 3.12.x 409
+         *     `PANEL_UNSUPPORTED`. The token is stored encrypted and never returned.
+         *     Requires a recent `reauth`. The first synchronisation runs at once.
+         */
+        post: operations["createPanel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/panels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPanel"];
+        put?: never;
+        post?: never;
+        /**
+         * @description Removes a panel with the nodes and credentials synchronised from it.
+         *     Answers 409 `RESOURCE_IN_USE` while one of its credentials has a
+         *     holding allocation or one of its nodes has IP resources linked.
+         *     Nothing is changed on the panel itself.
+         */
+        delete: operations["deletePanel"];
+        options?: never;
+        head?: never;
+        /**
+         * @description Changes a panel's name, note, the address clients connect to, or
+         *     whether it is synchronised. Giving a new `token` or `base_url` checks
+         *     the panel as `createPanel` does and requires a recent `reauth`. A
+         *     disabled panel is not synchronised: its nodes and credentials keep the
+         *     state they had, and reclaimed allocations on it can be released by an
+         *     admin's statement (`confirmUpstreamDisabled`).
+         */
+        patch: operations["updatePanel"];
+        trace?: never;
+    };
+    "/panels/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Synchronises the panel now and answers with what was found. Every
+         *     enabled panel is also synchronised on its own every
+         *     `sync_interval_seconds` (see settings).
+         *
+         *     A synchronisation reads the panel's inbounds and their clients. Each
+         *     inbound of a per-client protocol (VLESS, VMess, Trojan, Shadowsocks)
+         *     becomes a node, each of its clients a credential; both are keyed by
+         *     the panel and the panel's own identifiers, so repeating it changes
+         *     nothing. A client that is disabled, expired or out of traffic on the
+         *     panel is shown with that state; one that is gone is kept and marked
+         *     `missing`. Inbounds whose account is shared by everyone (SOCKS, HTTP)
+         *     are counted as skipped. A changed secret gives the users holding the
+         *     credential a new configuration version. A reclaimed allocation
+         *     (`revoking`) whose credential is now `disabled` or `missing` is
+         *     released: it becomes `revoked` and its IP is no longer held.
+         *
+         *     When the panel cannot be read, nothing is changed: 200 with
+         *     `ok: false` and the reason in `error`.
+         */
+        post: operations["syncPanel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/allocations": {
         parameters: {
             query?: never;
@@ -797,6 +892,13 @@ export interface paths {
          *     credential is marked disabled upstream and cannot be allocated again
          *     until an admin gives a manual credential a new secret with
          *     `updateCredential`. The statement is audited with the admin's name.
+         *
+         *     For a credential synchronised from an enabled panel the platform sees
+         *     for itself whether it was disabled, so a statement is not accepted
+         *     (409 `SYNCED_READ_ONLY`); the next synchronisation releases the
+         *     allocation, with `upstream_disabled_confirmed_by` set to `sync`. When
+         *     the panel is disabled the statement is accepted as for a manual
+         *     credential.
          */
         post: operations["confirmUpstreamDisabled"];
         delete?: never;
@@ -1030,7 +1132,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "TOTP_INVALID" | "SESSION_REVOKED" | "PERMISSION_DENIED" | "ACCOUNT_DISABLED" | "REAUTH_REQUIRED" | "CSRF_FAILED" | "NOT_FOUND" | "VERSION_CONFLICT" | "ALREADY_EXISTS" | "IP_ALREADY_ALLOCATED" | "IP_NOT_AVAILABLE" | "CREDENTIAL_NOT_AVAILABLE" | "INVALID_STATE_TRANSITION" | "RESOURCE_IN_USE" | "LAST_SUPER_ADMIN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "TOTP_INVALID" | "SESSION_REVOKED" | "PERMISSION_DENIED" | "ACCOUNT_DISABLED" | "REAUTH_REQUIRED" | "CSRF_FAILED" | "NOT_FOUND" | "VERSION_CONFLICT" | "ALREADY_EXISTS" | "IP_ALREADY_ALLOCATED" | "IP_NOT_AVAILABLE" | "CREDENTIAL_NOT_AVAILABLE" | "INVALID_STATE_TRANSITION" | "RESOURCE_IN_USE" | "LAST_SUPER_ADMIN" | "SYNCED_READ_ONLY" | "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -1109,6 +1211,13 @@ export interface components {
             allocations: {
                 active: number;
                 revoking: number;
+                /** @description Reclaimed allocations that have waited longer than `revoke_alert_minutes` for the upstream to be disabled. */
+                revoking_overdue: number;
+            };
+            panels: {
+                total: number;
+                /** @description Enabled panels whose last synchronisation failed. */
+                failing: number;
             };
             /** @description Users and IP resources that expire within seven days. */
             expiring: {
@@ -1303,6 +1412,19 @@ export interface components {
             id: string;
             name: string;
             group_name: string;
+            /**
+             * @description `xui`: synchronised from a panel. Such a node cannot be edited or deleted here (409 `SYNCED_READ_ONLY`); it changes when the panel does.
+             * @enum {string}
+             */
+            source: "manual" | "xui";
+            /** Format: uuid */
+            panel_id: string | null;
+            panel_name: string | null;
+            /**
+             * @description The inbound's state on the panel. `unknown` for manual nodes. A node that is not `ok` or `unknown` is left out of users' configurations.
+             * @enum {string}
+             */
+            upstream_state: "unknown" | "ok" | "disabled" | "missing";
             protocol: components["schemas"]["Protocol"];
             /** @description What a client connects to. Never treated as the egress IP. */
             server_address: string;
@@ -1374,16 +1496,26 @@ export interface components {
             node_name: string;
             label: string;
             /**
-             * @description `xui` appears from M2 on.
+             * @description `xui`: synchronised from a panel. Such a credential cannot be edited or deleted here (409 `SYNCED_READ_ONLY`).
              * @enum {string}
              */
             source: "manual" | "xui";
+            /**
+             * Format: date-time
+             * @description When the panel was last read successfully for this credential. Null for manual credentials.
+             */
+            upstream_checked_at: string | null;
+            /**
+             * Format: date-time
+             * @description The client's expiry on the panel
+             */
+            upstream_expires_at: string | null;
             /** @description A fixed mask. It does not depend on the secret. */
             secret_masked: string;
             /** @description For protocols with a username (SOCKS5 */
             username?: string | null;
             /**
-             * @description `unknown` for manual credentials: the platform cannot see their state.
+             * @description `unknown` for manual credentials: the platform cannot see their state. Only a credential that is `ok` or `unknown` can be allocated; others answer 409 `CREDENTIAL_NOT_AVAILABLE`.
              * @enum {string}
              */
             upstream_state: "unknown" | "ok" | "disabled" | "expired" | "depleted" | "missing";
@@ -1418,6 +1550,70 @@ export interface components {
         CredentialPage: {
             items: components["schemas"]["Credential"][];
             next_cursor: string | null;
+        };
+        Panel: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description The panel's address including its secret path. HTTPS; plain HTTP is accepted only when the host is a loopback address (127.0.0.1, ::1, localhost), for a panel on the same machine. Anything else answers 400. */
+            base_url: string;
+            /** @description The host name or IP that clients connect to for this panel's inbounds. Not the egress IP. */
+            server_address: string;
+            /** @description Whether the panel is synchronised. */
+            enabled: boolean;
+            /** @description The 3x-ui version the panel reported when it was last read. */
+            xui_version: string;
+            /**
+             * Format: date-time
+             * @description When the panel was last read successfully.
+             */
+            last_sync_at: string | null;
+            /** @description Whether the latest attempt succeeded. Null before the first. */
+            last_sync_ok: boolean | null;
+            /** @enum {string|null} */
+            last_sync_error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | null;
+            node_count: number;
+            credential_count: number;
+            note: string;
+            version: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PanelCreate: {
+            name: string;
+            base_url: string;
+            /** @description An API token of the panel. Stored encrypted; never returned, logged or audited. */
+            token: string;
+            server_address: string;
+            note?: string;
+        };
+        PanelUpdate: {
+            version: number;
+            name?: string;
+            base_url?: string;
+            token?: string;
+            server_address?: string;
+            enabled?: boolean;
+            note?: string;
+        };
+        SyncResult: {
+            ok: boolean;
+            /** @enum {string|null} */
+            error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /** @description Inbounds that are nodes after this synchronisation. */
+            inbounds: number;
+            /** @description Inbounds left out: a protocol without per-client accounts, or one the platform does not support. */
+            inbounds_skipped: number;
+            credentials_added: number;
+            credentials_updated: number;
+            /** @description Credentials whose client is no longer on the panel. */
+            credentials_missing: number;
+            /** @description Reclaimed allocations this synchronisation released. */
+            allocations_released: number;
         };
         /** @enum {string} */
         AllocationStatus: "active" | "revoking" | "revoked" | "expired";
@@ -1576,12 +1772,15 @@ export interface components {
             revoke_alert_minutes: number;
             /** @description How long a disabled or expired user's IPs are kept before they are reclaimed. */
             user_ip_retention_days: number;
+            /** @description How often each enabled panel is synchronised. 60 by default. */
+            sync_interval_seconds: number;
         };
         SettingsUpdate: {
             site_name?: string;
             expiry_reminder_days?: number;
             revoke_alert_minutes?: number;
             user_ip_retention_days?: number;
+            sync_interval_seconds?: number;
         };
     };
     responses: {
@@ -2809,6 +3008,157 @@ export interface operations {
             };
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listPanels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Panels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Panel"][];
+                    };
+                };
+            };
+        };
+    };
+    createPanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanelCreate"];
+            };
+        };
+        responses: {
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Panel"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    getPanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Panel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Panel"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    deletePanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updatePanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Panel"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    syncPanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncResult"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listAllocations: {

@@ -89,7 +89,7 @@ describe("what is saved", () => {
   });
 
   it("an existing node fills the form with what it has", () => {
-    const fields = fieldsOfNode({ id: "i", name: "n", group_name: "g", protocol: "trojan", server_address: "a.example.test", server_port: 8443, transport: { network: "grpc", security: "tls", alpn: ["h2"], grpc_service_name: "svc" }, status: "enabled", credential_count: 0, ip_count: 0, expires_at: "2027-01-31T23:59:59Z", note: "x", version: 3, created_at: "2026-11-01T08:00:00Z" });
+    const fields = fieldsOfNode({ id: "i", name: "n", group_name: "g", source: "manual", panel_id: null, panel_name: null, upstream_state: "unknown", protocol: "trojan", server_address: "a.example.test", server_port: 8443, transport: { network: "grpc", security: "tls", alpn: ["h2"], grpc_service_name: "svc" }, status: "enabled", credential_count: 0, ip_count: 0, expires_at: "2027-01-31T23:59:59Z", note: "x", version: 3, created_at: "2026-11-01T08:00:00Z" });
     expect(fields).toMatchObject({ protocol: "trojan", serverPort: "8443", network: "grpc", security: "tls", alpn: "h2", grpcServiceName: "svc", expires: "2027-01-31" });
     expect(transportOf(fields)).toEqual({ network: "grpc", security: "tls", alpn: ["h2"], grpc_service_name: "svc" });
   });

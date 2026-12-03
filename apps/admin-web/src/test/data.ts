@@ -76,7 +76,8 @@ export function summary(over: Partial<Schemas["DashboardSummary"]> = {}): Schema
     devices: { total: 20, online: 7 },
     ips: { total: 16, by_status: { allocated: 9, available: 5, abnormal: 2, disabled: 0 } },
     nodes: { total: 4, enabled: 3, disabled: 1 },
-    allocations: { active: 9, revoking: 0 },
+    allocations: { active: 9, revoking: 0, revoking_overdue: 0 },
+    panels: { total: 1, failing: 0 },
     expiring: [{ kind: "user", id: id(), label: "bob", expires_at: "2026-12-05T23:59:59Z" }],
     recent_logins: [
       { id: id(), occurred_at: "2026-12-02T02:00:00Z", subject_type: "admin", login_name: "root-admin", result: "success", reason: "", source_ip: "198.51.100.7" },
@@ -116,6 +117,10 @@ export function node(over: Partial<Schemas["Node"]> = {}): Schemas["Node"] {
     id: id(),
     name: "us-west-01",
     group_name: "US",
+    source: "manual",
+    panel_id: null,
+    panel_name: null,
+    upstream_state: "unknown",
     protocol: "vless",
     server_address: "edge.example.test",
     server_port: 443,
@@ -141,10 +146,32 @@ export function credential(over: Partial<Schemas["Credential"]> = {}): Schemas["
     secret_masked: "••••••••",
     username: null,
     upstream_state: "unknown",
+    upstream_checked_at: null,
+    upstream_expires_at: null,
     allocated_to: null,
     note: "",
     version: 1,
     created_at: "2026-11-01T08:00:00Z",
+    ...over,
+  };
+}
+
+export function panel(over: Partial<Schemas["Panel"]> = {}): Schemas["Panel"] {
+  return {
+    id: id(),
+    name: "tokyo-panel",
+    base_url: "https://panel.example.test:2053/secret-path",
+    server_address: "jp.example.test",
+    enabled: true,
+    xui_version: "3.12.0",
+    last_sync_at: "2026-12-03T02:00:00Z",
+    last_sync_ok: true,
+    last_sync_error: null,
+    node_count: 2,
+    credential_count: 5,
+    note: "",
+    version: 1,
+    created_at: "2026-12-01T08:00:00Z",
     ...over,
   };
 }

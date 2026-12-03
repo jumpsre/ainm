@@ -10,13 +10,14 @@ import { useT, type MessageKey } from "../../i18n";
 import { useWriteGuard } from "../../lib/useAction";
 
 type Settings = Schemas["Settings"];
-type NumberKey = "expiry_reminder_days" | "revoke_alert_minutes" | "user_ip_retention_days";
+type NumberKey = "expiry_reminder_days" | "revoke_alert_minutes" | "user_ip_retention_days" | "sync_interval_seconds";
 
 /** The limits of the contract: what the server accepts for each number. */
 const RANGES: Record<NumberKey, [number, number]> = {
   expiry_reminder_days: [1, 90],
   revoke_alert_minutes: [1, 10080],
   user_ip_retention_days: [0, 365],
+  sync_interval_seconds: [30, 3600],
 };
 const NUMBERS = Object.keys(RANGES) as NumberKey[];
 

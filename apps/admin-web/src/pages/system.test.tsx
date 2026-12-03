@@ -438,7 +438,7 @@ describe("admins and roles", () => {
 });
 
 describe("system settings", () => {
-  const settings: Schemas["Settings"] = { site_name: "AI Network Manager", expiry_reminder_days: 7, revoke_alert_minutes: 60, user_ip_retention_days: 3 };
+  const settings: Schemas["Settings"] = { site_name: "AI Network Manager", expiry_reminder_days: 7, revoke_alert_minutes: 60, user_ip_retention_days: 3, sync_interval_seconds: 60 };
 
   it("has the loading, error and no-access states", async () => {
     let failing = true;

@@ -7,7 +7,8 @@ import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { useReauth } from "../../components/app/Reauth";
 import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, SelectField, Table, TextField, type Column, type Tone } from "../../components/ui";
-import { useT, type MessageKey } from "../../i18n";
+import { useLang, useT, type MessageKey } from "../../i18n";
+import { formatDateTime } from "../../lib/format";
 import { Cancelled } from "../../lib/cancelled";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
@@ -29,6 +30,7 @@ const upstreamTones: Record<Credential["upstream_state"], Tone> = {
 /** The accounts on the proxy servers that can be given to users. */
 export function CredentialsPage() {
   const t = useT();
+  const lang = useLang();
   const queryClient = useQueryClient();
   const guard = useWriteGuard(useCan("credential:write"));
   const canReveal = useCan("credential:reveal");
@@ -68,7 +70,20 @@ export function CredentialsPage() {
       cell: (c) => <SecretField canReveal={canReveal} onReveal={() => new Promise<string>((resolve, reject) => setRevealing({ credential: c, resolve, reject }))} />,
     },
     { key: "source", header: t("credentials.source"), cell: (c) => <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>, from: "lg" },
-    { key: "upstream", header: t("credentials.upstream"), cell: (c) => <Badge tone={upstreamTones[c.upstream_state]}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>, from: "md" },
+    {
+      key: "upstream",
+      header: t("credentials.upstream"),
+      cell: (c) => (
+        <span className="flex flex-col gap-1">
+          <span>
+            <Badge tone={upstreamTones[c.upstream_state]}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>
+          </span>
+          {c.upstream_expires_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.expires", { time: formatDateTime(lang, c.upstream_expires_at) })}</span> : null}
+          {c.upstream_checked_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.checked", { time: formatDateTime(lang, c.upstream_checked_at) })}</span> : null}
+        </span>
+      ),
+      from: "md",
+    },
     {
       key: "user",
       header: t("ips.allocatedTo"),
@@ -89,7 +104,7 @@ export function CredentialsPage() {
           <Button onClick={() => setEditing(c)} disabledReason={guard ?? (c.source === "manual" ? undefined : t("credentials.synced"))} aria-label={t("credentials.edit.of", { label: c.label })}>
             {t("common.edit")}
           </Button>
-          <Button onClick={() => setRemoving(c)} disabledReason={guard} aria-label={t("credentials.delete.of", { label: c.label })}>
+          <Button onClick={() => setRemoving(c)} disabledReason={guard ?? (c.source === "manual" ? undefined : t("credentials.synced"))} aria-label={t("credentials.delete.of", { label: c.label })}>
             {t("common.delete")}
           </Button>
         </div>

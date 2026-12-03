@@ -11,6 +11,13 @@ import { ipPlace, type Ip } from "../ips/shared";
 type User = Schemas["User"];
 type Credential = Schemas["Credential"];
 
+/**
+ * Whether a credential can be given to a user: it works on the proxy
+ * server as far as the platform knows. One that is disabled, expired, out
+ * of traffic or gone there would be refused by the server anyway.
+ */
+export const allocatable = (credential: Credential) => credential.upstream_state === "ok" || credential.upstream_state === "unknown";
+
 /** Finds a user by name and picks one. */
 export function UserPicker({ value, onChange }: { value: User | null; onChange: (user: User) => void }) {
   const t = useT();
@@ -89,12 +96,12 @@ export function IpAndCredentialPicker({
         </p>
       ) : null}
       {ip?.node_id ? (
-        <QueryState query={credentials} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={t("allocate.credential.none")} body={t("allocate.credential.none.body")} />}>
+        <QueryState query={credentials} isEmpty={(d) => d.items.filter(allocatable).length === 0} empty={<EmptyState title={t("allocate.credential.none")} body={t("allocate.credential.none.body")} />}>
           {(data) => (
             <RadioGroup
               legend={t("allocate.credential.choose", { node: ip.node_name ?? "" })}
               value={credential?.id ?? ""}
-              options={data.items.map((c) => ({ value: c.id, label: c.username ? `${c.label} · ${c.username}` : c.label || c.id }))}
+              options={data.items.filter(allocatable).map((c) => ({ value: c.id, label: c.username ? `${c.label} · ${c.username}` : c.label || c.id }))}
               onChange={(id) => onChange(ip, data.items.find((c) => c.id === id)!)}
             />
           )}
