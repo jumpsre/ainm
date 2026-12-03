@@ -217,6 +217,43 @@ test("first sign-in, resources, allocation, reclaim and release", async ({ page 
   await expect(page.getByRole("table", { name: "Audit log" }).getByText(account.username).first()).toBeVisible();
   await scan(page, "audit log");
 
+  // ---- The default network policy: change it, add a rule, store it after the confirmation.
+  await open("Network policy");
+  const beforePolicy = await api("/policies/default");
+  const lease = String(beforePolicy.sync.offline_lease_hours === 36 ? 37 : 36);
+  const ruleValue = `policy-${layout}.example.test`;
+  await expect(page.getByLabel("Offline lease (hours)")).toHaveValue(String(beforePolicy.sync.offline_lease_hours));
+  await scan(page, "network policy");
+  const save = page.getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Offline lease (hours)").fill("0");
+  await expect(page.getByText("Enter a whole number from 1 to 168.")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Offline lease (hours)").fill(lease);
+  await page.getByRole("switch", { name: "WebRTC leak" }).setChecked(!beforePolicy.diagnostics.critical.includes("webrtc"));
+  await page.getByRole("button", { name: "Add rule" }).click();
+  const added = page.getByRole("group", { name: `Rule ${beforePolicy.rules.length + 1}`, exact: true });
+  await added.getByLabel("Matches").selectOption("DOMAIN-SUFFIX");
+  await added.getByLabel("Value").fill(ruleValue);
+  await added.getByLabel("Send to").selectOption("DIRECT");
+  await save.click();
+  const replace = dialog("Replace the default policy?");
+  await expect(replace).toContainText("Every user gets a new configuration version");
+  await scan(page, "policy confirmation");
+  expect((await api("/policies/default")).version, "nothing is stored before the confirmation").toBe(beforePolicy.version);
+  await replace.getByRole("button", { name: "Replace the policy" }).click();
+  await expect(page.getByText("The policy was replaced.")).toBeVisible();
+  const afterPolicy = await api("/policies/default");
+  expect(afterPolicy.version, "the version moves on").toBeGreaterThan(beforePolicy.version);
+  expect(afterPolicy.updated_by).toBe(account.username);
+  expect(afterPolicy.sync.offline_lease_hours).toBe(Number(lease));
+  expect(afterPolicy.diagnostics.critical.includes("webrtc")).toBe(!beforePolicy.diagnostics.critical.includes("webrtc"));
+  expect(afterPolicy.rules).toEqual([...beforePolicy.rules, { type: "DOMAIN-SUFFIX", value: ruleValue, target: "DIRECT" }]);
+  // Everything that was not touched is as it was.
+  for (const key of ["mode", "ipv6", "dns", "reconnect"]) expect(afterPolicy[key], key).toEqual(beforePolicy[key]);
+  await expect(page.getByText(new RegExp(`^Version ${afterPolicy.version}, last changed by ${account.username.replace(".", "\\.")} on `))).toBeVisible();
+  await expect(save).toBeDisabled();
+
   // ---- The remaining pages open with real data and pass the scan.
   for (const [name, landmark] of [
     // The contract suite, which ran before, left one device.

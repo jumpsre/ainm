@@ -24,7 +24,8 @@ whole, with nothing mocked:
      own; the sign-in steps, which need no permission, are exercised by the
      contract suite), then every operation without a session and every
      changing operation without a CSRF token;
-6. runs the browser flow (`web/`, Playwright with Chromium) three times —
+6. runs the browser flow (`web/`, Playwright with Chromium), which also
+   changes and stores the default network policy, three times —
    light theme, dark theme, phone width — with an accessibility scan of
    every page and of the main dialogs (axe, WCAG 2.1 A and AA rules; serious
    and critical findings fail the run);
@@ -34,7 +35,8 @@ It exits 0 only if every step passed.
 
 ## Requirements
 
-Docker, Go, Node.js 20.19 or newer with npm, and network access for the first
+Docker, Go, and a Node.js with npm that every tool in the two lock files
+accepts (22.22.2 or newer of 22.x, 24.15 or newer of 24.x, or 26 and newer), and network access for the first
 run (npm packages, the Chromium build Playwright uses, the PostgreSQL image).
 
 ## Environment
