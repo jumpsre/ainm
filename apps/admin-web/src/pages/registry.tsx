@@ -11,11 +11,12 @@ import { DevicesPage } from "./devices/DevicesPage";
 import { IpImportPage } from "./ips/IpImportPage";
 import { IpsPage } from "./ips/IpsPage";
 import { NodesPage } from "./nodes/NodesPage";
+import { PolicyPage } from "./policy/PolicyPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { UserDetailPage } from "./users/UserDetailPage";
 import { UsersPage } from "./users/UsersPage";
 
-export type NavGroup = "overview" | "users" | "resources" | "system";
+export type NavGroup = "overview" | "users" | "resources" | "policy" | "system";
 
 export type PageEntry = {
   /** Route path, relative to the console root. */
@@ -43,6 +44,7 @@ export const pages: PageEntry[] = [
   { path: "/allocations", group: "resources", label: "nav.allocations", permission: "allocation:read", element: <AllocationsPage /> },
   { path: "/nodes", group: "resources", label: "nav.nodes", permission: "node:read", element: <NodesPage /> },
   { path: "/credentials", group: "resources", label: "nav.credentials", permission: "credential:read", element: <CredentialsPage /> },
+  { path: "/policy", group: "policy", label: "nav.policy", permission: "policy:read", element: <PolicyPage /> },
   { path: "/audit", group: "system", label: "nav.audit", permission: "audit:read", element: <AuditPage /> },
   { path: "/login-logs", group: "system", label: "nav.loginLogs", permission: "audit:read", element: <LoginLogsPage /> },
   { path: "/admins", group: "system", label: "nav.admins", permission: "admin:manage", element: <AdminsPage /> },
@@ -50,11 +52,12 @@ export const pages: PageEntry[] = [
   { path: "/account", group: "system", label: "nav.account", element: <AccountPage /> },
 ];
 
-export const groupOrder: NavGroup[] = ["overview", "users", "resources", "system"];
+export const groupOrder: NavGroup[] = ["overview", "users", "resources", "policy", "system"];
 
 export const groupLabels: Record<NavGroup, MessageKey> = {
   overview: "nav.group.overview",
   users: "nav.group.users",
   resources: "nav.group.resources",
+  policy: "nav.group.policy",
   system: "nav.group.system",
 };
