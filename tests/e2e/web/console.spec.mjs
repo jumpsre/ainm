@@ -1,11 +1,15 @@
-// The console in a real browser, against the real API and database: an
-// admin signs in for the first time, sets up the resources, gives a user an
-// IP, reclaims it and confirms the upstream was disabled. Nothing is mocked.
+// The console in a real browser, against the real API, database and 3x-ui
+// panel: an admin signs in for the first time, sets up the resources, gives
+// a user an IP, reclaims it and confirms the upstream was disabled; then
+// registers the 3x-ui panel, gives a user a credential synchronised from it,
+// reclaims it, and after ops disable the client in 3x-ui sees the
+// synchronisation release the IP. Nothing is mocked.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { newPassword } from "../lib/accounts.mjs";
 import { freshCode } from "../lib/totp.mjs";
+import { addClient, addInbound, setClientEnabled, xui } from "../lib/xui.mjs";
 
 const state = JSON.parse(readFileSync(process.env.E2E_STATE, "utf8"));
 const NUMBER = { light: 1, dark: 2, phone: 3 };
@@ -17,7 +21,7 @@ async function scan(page, where) {
   expect(grave.map((v) => `${where}: ${v.id} (${v.impact}) — ${v.help}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
 }
 
-test("first sign-in, resources, allocation, reclaim and release", async ({ page }, info) => {
+test("first sign-in, resources, allocation, reclaim and release, by hand and through 3x-ui", async ({ page }, info) => {
   const layout = info.project.name;
   const account = state.browser[layout];
   const n = NUMBER[layout];
@@ -216,6 +220,118 @@ test("first sign-in, resources, allocation, reclaim and release", async ({ page 
   await page.getByLabel("Action").fill("allocation.revoke");
   await expect(page.getByRole("table", { name: "Audit log" }).getByText(account.username).first()).toBeVisible();
   await scan(page, "audit log");
+
+  // ---- 3x-ui: ops create an inbound and a client in the panel; the admin registers the panel.
+  const synced = { panel: `web-panel-${layout}`, inbound: `web-inbound-${layout}`, ip: `192.0.2.${n}5` };
+  const client = await addClient(await addInbound(synced.inbound), `web-client-${layout}`);
+  await open("3x-ui panels");
+  await expect(page.getByText("The platform only reads from a panel")).toBeVisible();
+  await page.getByRole("button", { name: "Register panel" }).first().click();
+  form = dialog("Register panel");
+  await form.getByLabel("Name", { exact: true }).fill(synced.panel);
+  await form.getByLabel("Panel address").fill(xui.proxy);
+  await form.getByLabel("API token").fill(xui.syncToken);
+  await form.getByLabel("Address clients connect to").fill("proxy.e2e.test");
+  await scan(page, "panel form");
+  await form.getByRole("button", { name: "Save" }).click();
+  // Registering needs a fresh confirmation of identity; the sign-in may still count as one.
+  const registered = page.getByText("The panel was registered and is being synchronised.");
+  const reauth = dialog("Confirm it's you");
+  await expect(registered.or(reauth)).toBeVisible();
+  if (await reauth.isVisible()) {
+    await reauth.getByRole("button", { name: "Use your password instead" }).click();
+    await reauth.getByLabel("Password").fill(password);
+    await reauth.getByRole("button", { name: "Verify" }).click();
+  }
+  await expect(registered).toBeVisible();
+  await expect(form).toBeHidden();
+  expect(await page.content(), "the token is not on the page").not.toContain(xui.syncToken);
+  const panelRow = page.getByRole("row").filter({ hasText: synced.panel });
+  await page.getByRole("button", { name: `Sync now: ${synced.panel}` }).click();
+  const result = dialog(`Synchronisation of ${synced.panel}`);
+  await expect(result.getByRole("status")).toContainText("inbounds are nodes");
+  await scan(page, "synchronisation result");
+  await result.getByRole("button", { name: "Done" }).click();
+  await expect(panelRow.getByText("Up to date")).toBeVisible();
+  await scan(page, "3x-ui panels");
+
+  // What came from the panel is shown as such and cannot be changed here.
+  await open("Nodes");
+  // The source column is left out at the width of a phone.
+  if (!phone) await expect(page.getByRole("row").filter({ hasText: synced.inbound }).filter({ hasText: synced.panel }).getByText("3x-ui")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toBeDisabled();
+  await expect(page.getByRole("button", { name: `Delete ${synced.inbound}` })).toBeDisabled();
+  await open("Credentials");
+  const clientRow = page.getByRole("row").filter({ hasText: client.email });
+  if (!phone) await expect(clientRow.getByText("Working")).toBeVisible();
+  else await expect(clientRow).toBeVisible();
+  await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toBeDisabled();
+  await expect(page.getByRole("button", { name: `Delete ${client.email}` })).toBeDisabled();
+  await scan(page, "synchronised credentials");
+
+  // An IP on the synchronised node.
+  await open("IP pool");
+  await page.getByRole("link", { name: "Import many" }).click();
+  await page.getByLabel("Paste the rows").fill(`${synced.ip},Web ${layout} 3x-ui,US`);
+  await page.getByLabel("Link every row to a node").selectOption({ label: synced.inbound });
+  await page.getByRole("button", { name: "Check" }).click();
+  await page.getByRole("button", { name: "Import 1 rows" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "rows imported" })).toContainText("1 rows imported, 0 not imported");
+  await page.getByRole("link", { name: "Back to the IP pool" }).click();
+  await page.getByLabel("Search").fill(synced.ip);
+  await page.getByRole("button", { name: `Change status of ${synced.ip}` }).click();
+  form = dialog(`Change the status of ${synced.ip}`);
+  await form.getByLabel("New status").selectOption("available");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+
+  // Allocate the synchronised credential, then reclaim it.
+  await open("IP allocations");
+  await page.getByRole("button", { name: "Allocate an IP" }).first().click();
+  await wizard.getByLabel("Find a user").fill(names.user);
+  await wizard.getByRole("radio", { name: new RegExp(`^${names.user}`) }).check();
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await wizard.getByLabel("Find an available IP").fill(synced.ip);
+  await wizard.getByRole("radio", { name: new RegExp(synced.ip.replaceAll(".", "\\.")) }).check();
+  await wizard.getByRole("radio", { name: client.email }).check();
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await wizard.getByRole("button", { name: "Allocate" }).click();
+  await expect(page.getByText(`${synced.ip} is allocated to ${names.user}.`)).toBeVisible();
+  const syncedRow = page.getByRole("row").filter({ hasText: synced.ip });
+  await page.getByRole("button", { name: `Reclaim ${synced.ip}` }).click();
+  const reclaimSynced = dialog(`Reclaim ${synced.ip} from ${names.user}?`);
+  await reclaimSynced.getByLabel("Reason (kept in the audit log)").fill(`browser run ${layout}, 3x-ui`);
+  await reclaimSynced.getByRole("button", { name: "Reclaim" }).click();
+  const todo = dialog("Reclaimed. One step is left");
+  await expect(todo).toContainText(`Now disable client ${client.email} on ${synced.panel} in 3x-ui.`);
+  await expect(todo).toContainText("Nobody has to confirm it here");
+  await scan(page, "after reclaiming a synchronised credential");
+  await todo.getByRole("button", { name: "Done" }).click();
+  // No statement is asked for: the synchronisation will see the client disabled.
+  await expect(syncedRow).toContainText(`Disable client ${client.email} on ${synced.panel} in 3x-ui.`);
+  await expect(page.getByRole("button", { name: `Confirm disabled upstream: ${synced.ip}` })).toHaveCount(0);
+  expect((await api(`/ips?q=${synced.ip}`)).items[0].status, "the IP is held until 3x-ui says the client is disabled").toBe("allocated");
+
+  // Ops disable the client in 3x-ui. A synchronisation (here started from the row) releases the IP.
+  await setClientEnabled(client, false);
+  await syncedRow.getByRole("button", { name: `Sync now: ${synced.panel}` }).click();
+  await expect(page.getByText(/reclaimed allocations were released\./)).toBeVisible();
+  await expect(syncedRow.getByText("Reclaimed")).toBeVisible();
+  const freed = (await api(`/ips?q=${synced.ip}`)).items[0];
+  expect(freed.status, "the IP is released by the synchronisation").toBe("available");
+  const releasedBySync = (await api(`/allocations?ip_id=${freed.id}`)).items[0];
+  expect([releasedBySync.status, releasedBySync.upstream_disabled_confirmed_by]).toEqual(["revoked", "sync"]);
+  await scan(page, "allocations after the synchronisation");
+
+  // Switch the panel off, so the next layout's run sees only its own panel.
+  await open("3x-ui panels");
+  await page.getByRole("button", { name: `Disable ${synced.panel}` }).click();
+  const stop = dialog(`Stop synchronising ${synced.panel}?`);
+  await scan(page, "stop synchronising");
+  await stop.getByRole("button", { name: "Disable" }).click();
+  await expect(stop).toBeHidden();
+  await expect(panelRow.getByText("Switched off")).toBeVisible();
 
   // ---- The default network policy: change it, add a rule, store it after the confirmation.
   await open("Network policy");

@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: true,
-  timeout: 240_000,
+  timeout: 420_000,
   expect: { timeout: 15_000 },
   reporter: [["list"]],
   use: { baseURL: process.env.E2E_WEB, locale: "en-US", browserName: "chromium", trace: "retain-on-failure", screenshot: "only-on-failure" },

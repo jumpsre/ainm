@@ -12,28 +12,33 @@
 
 ## 本平台使用的接口子集
 
-连接器只允许调用下列接口。调用其他接口属于契约变更。
+平台对 3x-ui **只读**（决策 D-010，M2）：不创建、不修改、不禁用、不删除。连接器（`services/api/internal/xui`）只发送下列 GET 请求，不跟随重定向。调用其他接口属于契约变更。
 
 | 用途 | 方法与路径 |
 |---|---|
-| 状态与版本 | `GET /panel/api/server/status`、`GET /panel/api/server/getXrayVersion` |
-| 同步入站 | `GET /panel/api/inbounds/list`、`GET /panel/api/inbounds/get/{id}` |
-| 入站启停（踢线） | `POST /panel/api/inbounds/setEnable/{id}` |
-| 创建客户端 | `POST /panel/api/clients/add` |
-| 更新、禁用客户端 | `POST /panel/api/clients/update/{email}` |
-| 删除客户端 | `POST /panel/api/clients/del/{email}` |
-| 回读客户端 | `GET /panel/api/clients/get/{email}`、`GET /panel/api/clients/list/paged` |
-| 流量 | `GET /panel/api/clients/traffic/{email}`、`GET /panel/api/inbounds/trafficSnapshot` |
-| 在线状态 | `POST /panel/api/clients/onlines`、`POST /panel/api/clients/lastOnline` |
-| 读取 Xray 配置（核对出口绑定） | `GET /panel/api/server/getConfigJson` |
-| 本机网卡地址 | `GET /panel/api/server/networkInterfaces` |
+| 登记时与每次同步前核对版本（`obj.panelVersion`，须为 3.12.x） | `GET /panel/api/server/status` |
+| 同步入站与其客户端（`settings.clients`、`clientStats`） | `GET /panel/api/inbounds/list` |
 
-M0 验证阶段为搭建测试环境（创建入站、创建令牌、读取设置）可以额外调用 `POST /panel/api/inbounds/add`、`/panel/api/setting/*`；这些只用于测试准备，不进入产品代码。
+### 令牌范围
+
+两个请求都使用 `Authorization: Bearer <API 令牌>`，令牌范围为 `node-sync`：
+
+- `monitor` 能读版本，但读入站列表返回 403，不够用。
+- `node-sync` 足以完成同步，但它本身**也授权部分写操作**；3x-ui 3.12.0 没有只能读取入站的范围。所以"平台只读"由连接器只发 GET 保证，而不是由令牌保证；令牌仍要按机密保护（平台内信封加密，不回显、不写日志）。
+- 依据：`services/api/internal/xui/README.md` 与 `tests/backend/xui_test.go`（受限令牌的真实容器检查）。
+
+### 如何证明只读
+
+- 后端测试经记录型代理同步真实 3x-ui，并扫描连接器源码中的写方法调用（`tests/backend/xui_test.go`）。
+- 端到端验收（`tests/e2e/run.py`）让平台只通过记录型代理访问面板；全部测试结束后，记录必须非空，并且只有上表两个 GET。
+
+### 测试准备与运维操作
+
+测试中扮演运维的脚本用 `admin` 范围令牌直接调用面板（不经过代理），例如 `POST /panel/api/inbounds/add`、`/panel/api/clients/add`、`/panel/api/clients/update/{email}`、`/panel/api/clients/del/{email}`、`/panel/api/inbounds/setEnable/{id}`。这些只代表运维在 3x-ui 中的操作，不进入产品代码。
 
 ## 约定
 
 - 响应统一为 `{"success": bool, "msg": string, "obj": any}`。
 - 入站的 `settings`、`streamSettings`、`sniffing` 字段是 JSON 编码的字符串，需要二次解析。
-- 本平台创建的客户端，`email` 字段使用前缀 `anm-`，后接本平台的内部标识；不使用真实邮箱。
-- 所有写操作必须可重复执行，并在写后回读校验。
+- 平台以"面板 + 入站 ID"标识节点，以"节点 + 客户端 `email`"标识凭据；重复同步不产生变化。
 - 3x-ui 以 GPL-3.0 发布。本项目只通过 HTTP 调用它，不复制、不链接其源码。

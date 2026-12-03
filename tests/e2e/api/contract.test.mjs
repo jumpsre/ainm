@@ -11,6 +11,7 @@ import { enroll, newPassword, signIn } from "../lib/accounts.mjs";
 import { Client } from "../lib/client.mjs";
 import { loadContract, pathOf } from "../lib/contract.mjs";
 import { clientFor, sql, state } from "../lib/state.mjs";
+import { addClient, addInbound, xui } from "../lib/xui.mjs";
 
 const contract = loadContract();
 const covered = new Set();
@@ -320,6 +321,68 @@ test("allocating, replacing and reclaiming", async () => {
   assert.ok((await call(root, "ipHistory", { params: { id: ipA.id }, expect: 200 })).body.items.some((a) => a.id === first.id));
 });
 
+test("3x-ui panels: registering, reading, synchronising, the read-only guards, deleting", async () => {
+  await call(root, "reauth", { body: { password: state.root.password }, expect: 204 });
+  await call(root, "listPanels", { expect: 200 });
+  // Ops create an inbound with a client in 3x-ui; the platform only reads them.
+  const remark = `e2e-contract-${suffix}`;
+  const inbound = await addInbound(remark);
+  const client = await addClient(inbound, `e2e-contract-${suffix}@ops`);
+  const register = (over = {}) => ({ name: `e2e-panel-${suffix}`, base_url: xui.proxy, token: xui.syncToken, server_address: "proxy.e2e.test", note: "", ...over });
+
+  // Nothing is stored for a panel that cannot be used.
+  const count = async () => (await call(root, "listPanels", { expect: 200 })).body.items.length;
+  const before = await count();
+  assert.equal(errorCode(await call(root, "createPanel", { body: register({ token: "not-a-token-of-this-panel" }), expect: 502 })), "PANEL_REJECTED");
+  const closed = new URL(xui.proxy);
+  closed.port = String(Number(closed.port) === 65535 ? 65534 : 65535);
+  assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: closed.origin }), expect: 502 })), "PANEL_UNREACHABLE");
+  // Plain HTTP is accepted only to this same machine.
+  await call(root, "createPanel", { body: register({ base_url: "http://panel.example.test:2053/" }), expect: 400 });
+  assert.equal(await count(), before, "no panel was stored for the refused registrations");
+
+  const panel = (await call(root, "createPanel", { body: register(), expect: 201 })).body;
+  assert.ok(!JSON.stringify(panel).includes(xui.syncToken), "the token is not returned");
+  assert.equal(panel.xui_version.split(".").slice(0, 2).join("."), "3.12");
+  assert.equal((await call(root, "getPanel", { params: { id: panel.id }, expect: 200 })).body.name, panel.name);
+  const edited = (await call(root, "updatePanel", { params: { id: panel.id }, body: { version: panel.version, note: "e2e" }, expect: 200 })).body;
+  assert.equal(edited.note, "e2e");
+  assert.equal(errorCode(await call(root, "updatePanel", { params: { id: panel.id }, body: { version: panel.version, note: "stale" }, expect: 409 })), "VERSION_CONFLICT");
+
+  const synced = (await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body;
+  assert.equal(synced.ok, true, JSON.stringify(synced));
+  assert.ok(synced.inbounds >= 1);
+  // A second synchronisation finds nothing new.
+  const again = (await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body;
+  assert.deepEqual([again.ok, again.credentials_added, again.credentials_updated], [true, 0, 0]);
+
+  const node = (await call(root, "listNodes", { query: { q: remark }, expect: 200 })).body.items.find((n) => n.panel_id === panel.id);
+  assert.ok(node, "the inbound became a node");
+  assert.deepEqual([node.source, node.panel_name, node.upstream_state, node.protocol], ["xui", panel.name, "ok", "vless"]);
+  const credential = (await call(root, "listCredentials", { query: { node_id: node.id }, expect: 200 })).body.items.find((c) => c.label === client.email);
+  assert.ok(credential, "the client became a credential");
+  assert.deepEqual([credential.source, credential.upstream_state], ["xui", "ok"]);
+  assert.ok(credential.upstream_checked_at, "the time it was checked is shown");
+  assert.ok(!JSON.stringify(credential).includes(client.id), "the client's secret is masked");
+  // The secret that comes back on request is the one of the client in 3x-ui.
+  assert.equal((await call(root, "revealCredentialSecret", { params: { id: credential.id }, expect: 200 })).body.secret, client.id);
+
+  // What comes from a panel is changed there, not here.
+  assert.equal(errorCode(await call(root, "updateNode", { params: { id: node.id }, body: { version: node.version, note: "x" }, expect: 409 })), "SYNCED_READ_ONLY");
+  assert.equal(errorCode(await call(root, "deleteNode", { params: { id: node.id }, expect: 409 })), "SYNCED_READ_ONLY");
+  assert.equal(errorCode(await call(root, "updateCredential", { params: { id: credential.id }, body: { version: credential.version, note: "x" }, expect: 409 })), "SYNCED_READ_ONLY");
+  assert.equal(errorCode(await call(root, "deleteCredential", { params: { id: credential.id }, expect: 409 })), "SYNCED_READ_ONLY");
+
+  const summary = (await call(root, "dashboardSummary", { expect: 200 })).body;
+  assert.ok(summary.panels.total >= 1);
+
+  // Deleting the panel removes what was synchronised from it; nothing is held here.
+  await call(root, "deletePanel", { params: { id: panel.id }, expect: 204 });
+  await call(root, "getPanel", { params: { id: panel.id }, expect: 404 });
+  await call(root, "getNode", { params: { id: node.id }, expect: 404 });
+  await call(root, "syncPanel", { params: { id: panel.id }, expect: 404 });
+});
+
 test("audit and sign-in logs", async () => {
   const audit = (await call(root, "listAuditLogs", { query: { action: "allocation.revoke", page_size: 5 }, expect: 200 })).body;
   assert.ok(audit.items.length >= 1);
@@ -333,7 +396,7 @@ test("audit and sign-in logs", async () => {
 });
 
 test("no secret of this run appears in the audit log or the sign-in log", async () => {
-  const secrets = [state.root.password, state.root.secret, made.flow.password, made.flow.secret, ...made.flow.recoveryCodes];
+  const secrets = [state.root.password, state.root.secret, made.flow.password, made.flow.secret, ...made.flow.recoveryCodes, xui.syncToken, xui.adminToken];
   let cursor;
   let entries = 0;
   do {

@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """End-to-end acceptance of the admin API and console.
 
-Starts a real PostgreSQL (digest-pinned container), builds and starts the
-real API, builds the real console, and runs against them:
+Starts a real PostgreSQL and a real 3x-ui panel (digest-pinned containers),
+builds and starts the real API, builds the real console, and runs against
+them:
 
   1. contract conformance: every operation of the contract is called and its
      response checked against the contract;
   2. the permission matrix: five roles x every operation, plus requests
      without a session and without a CSRF token;
-  3. browser flows in Chromium, in light, dark and phone layouts, with an
+  3. the 3x-ui chain: the tests act as ops in 3x-ui (inbounds, clients,
+     disabling a client) and the platform synchronises from the panel;
+  4. browser flows in Chromium, in light, dark and phone layouts, with an
      accessibility scan.
+
+The platform reaches the panel only through a recording proxy
+(lib/recorder.mjs). After all suites the record must hold requests, and
+only reads of the panel: the platform never changes anything in 3x-ui.
 
 Nothing is mocked. Any step that fails makes this script exit non-zero, and
 everything it started is stopped and removed whether it passed or failed.
@@ -41,6 +48,10 @@ HERE = Path(__file__).resolve().parent
 REPO = Path(os.environ.get("E2E_REPO") or HERE.parent.parent)
 # The same image, by digest, as the backend tests use.
 POSTGRES_IMAGE = "postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73"
+# 3x-ui v3.12.0, by digest, as in packages/contracts/xui/README.md and the backend tests.
+XUI_IMAGE = "ghcr.io/mhsanaei/3x-ui@sha256:5c7afa4188dcc2220b3f8a19993b0a8c8f9ff1804803259d3dad2595bc7c9ed5"
+# What the platform may ask the panel for: its version and its inbounds. Reads only.
+READ_PATHS = {"/panel/api/server/status", "/panel/api/inbounds/list"}
 LABEL = "anm-e2e-run"
 
 
@@ -89,6 +100,7 @@ class Run:
         # Steps that are running right now, to stop them if the run is interrupted.
         self.steps: list[subprocess.Popen] = []
         self.container = ""
+        self.panel = ""
 
     # -- running things -------------------------------------------------
 
@@ -170,6 +182,82 @@ class Run:
             time.sleep(0.3)
         raise StepFailed("database: PostgreSQL did not become ready")
 
+    def start_panel(self) -> Path:
+        """Starts 3x-ui with a fresh database and the recording proxy in front of it."""
+        # Pulled on its own: the progress of a pull must not be taken for the id of a container.
+        self.run("3x-ui image", [self.docker, "pull", "--quiet", XUI_IMAGE], capture=True, timeout=900)
+        # Sets the admin password and listening port before the panel starts; the password is never used.
+        boot = """set -eu
+/app/x-ui setting -username e2e-admin -password "$(cat /proc/sys/kernel/random/uuid)" -port 2053 -webBasePath / | grep -F "Username and password updated successfully" >/dev/null
+exec /app/DockerEntrypoint.sh"""
+        self.panel = self.run(
+            "3x-ui",
+            [self.docker, "create", "--label", f"{LABEL}={self.id}", "--entrypoint", "/bin/sh", "--env", "XUI_ENABLE_FAIL2BAN=false", "--publish", "127.0.0.1::2053", XUI_IMAGE, "-ec", boot],
+            capture=True,
+            timeout=120,
+        )
+        self.run("3x-ui", [self.docker, "start", self.panel], capture=True, timeout=120)
+        address = self.run("3x-ui", [self.docker, "port", self.panel, "2053/tcp"], capture=True, timeout=30).splitlines()[0]
+        if not address.startswith("127.0.0.1:"):
+            raise StepFailed(f"3x-ui: published on {address}, not on the loopback address only")
+        direct = f"http://{address}"
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                urllib.request.urlopen(f"{direct}/", timeout=2).close()
+                break
+            except urllib.error.HTTPError:
+                break  # It answers.
+            except (urllib.error.URLError, OSError):
+                if time.monotonic() > deadline:
+                    raise StepFailed("3x-ui: the panel did not answer") from None
+                time.sleep(0.3)
+
+        def token(scope: str) -> str:
+            out = self.run("3x-ui token", [self.docker, "exec", self.panel, "/app/x-ui", "setting", "-getApiToken", "-tokenName", f"e2e-{scope}", "-tokenScope", scope], capture=True, timeout=60)
+            for line in out.splitlines():
+                if line.strip().startswith("apiToken:") and line.split(":", 1)[1].strip():
+                    return line.split(":", 1)[1].strip()
+            raise StepFailed(f"3x-ui token: no {scope} token was printed")
+
+        # The admin token is what ops use in 3x-ui; the platform gets only the node-sync token.
+        admin, sync = token("admin"), token("node-sync")
+        request = urllib.request.Request(f"{direct}/panel/api/server/status", headers={"Authorization": f"Bearer {admin}"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            if not json.load(response).get("success"):
+                raise StepFailed("3x-ui: the status request did not succeed")
+
+        record = self.tmp / "panel-requests.jsonl"
+        record.touch()
+        port = free_port()
+        recorder = self.start("recorder", ["node", str(HERE / "lib" / "recorder.mjs"), direct, str(port), str(record)])
+        proxy = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 30
+        while not listens(recorder.pid, port):
+            if recorder.poll() is not None or time.monotonic() > deadline:
+                raise StepFailed("recorder: the recording proxy did not start")
+            time.sleep(0.1)
+        # Nothing has asked the panel anything through the proxy yet.
+        if record.read_text():
+            raise StepFailed("recorder: the record is not empty before the platform started")
+        details = self.tmp / "xui.json"
+        details.touch(mode=0o600)
+        details.write_text(json.dumps({"direct": direct, "proxy": proxy, "adminToken": admin, "syncToken": sync, "record": str(record)}))
+        log(f"3x-ui {direct}, recorded at {proxy}")
+        return details
+
+    def check_read_only(self, details: Path) -> None:
+        """The platform's requests to the panel, all of them: there are some, and every one is a read."""
+        record = Path(json.loads(details.read_text())["record"])
+        requests = [json.loads(line) for line in record.read_text().splitlines() if line]
+        if not requests:
+            raise StepFailed("read-only: the platform sent no request to the panel; nothing was shown")
+        written = [f"{r['method']} {r['url']}" for r in requests if r["method"] != "GET" or r["path"] not in READ_PATHS]
+        if written:
+            raise StepFailed(f"read-only: the platform sent requests that are not reads of the panel: {written[:10]}")
+        kinds = sorted({f"{r['method']} {r['path']}" for r in requests})
+        log(f"read-only: {len(requests)} requests from the platform to the panel, all reads: {', '.join(kinds)}")
+
     def build_api(self) -> Path:
         prebuilt = os.environ.get("E2E_API_BIN")
         if prebuilt:
@@ -229,6 +317,8 @@ class Run:
             if stray:
                 raise StepFailed(f"environment: {', '.join(stray)} must not be set for a run")
         database_url = self.start_database()
+        # Before the API: a run that fails later must also remove the panel and stop the proxy.
+        panel = self.start_panel()
         binary = self.build_api()
         api, first_admin = self.start_api(binary, database_url)
         if drill:
@@ -255,6 +345,7 @@ class Run:
             "E2E_DOCKER": self.docker,
             "E2E_DB_CONTAINER": self.container,
             "E2E_OUTPUT": str(self.tmp / "playwright"),
+            "E2E_XUI": str(panel),
         }
         self.run("accounts", ["node", "lib/bootstrap.mjs"], cwd=HERE, env=env, timeout=300)
         suites = sorted(str(f.relative_to(HERE)) for f in (HERE / "api").glob("*.test.mjs"))
@@ -262,6 +353,7 @@ class Run:
             raise StepFailed("contract and permissions: no test files")
         self.run("contract and permissions", ["node", "--test", "--test-concurrency=1", "--test-reporter=spec", *suites], cwd=HERE, env=env, timeout=1200)
         self.run("browser flows", ["npx", "playwright", "test"], cwd=HERE, env=env, timeout=1800)
+        self.check_read_only(panel)
 
     def drills(self, binary: Path, api: str) -> None:
         """Rehearses failures: each must exit non-zero and leave nothing running."""
@@ -320,11 +412,12 @@ class Run:
             listed = subprocess.run([self.docker, "ps", "--all", "--quiet", "--filter", f"label={LABEL}={self.id}"], capture_output=True, text=True, timeout=60).stdout.split()
         except (OSError, subprocess.TimeoutExpired):
             listed = []
-        if self.container and not any(self.container.startswith(short) for short in listed):
-            listed.append(self.container)
+        for known in (self.container, self.panel):
+            if known and not any(known.startswith(short) for short in listed):
+                listed.append(known)
         for container in listed:
             subprocess.run([self.docker, "rm", "--force", "--volumes", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            log("removed the database container")
+            log(f"removed container {container[:12]}")
         if os.environ.get("E2E_KEEP_OUTPUT") and (self.tmp / "playwright").exists():
             kept = Path(os.environ["E2E_KEEP_OUTPUT"])
             shutil.rmtree(kept, ignore_errors=True)
@@ -350,7 +443,7 @@ def main() -> int:
         code = 0 if not os.environ.get("E2E_DRILL") else 3
         if code == 0:
             skipped = " (the failure rehearsals were left out: not an acceptance run)" if os.environ.get("E2E_SKIP_DRILLS") else ""
-            log(f"PASSED: contract conformance, permission matrix and browser flows{skipped}")
+            log(f"PASSED: contract conformance, permission matrix, 3x-ui chain, browser flows and read-only record{skipped}")
     except StepFailed as failure:
         log(f"FAILED: {failure}")
     except KeyboardInterrupt:
