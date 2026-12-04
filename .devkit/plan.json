@@ -1,147 +1,357 @@
 {
-  "feature": "M3a6",
-  "requirements": "M3a6（M3a～M3a5 因契约与计划问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP；契约中 BE2 涉及的部分经独立审查后整体修正，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
+  "feature": "M3b",
+  "requirements": "M3b 客户端核心（无界面），按已确认的 docs/plan/M3b-plan.md（产品经理 2026-12-05 批准）与 docs/plan/M3-plan.md：冻结 apps/desktop/port；packages/mihomo 三平台内核管理与白名单配置生成；packages/diagnostics；packages/clientcore 会话、存储、信任、同步、离线租约、8 状态连接状态机与装配；测试机上经 tests/e2e/client/stack.py 用真实 Mihomo 与真实服务端栈验证无界面全链路；CI 六目标。服务端与 client-v1 不改。",
+  "locked_context": [
+    ".ai/DECISIONS.md",
+    ".ai/PROJECT.md",
+    "apps/desktop/port/errors.go",
+    "apps/desktop/port/go.mod",
+    "apps/desktop/port/port.go",
+    "apps/desktop/port/snapshot.go",
+    "docs/OPEN-QUESTIONS.md",
+    "docs/architecture/03-architecture.md",
+    "docs/architecture/04-mihomo-integration.md",
+    "docs/architecture/05-proxy-node-management.md",
+    "docs/architecture/06-ip-pool-allocation.md",
+    "docs/architecture/07-auth-rbac.md",
+    "docs/architecture/08-database.md",
+    "docs/architecture/17-m1-implementation-notes.md",
+    "docs/contracts/09-api-contract.md",
+    "docs/design/10-ui-ux.md",
+    "docs/m0/capability-matrix.md",
+    "docs/m2/report.md",
+    "docs/m2b/report.md",
+    "docs/m2c/report.md",
+    "docs/m2d/report.md",
+    "docs/m3a/report.md",
+    "docs/plan/12-milestones.md",
+    "docs/plan/13-division-of-work.md",
+    "docs/plan/14-cicd.md",
+    "docs/plan/15-deployment.md",
+    "docs/plan/16-testing-acceptance.md",
+    "docs/plan/M1-plan.md",
+    "docs/plan/M1b-plan.md",
+    "docs/plan/M1c-plan.md",
+    "docs/plan/M2-plan.md",
+    "docs/plan/M2b-plan.md",
+    "docs/plan/M2c-plan.md",
+    "docs/plan/M2c2-be-reference.patch",
+    "docs/plan/M2c2-plan.md",
+    "docs/plan/M2c3-e2e-reference.patch",
+    "docs/plan/M2c3-plan.md",
+    "docs/plan/M2d-plan.md",
+    "docs/plan/M3-plan.md",
+    "docs/plan/M3a-plan.md",
+    "docs/plan/M3b-plan.md",
+    "docs/plan/REVIEW-STANDARD.md",
+    "docs/prd/01-PRD.md",
+    "docs/prd/02-feature-priorities.md",
+    "docs/security/11-security.md",
+    "packages/contracts/openapi/admin-v1.yaml",
+    "packages/contracts/openapi/client-v1.yaml",
+    "require.md"
+  ],
   "tasks": [
     {
-      "id": "M3a6-BE2",
+      "id": "M3b-MH",
       "owner": "codex",
       "depends": [],
       "paths": [
-        "services/api",
-        "tests/backend",
-        "deploy"
+        "packages/mihomo",
+        "tests/backend"
       ],
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M3-plan.md",
-        "docs/plan/M3a-plan.md",
+        "docs/plan/M3b-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "packages/contracts/openapi/client-v1.yaml",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/contracts/09-api-contract.md",
+        "apps/desktop/port/go.mod",
+        "apps/desktop/port/port.go",
+        "apps/desktop/port/snapshot.go",
+        "apps/desktop/port/errors.go",
         "docs/architecture/03-architecture.md",
-        "docs/architecture/07-auth-rbac.md",
-        "docs/architecture/08-database.md",
-        "docs/architecture/17-m1-implementation-notes.md",
-        "docs/security/11-security.md",
         "docs/architecture/04-mihomo-integration.md",
-        "docs/architecture/05-proxy-node-management.md",
-        "docs/architecture/06-ip-pool-allocation.md"
+        "docs/architecture/08-database.md",
+        "docs/security/11-security.md",
+        "docs/design/10-ui-ux.md",
+        "docs/m0/capability-matrix.md",
+        "tests/e2e/client/stack.py",
+        "tests/e2e/client/stackfix/fixture.go",
+        "tests/e2e/client/stackfix/admin.go",
+        "tests/e2e/client/stackfix/stack_test.go"
       ],
-      "objective": "实现 docs/plan/M3a-plan.md 第 2.2 节：GET /config（按 ConfigPayload 生成，签名覆盖 base64url 解码后的 payload JSON 字节，ETag 为弱标签 W/\"<配置版本>\"，304 不延长租约，每次 200 的租约 = min(现在 + 策略离线租约小时数, 账号到期时间)（账号无到期时间时为 现在 + 离线租约）；包含哪些分配以契约 getConfig 的谓词为准；禁用与到期用户不出配置；凭据按协议只放必需字段）；POST /config/ack（记录到设备）；GET /probe/config；GET /events（outbox 表 + PostgreSQL LISTEN/NOTIFY，Last-Event-ID 续传保留 24 小时，至少每 30 秒 ping，会话吊销、设备禁用、账号禁用或到期时推送对应事件后关闭；他人事件不可见）；产生事件：配置版本递增 → config.changed，分配回收 → allocation.revoked，禁用 → account.disabled，到期任务 → account.expired，会话吊销（BE1 的统一入口）→ 按契约 streamEvents 中的对应关系推送 session.revoked 及原因（只发给被吊销会话的流），禁用用户与到期不发 session.revoked（关闭事件分别为 account.disabled、account.expired，同一操作的 allocation.revoked、config.changed 照常在其之前推送）；事件按契约的传输格式发送，关闭事件是该流的最后一个事件；后台修改用户到期时间或设备上限且存储值变化时递增配置版本（若既有测试断言此时版本不变，可按契约修改该断言并在结果中说明）；anm-api probe 子命令（返回请求来源地址的 ProbeEgress，无鉴权）与 deploy/compose 中的探测服务（与 API 不同的主机名）；迁移把仍为初始值 300 的诊断有效期改为 600（同时递增策略版本与每个用户的配置版本，这些版本照常推送 config.changed），不覆盖管理员改过的值。契约有问题时停止并报告，不自行修改契约。 另须遵守 docs/plan/M3a-plan.md 第 2.2.1 节“BE2 实现要点”（服务端配置来源与启动校验、Caddy 路由、锁顺序、事件写入顺序与 config.changed 的唯一来源、迁移、事件保留、事件流的实现方式）；契约中 getConfig、streamEvents、ackConfig、getProbeConfig 的描述与模式为准。",
+      "objective": "实现 docs/plan/M3b-plan.md 第 3.1 节（packages/mihomo）：在 M0 原型上扩展为 Linux、macOS、Windows 三平台的内核管理（Linux/macOS 用 0700 私有目录中的 Unix socket，注意 socket 路径长度（Linux 108、macOS 104 字节；socket 不得直接放在调用方给出的数据目录或 t.TempDir() 下而不检查长度，过长时改用短的 0700 私有目录并在停止时删除；测试机的 TMPDIR 已约 64 字节）；Windows 用命名管道并以 LISTEN_NAMEDPIPE_SDDL 限定为当前用户；任何情况下都不监听 TCP 控制端口）；六个目标（linux/darwin/windows × amd64/arm64）各自固定 Mihomo v1.19.34 官方归档的 SHA-256，取用与解压前校验；配置生成器按白名单从结构化输入生成（每个分配一个节点、名称为分配 ID；一个 select 组，不用 url-test/fallback；规则：管理接口主机（control_plane.api_hosts 的每一项；IP 字面量用 IP-CIDR/IP-CIDR6 并带 no-resolve）置顶 DIRECT，随后局域网规则（IP-CIDR 10.0.0.0/8、172.16.0.0/12、192.168.0.0/16、127.0.0.0/8、169.254.0.0/16、fc00::/7、fe80::/10，DIRECT，no-resolve），探测主机走代理，策略规则（IP 类规则带 no-resolve；GEOIP 规则需要内核下载数据库，M3b 不支持：策略含 GEOIP 时生成失败，调用方报告 ProblemConfigGenerate），按模式收尾（rule 模式 MATCH 到 select 组；global 模式确保 GLOBAL 选中该 select 组而不是 DIRECT；direct 模式全部直连）；DNS fake-ip + respect-rules（同时以策略 nameservers 填 proxy-server-nameserver）或按策略 redir-host，dns.listen 只绑定 127.0.0.1 随机端口，nameservers 支持 IP:端口 形式；ipv6 按策略；mixed-port 绑定 127.0.0.1 随机端口；VLESS、VMess、Trojan、Shadowsocks（含 2022）、SOCKS5、HTTP，tcp/ws/grpc，TLS 与 REALITY，REALITY 带 support-x25519mlkem768；不生成外部 provider、external-ui、脚本、下载地址；文件 0600）；生命周期：-t 校验、/version 就绪、热更新失败回滚到上一份可用配置、意外退出自动重启且重启预算按时间窗口（注入时钟）、停止后无残留进程与文件；控制接口：切换节点、流量与连接（流式）、关闭连接、结构化日志、延迟、DNS 查询（控制接口 /dns/query 在 fake-ip 模式下返回 fake-ip 地址，2026-12-05 已在测试机上用锁定版本实测；也可经 dns.listen 查询）；内核进程须保留调用方环境中的 SSL_CERT_FILE；不使用 /upgrade、/restart。供 diagnostics 与 clientcore 使用的 Go 接口由你设计并写明文档，至少包括：从调用方给出的内核可执行文件路径启动，调用方同时给出该文件的 SHA-256，首次启动与每次自动重启前都校验，不符即拒绝（官方归档的取用、校验与解压是另一个入口）；每次（重新）启动后把内核进程 ID、可执行文件路径与配置文件路径通知调用方；意外退出、重启与重启预算耗尽的事件，重启次数与退避可由调用方给出（clientcore 传入策略的 reconnect），未给出时用按时间窗口计算的默认预算；mixed-port 地址；连接列表含出站链、命中规则与规则内容、主机名、目的地址与端口；A 与 AAAA 的 DNS 查询；生成器输入含策略的 mode、ipv6、dns.enhanced_mode、nameservers 与 rules，以及管理接口主机与探测主机；生成器输入还含 mixed-port 与 dns.listen 的端口（调用方可指定；未指定时选空闲端口并在结果中给出），热更新与重启沿用同一端口；生成器输入含当前选定的分配，select 组（及 global 模式下的 GLOBAL）以它为选中项，热更新后仍为该分配，不依赖内核的选择缓存文件。M0 的“下载到空缓存”测试需要外网，在测试机上不能运行：删除它，或把下载地址做成可注入并用测试内的本机 HTTP 服务提供真实归档。tests/backend 的协议矩阵使用本包：接口改动时同步修改它，使其照旧通过。测试规则（docs/plan/M3b-plan.md 第 4 节）：涉及内核或网络的测试只在测试机上由 tests/e2e/client/stack.py 运行，本机只编译与 vet（例外：tests/backend 是服务端兼容性测试，自 M0/M2 起在本机 Docker 中运行，其协议矩阵在本机启动内核、不改任何系统设置，照旧由 go -C tests/backend test 在本机运行，不属于客户端测试）；需要服务端栈的测试带构建标签 stack，经 stackfix.Load 读取描述文件，没有描述文件时失败而不是跳过；任何测试都不得调用 t.Skip（stack.py 把跳过视为失败），平台相关的测试用构建约束而不是跳过；测试不得访问外网（测试机暂停 Clash Verge 后不能访问外网），内核归档取自 AINM_MIHOMO_CACHE（布局 <缓存>/<版本>/<官方归档名>），解压好的内核为 AINM_KERNEL（未设置时——GitHub CI——测试经 packages/mihomo 的归档入口从 AINM_MIHOMO_CACHE、用户缓存或下载取得并解压当前平台的内核）；与时间有关的逻辑用注入时钟（port.Clock）测试；夹具用户首次登录须改密（并吊销该用户的其他会话），所以每个夹具用户在一次运行中只归一个测试包使用：包内共用改后的密码，并在测试注释中写明各包使用哪些用户；回收、禁用、到期、吊销、设备禁用或使版本变化的测试独占所用用户；不需要分配的会话类测试经 stackfix 的 AdminClient（如 POST /users、PATCH /users/{id}、POST /devices/{id}/disable）自建用户；修改默认策略（PUT /policies/default）影响全部用户，只在没有并行测试时进行并在结束时恢复。到期用例按 API 应答的 Date 头设置 expires_at（开发机时钟会跳动），并给事件或下一次请求的 403 SERVICE_EXPIRED 留 2 分钟。一个模块在测试机上的全部测试须在 15 分钟内结束。冻结的 apps/desktop/port、client-v1.yaml、测试平台文件不得修改；发现它们有问题时停止并报告。",
       "acceptance": [
-        "实现与 client-v1.yaml 1.0.0-m3a 的全部接口一致（路由与契约一致的测试覆盖全部客户端接口）",
-        "配置包：用 GET /signing-keys 的公钥按 kid 验签成功，篡改一个字节验签失败；user_id、device_id 为令牌所属；version 等于用户当前配置版本且单调；租约为 min(现在 + 策略离线租约, 账号到期时间)（无到期时间时为 现在 + 离线租约），304 不延长租约；内容符合 ConfigPayload 模式（有测试）",
-        "配置包只含契约 getConfig 谓词所选的分配（该用户 active 分配、IP 资源 allocated、节点启用且上游 ok/unknown、凭据未删除且上游 ok/unknown）；回收、禁用节点或凭据、上游 disabled/missing 后不再出现；他人的分配不出现；凭据只含协议所需字段；禁用与到期用户得到 403 而不是配置包（有测试，含同步来的凭据）",
-        "事件：配置变化、分配回收、禁用、到期、会话吊销（各原因）、设备禁用各推送正确的事件且符合 SseEvent 模式；Last-Event-ID 续传；ping 至少每 30 秒；吊销与禁用后连接被关闭；用户 A 收不到用户 B 的事件（有测试，与时间有关的部分用注入时钟或缩短的间隔配置）",
-        "探测：anm-api probe 返回请求来源地址；GET /probe/config 返回的地址可访问且主机名与 API 不同；deploy/compose 中有探测服务（有测试）",
-        "诊断有效期迁移只改初始值 300 的记录，管理员改过的值保留（有测试）",
-        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器（需要 3x-ui 的使用锁定摘要的真实容器），Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
-        "与时间有关的断言使用注入时钟，不依赖主机时钟（HTTP 写期限与 ping 间隔可用缩短的真实间隔，但断言不依赖墙钟读数）",
-        "M1、M2、M2b、M2c、M2d 的全部后端测试仍然通过，不修改既有测试的预期；例外：新增迁移使迁移测试的表清单与回滚步数、默认策略的初始版本、或配置版本计数发生变化的断言，可按契约更新，并在结果中逐条说明；admin-v1.yaml 不变",
-        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP",
-        "后台修改用户的到期时间或设备上限且存储值变化后配置版本递增，ETag 随之变化；ETag 为 W/\"<版本>\"，If-None-Match 按契约弱比较（含带与不带 W/、列表）（有测试）",
-        "配置包内容谓词与契约 getConfig 一致（含 IP 资源状态非 allocated 时暂不出现、恢复后回来且只推送 config.changed）；租约不超过账号到期时间；新用户与迁移后的已有用户版本至少为 1；诊断有效期迁移同时递增策略版本与用户配置版本（有测试）",
-        "事件流符合契约的传输格式与响应头；同一事务的事件按 allocation.revoked、config.changed、关闭事件的顺序写入；补发只含 config.changed 与 allocation.revoked；畸形或未知的 Last-Event-ID 不补发；事件保留 24 小时后被到期任务删除；推送期间不持有数据库锁且不受 30 秒写超时影响（有测试）",
-        "探测：在可信代理之后答复 X-Forwarded-For 的最后一项，其他来源忽略转发头；服务端缺少或配置错误的 ANM_CLIENT_API_HOSTS、ANM_PROBE_URL 拒绝启动；deploy/compose 的 Caddy 路由客户端 API 与探测主机（有测试或配置校验）"
+        "六个目标的 Mihomo 归档 SHA-256 固定在代码中，取用与解压前校验，不符即拒绝启动（有测试）；内核测试从 AINM_MIHOMO_CACHE 取归档，在测试机上不访问外网；未设置时退回用户缓存目录并在缺少时下载（GitHub CI 的路径）",
+        "控制通道：Linux/macOS 为 0700 私有目录中的 Unix socket，Windows 为限定当前用户的命名管道；内核进程不监听任何 TCP 控制端口（Linux 上有测试，读取进程的监听套接字）；六个目标都能编译（stack.py 的 vet）",
+        "配置生成器只输出白名单字段：六种协议、tcp/ws/grpc、TLS 与 REALITY（含 support-x25519mlkem768: true）、Shadowsocks 2022 的生成结果都通过真实内核的 -t（有测试）；输出中不含 proxy-providers、rule-providers、external-ui、脚本或下载地址；管理接口主机为置顶 DIRECT 规则，探测主机走代理；只有一个 select 组；mixed-port 绑定 127.0.0.1；配置文件为 0600（有测试）",
+        "生命周期（真实内核）：就绪以 /version 判断；非法配置热更新失败后内核仍运行旧配置；强杀后自动重启，重启预算按时间窗口计算（注入时钟）；停止后无残留进程与文件（有测试）",
+        "供 diagnostics 与 clientcore 使用的接口均写明文档并有真实内核测试：从给定路径启动并在每次重启前重新校验 SHA-256（不符即拒绝）；启动与重启时通知进程 ID、可执行文件路径与配置文件路径；重启次数与退避可由调用方给出",
+        "控制接口（真实内核，经服务端栈的真实节点，stack 标签）：切换节点后出口改变；流量与连接可读取并能关闭连接；结构化日志可读取；延迟检测返回结果；DNS 查询在 fake-ip 模式下返回 fake-ip 范围内的地址，策略关闭 IPv6 时 AAAA 无应答（有测试）",
+        "tests/backend 的全部测试（含协议矩阵）照旧通过；go vet 通过；stack.py packages/mihomo --stack 在测试机上全部通过且没有跳过"
       ],
       "checks": [
         [
           "go",
           "-C",
-          "services/api",
+          "packages/mihomo",
           "vet",
           "./..."
         ],
-        [
-          "go",
-          "-C",
-          "services/api",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M3a6-E2E",
-      "owner": "claude",
-      "depends": [
-        "M3a6-BE2"
-      ],
-      "paths": [
-        "tests/e2e"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3-plan.md",
-        "docs/plan/M3a-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/client-v1.yaml",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/contracts/09-api-contract.md",
-        "docs/plan/16-testing-acceptance.md"
-      ],
-      "objective": "按 docs/plan/M3a-plan.md 第 2.3 节扩展端到端验收：contract.mjs 能加载 client-v1.yaml（它没有 x-permissions）；新增客户端契约测试覆盖全部客户端接口并按 JSON Schema 校验响应，事件按 SseEvent 校验；越权矩阵（两个用户多台设备、后台与客户端凭据互不通用、过期或篡改令牌；run.py 启动 API 时把访问令牌时长配置为几秒，以便验证过期）；全流程（后台建用户并分配同步来的凭据 → 客户端登录与首次强制改密 → 取配置包并用公开公钥验签 → 刷新轮换与重用吊销 → 设备上限 → 回收后收到 allocation.revoked 与 config.changed 且新配置不含该凭据 → 禁用后收到 account.disabled 且连接关闭、刷新与配置被拒）；哨兵扫描；run.py 启动探测服务并校验其返回。",
-      "acceptance": [
-        "client-v1.yaml 中的每个 operationId 都被端到端测试覆盖并取得成功响应，响应按 JSON Schema 校验；事件按 SseEvent 校验；契约版本断言为 1.0.0-m3a；后台契约测试与权限矩阵照旧通过",
-        "越权矩阵：用户 A 的令牌只得到 A 的数据与事件；后台会话不能调用客户端接口、客户端令牌不能调用后台接口；过期、篡改、他人设备的令牌与刷新被拒（有断言）",
-        "全流程在真实 API、PostgreSQL 与 3x-ui 上通过：首次强制改密、配置包验签与内容、刷新轮换与重用吊销、设备上限、回收后事件与新配置、禁用后事件与关闭及拒绝（有断言）",
-        "哨兵扫描：密码、刷新与访问令牌、设备私钥不出现在审计、登录日志与服务日志中；令牌只出现在签发它的响应中；凭据密钥在客户端接口中只出现在该用户的配置包中，后台 revealCredentialSecret 照旧（有断言）",
-        "run.py 启动探测服务并校验其返回请求来源地址；失败演练与清理照旧通过；平台发往 3x-ui 的请求仍只有读取"
-      ],
-      "checks": [
         [
           "python3",
-          "tests/e2e/run.py"
+          "tests/e2e/client/stack.py",
+          "packages/mihomo",
+          "--stack"
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
         ]
       ]
     },
     {
-      "id": "M3a6-RP",
-      "owner": "claude",
+      "id": "M3b-DG",
+      "owner": "codex",
       "depends": [
-        "M3a6-BE2",
-        "M3a6-E2E"
+        "M3b-MH"
       ],
       "paths": [
-        "docs/m3a"
+        "packages/diagnostics"
       ],
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M3-plan.md",
-        "docs/plan/M3a-plan.md",
-        "docs/plan/REVIEW-STANDARD.md"
+        "docs/plan/M3b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/openapi/client-v1.yaml",
+        "apps/desktop/port/go.mod",
+        "apps/desktop/port/port.go",
+        "apps/desktop/port/snapshot.go",
+        "apps/desktop/port/errors.go",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/08-database.md",
+        "docs/security/11-security.md",
+        "docs/design/10-ui-ux.md",
+        "docs/m0/capability-matrix.md",
+        "tests/e2e/client/stack.py",
+        "tests/e2e/client/stackfix/fixture.go",
+        "tests/e2e/client/stackfix/admin.go",
+        "tests/e2e/client/stackfix/stack_test.go"
       ],
-      "objective": "撰写 M3a 交付报告 docs/m3a/report.md：逐条对照 docs/plan/M3a-plan.md 第 4 节验收条件写明结果与依据的测试；列出遗留项与未验证项（与审核口径第 2 节类别对应，不属于任何类别的如实写明）。最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
+      "objective": "实现 docs/plan/M3b-plan.md 第 3.2 节（packages/diagnostics）：出口（经内核代理访问 GET /probe/config 的 egress_url，实测出口等于所选分配的 ip.address 才通过）；DNS（fake-ip 模式下测试域名经内核解析得到 fake-ip 地址）；IPv6（策略关闭 IPv6 时内核不返回 AAAA、生成的配置关闭 IPv6）；未预期直连（按内核报告的命中规则判断：出站链为 DIRECT 的活跃连接，其命中规则不是生成器写入的管理接口主机规则、局域网规则或策略中 target 为 DIRECT 的规则者，记为未预期直连；direct 模式或 GLOBAL 选 DIRECT 时的连接没有这样的命中规则，一律记为未预期；测试经 mixed-port 访问测试内 127.0.0.1 服务构造真实连接）；总评按 apps/desktop/port 的 Verdict 文档（没有结果或已过期为 unknown；关键项失败为 danger；否则关键项有 unknown 或非关键项失败为 warning；否则 safe；coming_soon 一律不计）；策略开启 IPv6 时 ipv6 项为 pass 并在 Observed 中说明；redir-host 时 dns 项为 unknown（ProblemDiagUnavailable）；WebRTC 与时区为 coming_soon；每项带数据来源与检测时间。结果使用 apps/desktop/port 的 DiagItem、DiagKind、DiagStatus、Verdict、Problem（ProblemDNSNotProxied、ProblemIPv6Exposed、ProblemUnexpectedDirect、ProblemEgressMismatch、ProblemEgressUnknown、ProblemDiagUnavailable）。依赖 packages/mihomo 的接口，不依赖 clientcore。测试规则（docs/plan/M3b-plan.md 第 4 节）：涉及内核或网络的测试只在测试机上由 tests/e2e/client/stack.py 运行，本机只编译与 vet（例外：tests/backend 是服务端兼容性测试，自 M0/M2 起在本机 Docker 中运行，其协议矩阵在本机启动内核、不改任何系统设置，照旧由 go -C tests/backend test 在本机运行，不属于客户端测试）；需要服务端栈的测试带构建标签 stack，经 stackfix.Load 读取描述文件，没有描述文件时失败而不是跳过；任何测试都不得调用 t.Skip（stack.py 把跳过视为失败），平台相关的测试用构建约束而不是跳过；测试不得访问外网（测试机暂停 Clash Verge 后不能访问外网），内核归档取自 AINM_MIHOMO_CACHE（布局 <缓存>/<版本>/<官方归档名>），解压好的内核为 AINM_KERNEL（未设置时——GitHub CI——测试经 packages/mihomo 的归档入口从 AINM_MIHOMO_CACHE、用户缓存或下载取得并解压当前平台的内核）；与时间有关的逻辑用注入时钟（port.Clock）测试；夹具用户首次登录须改密（并吊销该用户的其他会话），所以每个夹具用户在一次运行中只归一个测试包使用：包内共用改后的密码，并在测试注释中写明各包使用哪些用户；回收、禁用、到期、吊销、设备禁用或使版本变化的测试独占所用用户；不需要分配的会话类测试经 stackfix 的 AdminClient（如 POST /users、PATCH /users/{id}、POST /devices/{id}/disable）自建用户；修改默认策略（PUT /policies/default）影响全部用户，只在没有并行测试时进行并在结束时恢复。到期用例按 API 应答的 Date 头设置 expires_at（开发机时钟会跳动），并给事件或下一次请求的 403 SERVICE_EXPIRED 留 2 分钟。一个模块在测试机上的全部测试须在 15 分钟内结束。冻结的 apps/desktop/port、client-v1.yaml、测试平台文件不得修改；发现它们有问题时停止并报告。packages/mihomo 缺少所需能力时停止并报告，不在本任务中绕过。（构造提示：IPv6 失败用例可用 redir-host、ipv6 开启的生成配置与测试内 127.0.0.1 DNS 服务（nameservers 的 IP:端口）返回 AAAA；策略 DIRECT 规则用例可用 DOMAIN 规则指向经测试内 DNS 服务解析到测试服务的名称。）",
       "acceptance": [
-        "报告对 M3a 计划的 7 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
-        "没有把未运行或未通过的内容写成已通过；未验证项的类别与 docs/plan/REVIEW-STANDARD.md 第 2 节一致或如实写明不属于任何类别"
+        "出口检测在真实链路上（stack 标签，测试机内核经真实 3x-ui 节点访问 Caddy 后的探测服务）：分配 a、b 通过且实测出口等于期望；decoy 不通过并给出 ProblemEgressMismatch 与实测地址；探测不可达时为 unknown 并给出 ProblemEgressUnknown（有测试）",
+        "DNS 检测：fake-ip 模式下测试域名得到 fake-ip 地址为通过；IPv6 检测：策略关闭 IPv6 时通过，内核返回 AAAA 时不通过（有测试，真实内核）",
+        "未预期直连：策略模式为 direct 或存在未被白名单解释的 DIRECT 连接时识别为不通过，命中管理接口主机、局域网或策略直连规则的 DIRECT 连接不计（有测试，真实内核与真实连接）",
+        "总评与有效期按 apps/desktop/port 的 Verdict 与 DiagnosticsState 文档计算（注入时钟测试过期变 unknown、关键项 unknown 时为 warning）；WebRTC 与时区为 coming_soon 且不影响总评；每项有数据来源与检测时间（有测试）",
+        "go vet 通过；stack.py packages/diagnostics --stack 在测试机上全部通过且没有跳过"
       ],
       "checks": [
         [
           "go",
           "-C",
-          "services/api",
+          "packages/diagnostics",
           "vet",
           "./..."
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "packages/diagnostics",
+          "--stack"
+        ]
+      ]
+    },
+    {
+      "id": "M3b-CC1",
+      "owner": "codex",
+      "depends": [
+        "M3b-DG"
+      ],
+      "paths": [
+        "packages/clientcore"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/openapi/client-v1.yaml",
+        "apps/desktop/port/go.mod",
+        "apps/desktop/port/port.go",
+        "apps/desktop/port/snapshot.go",
+        "apps/desktop/port/errors.go",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/08-database.md",
+        "docs/security/11-security.md",
+        "docs/design/10-ui-ux.md",
+        "docs/m0/capability-matrix.md",
+        "tests/e2e/client/stack.py",
+        "tests/e2e/client/stackfix/fixture.go",
+        "tests/e2e/client/stackfix/admin.go",
+        "tests/e2e/client/stackfix/stack_test.go"
+      ],
+      "objective": "实现 docs/plan/M3b-plan.md 第 3.3 节的 M3b-CC1（packages/clientcore 中的存储、会话、信任、同步，按 client-v1.yaml 1.0.0-m3a 与 apps/desktop/port 的语义）：SQLite（modernc.org/sqlite，带迁移；settings、server_trust、config_cache、diag_results、三类日志、system_changes；日志写入前按字段白名单脱敏并按大小与天数轮转）；会话（安装 ID 存 SQLite；Ed25519 设备密钥与刷新令牌存 port.SecretStore，访问令牌只在内存，密码不落盘；登录、改密、登出、到期前用带设备签名的挑战刷新；须改密、设备上限、各错误码与 Retry-After 映射为 port.Error）；服务端信任（内置地址与公钥；SetServer/ConfirmServer 语义按 port；之后未固定 kid 签名的配置包拒绝）；配置包（验签覆盖 base64url 解码后的字节；拒绝未知 schema；user_id/device_id 必须是本会话的；版本不低于已应用版本；只读白名单字段；被拒时保留旧配置并回报 /config/ack rejected）；离线租约（缓存最近一份验签通过的配置包，凭据部分用 SecretStore 中的密钥 AES-GCM 加密；没有 SecretStore 时不写缓存；现在 = max(时钟, 最近可信时间)，时钟回拨不延长租约；租约到期后配置无效）；同步（事件流为主，config.changed 时带 If-None-Match 拉取，Last-Event-ID 续传，关闭事件后不重连；事件流不可用时按 sync.poll_seconds 轮询；无论用事件流还是轮询，租约剩余不足一个轮询周期时都主动不带 If-None-Match 拉取一次以续租（注入时钟测试）；心跳至少每 60 秒）。本任务提供内部包与其测试；port.Core 的装配在 M3b-CC2。测试规则（docs/plan/M3b-plan.md 第 4 节）：涉及内核或网络的测试只在测试机上由 tests/e2e/client/stack.py 运行，本机只编译与 vet（例外：tests/backend 是服务端兼容性测试，自 M0/M2 起在本机 Docker 中运行，其协议矩阵在本机启动内核、不改任何系统设置，照旧由 go -C tests/backend test 在本机运行，不属于客户端测试）；需要服务端栈的测试带构建标签 stack，经 stackfix.Load 读取描述文件，没有描述文件时失败而不是跳过；任何测试都不得调用 t.Skip（stack.py 把跳过视为失败），平台相关的测试用构建约束而不是跳过；测试不得访问外网（测试机暂停 Clash Verge 后不能访问外网），内核归档取自 AINM_MIHOMO_CACHE（布局 <缓存>/<版本>/<官方归档名>），解压好的内核为 AINM_KERNEL（未设置时——GitHub CI——测试经 packages/mihomo 的归档入口从 AINM_MIHOMO_CACHE、用户缓存或下载取得并解压当前平台的内核）；与时间有关的逻辑用注入时钟（port.Clock）测试；夹具用户首次登录须改密（并吊销该用户的其他会话），所以每个夹具用户在一次运行中只归一个测试包使用：包内共用改后的密码，并在测试注释中写明各包使用哪些用户；回收、禁用、到期、吊销、设备禁用或使版本变化的测试独占所用用户；不需要分配的会话类测试经 stackfix 的 AdminClient（如 POST /users、PATCH /users/{id}、POST /devices/{id}/disable）自建用户；修改默认策略（PUT /policies/default）影响全部用户，只在没有并行测试时进行并在结束时恢复。到期用例按 API 应答的 Date 头设置 expires_at（开发机时钟会跳动），并给事件或下一次请求的 403 SERVICE_EXPIRED 留 2 分钟。一个模块在测试机上的全部测试须在 15 分钟内结束。冻结的 apps/desktop/port、client-v1.yaml、测试平台文件不得修改；发现它们有问题时停止并报告。被拒配置包的 /config/ack：version 取能确认的版本——验签通过且属于本会话时取其 version，否则取当前已应用的版本（没有时取响应 ETag 中的版本）；status 与 error_code 按 port 的 ProblemCode 文档；ack 失败只记日志，不影响保留旧配置。篡改类用例由测试内位于客户端与 API 之间的真实反向代理构造；未知 schema 与未固定 kid 用例由代理以测试密钥重新签名：未知 schema 用例中该测试密钥同时列入内置密钥并由代理加入 /signing-keys 的应答。本任务的服务端栈测试最多使用 3 个夹具用户（u1–u3），其余经 AdminClient 自建；u4–u8 留给 M3b-CC2。",
+      "acceptance": [
+        "SQLite 迁移可从空库升到最新并在重启后保持；SQLite 中没有密码、令牌、设备私钥或明文代理凭据（哨兵扫描数据库文件与日志）；没有 SecretStore 时不写配置缓存且不能记住会话（有测试）",
+        "会话在真实服务端栈上（stack 标签）：首次登录须改密；刷新用设备签名的挑战并轮换；设备上限得到带 DeviceLimit 的 port.Error；错误密码、禁用、到期、设备禁用得到对应的 port.Error 代码；登出后会话、令牌与缓存被清除（有测试）",
+        "服务端信任：内置地址与内置公钥直接受信；改地址后待确认并给出指纹，确认后固定；之后未固定 kid 签名的配置包被拒（有测试）",
+        "配置包：篡改一个字节、未固定的 kid、他人的 user_id 或 device_id、较低的版本、未知 schema 都被拒，旧配置保留，并向 /config/ack 回报 rejected（真实服务端栈；篡改等经测试内位于客户端与 API 之间的真实反向代理实现，有测试）",
+        "离线租约：管理服务不可达时按租约继续有效，租约到期后无效；时钟回拨不延长租约（注入时钟，有测试）",
+        "同步：config.changed 后拉取新配置；Last-Event-ID 续传；收到关闭事件后不重连；事件流不可用时轮询；心跳按契约发送（真实服务端栈，有测试）",
+        "go vet 通过；stack.py packages/clientcore --stack --users 8 在测试机上全部通过且没有跳过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "packages/clientcore",
+          "vet",
+          "./..."
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "packages/clientcore",
+          "--stack",
+          "--users",
+          "8"
+        ]
+      ]
+    },
+    {
+      "id": "M3b-CC2",
+      "owner": "codex",
+      "depends": [
+        "M3b-CC1"
+      ],
+      "paths": [
+        "packages/clientcore"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/openapi/client-v1.yaml",
+        "apps/desktop/port/go.mod",
+        "apps/desktop/port/port.go",
+        "apps/desktop/port/snapshot.go",
+        "apps/desktop/port/errors.go",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/08-database.md",
+        "docs/security/11-security.md",
+        "docs/design/10-ui-ux.md",
+        "docs/m0/capability-matrix.md",
+        "tests/e2e/client/stack.py",
+        "tests/e2e/client/stackfix/fixture.go",
+        "tests/e2e/client/stackfix/admin.go",
+        "tests/e2e/client/stackfix/stack_test.go"
+      ],
+      "objective": "实现 docs/plan/M3b-plan.md 第 3.3 节的 M3b-CC2：导出 clientcore.New(port.Options) (port.Core, error)，完整实现冻结的 port.Core 与 port.Snapshot 的全部语义（逐条按 apps/desktop/port 的文档注释）；8 状态连接状态机（正在连接依次经 validate_config、start_kernel、establish、verify_egress，可取消；重连按策略 reconnect 退避，超过次数进入 failed；重连始终用用户选定的分配，从不自动切换；M3 不进入 blocked）；服务端变化的响应（当前分配被回收：立即停止使用并进入 config_invalid，ProblemAllocationRevoked，不自动换 IP；新配置包被拒、生成失败或 -t 不通过：保留旧配置继续运行，不断线，回报 /config/ack；账号禁用或到期、会话被吊销：立即停止内核，删除配置文件与缓存，SessionBlocked 或 SessionSignedOut 并给出原因；管理服务不可达：按租约继续，SyncState 给出离线信息）；心跳中 disconnecting 按 disconnected 上报，不上报 offline；system_changes 记录启动的内核进程与写入的配置文件，上次异常退出后下次启动先结束遗留内核（核对进程 ID 与可执行文件路径）并删除遗留配置文件；诊断用 packages/diagnostics；内核 SHA-256 每次启动前按 Options.Kernel 校验。发布构建的依赖中不得有测试专用的包。测试规则（docs/plan/M3b-plan.md 第 4 节）：涉及内核或网络的测试只在测试机上由 tests/e2e/client/stack.py 运行，本机只编译与 vet（例外：tests/backend 是服务端兼容性测试，自 M0/M2 起在本机 Docker 中运行，其协议矩阵在本机启动内核、不改任何系统设置，照旧由 go -C tests/backend test 在本机运行，不属于客户端测试）；需要服务端栈的测试带构建标签 stack，经 stackfix.Load 读取描述文件，没有描述文件时失败而不是跳过；任何测试都不得调用 t.Skip（stack.py 把跳过视为失败），平台相关的测试用构建约束而不是跳过；测试不得访问外网（测试机暂停 Clash Verge 后不能访问外网），内核归档取自 AINM_MIHOMO_CACHE（布局 <缓存>/<版本>/<官方归档名>），解压好的内核为 AINM_KERNEL（未设置时——GitHub CI——测试经 packages/mihomo 的归档入口从 AINM_MIHOMO_CACHE、用户缓存或下载取得并解压当前平台的内核）；与时间有关的逻辑用注入时钟（port.Clock）测试；夹具用户首次登录须改密（并吊销该用户的其他会话），所以每个夹具用户在一次运行中只归一个测试包使用：包内共用改后的密码，并在测试注释中写明各包使用哪些用户；回收、禁用、到期、吊销、设备禁用或使版本变化的测试独占所用用户；不需要分配的会话类测试经 stackfix 的 AdminClient（如 POST /users、PATCH /users/{id}、POST /devices/{id}/disable）自建用户；修改默认策略（PUT /policies/default）影响全部用户，只在没有并行测试时进行并在结束时恢复。到期用例按 API 应答的 Date 头设置 expires_at（开发机时钟会跳动），并给事件或下一次请求的 403 SERVICE_EXPIRED 留 2 分钟。一个模块在测试机上的全部测试须在 15 分钟内结束。冻结的 apps/desktop/port、client-v1.yaml、测试平台文件不得修改；发现它们有问题时停止并报告。M3 无严格模式：出口不符（ProblemEgressMismatch）或探测不可读（ProblemEgressUnknown）时仍进入 connected，Connection.Egress 记录实测（Matches=false 或 nil），诊断出口项为 fail/unknown；节点不通与内核问题才使连接失败。packages/mihomo 或 packages/diagnostics 缺少所需能力时停止并报告，不在本任务中绕过。本任务的服务端栈测试使用夹具用户 u4–u8（u1–u3 属于 M3b-CC1）。",
+      "acceptance": [
+        "clientcore.New 返回的 port.Core 实现全部方法，语义与 apps/desktop/port 的文档注释一致；Subscribe 合并通知；Close 后返回 ErrClosed（有测试）",
+        "8 状态机的每个转换都有测试（注入时钟）：连接四步可取消；重连按退避且超过次数进入 failed；重连不切换分配；M3 从不进入 blocked",
+        "真实链路（stack 标签，测试机）：登录 → 确认服务端 → 同步 → 连接后 Snapshot 为 connected、Egress 与期望一致、LocalProxy 可用并经它访问探测得到期望出口；SelectAllocation 切换后出口改变；decoy 连接后 Egress.Matches 为 false（有测试）",
+        "当前分配被回收后停止使用并进入 config_invalid（ProblemAllocationRevoked），经原 mixed-port 不再能出网，且不自动换成其他分配；被拒的新配置不影响正在使用的连接；禁用、到期、强制下线后停止内核、删除配置文件与缓存并给出原因（真实服务端栈，有测试）",
+        "system_changes：强杀客户端进程（测试内的子进程）后，下次启动结束遗留内核并删除遗留配置文件；配置文件为 0600，断开或退出后被删除（有测试）",
+        "租约到期（注入时钟）后进入 config_invalid（ProblemLeaseExpired），停止内核并删除配置文件，Connect 得到 ErrConfigUnavailable；管理服务不可达时继续运行，Sync.Offline 为 true 并给出最近同步时间（有测试）",
+        "内核 SHA-256 不符时拒绝启动并给出 ProblemKernelIntegrity；密码、令牌、设备私钥、代理凭据不出现在客户端日志、SQLite 明文字段与测试输出中（哨兵扫描，有测试）",
+        "go vet 通过；stack.py packages/clientcore --stack --users 8 在测试机上全部通过且没有跳过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "packages/clientcore",
+          "vet",
+          "./..."
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "packages/clientcore",
+          "--stack",
+          "--users",
+          "8"
+        ]
+      ]
+    },
+    {
+      "id": "M3b-E2E",
+      "owner": "claude",
+      "depends": [
+        "M3b-CC2"
+      ],
+      "paths": [
+        "tests/e2e/client/chain",
+        "tests/e2e/client/go.mod",
+        "tests/e2e/client/go.sum",
+        "ci"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/openapi/client-v1.yaml",
+        "apps/desktop/port/go.mod",
+        "apps/desktop/port/port.go",
+        "apps/desktop/port/snapshot.go",
+        "apps/desktop/port/errors.go",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/08-database.md",
+        "docs/security/11-security.md",
+        "docs/design/10-ui-ux.md",
+        "docs/m0/capability-matrix.md",
+        "tests/e2e/client/stack.py",
+        "tests/e2e/client/stackfix/fixture.go",
+        "tests/e2e/client/stackfix/admin.go",
+        "tests/e2e/client/stackfix/stack_test.go",
+        "docs/plan/14-cicd.md",
+        ".devkit/ci.json",
+        "ci/README.md"
+      ],
+      "objective": "在 tests/e2e/client/chain（属于 tests/e2e/client 模块，stack 标签）中只通过 port.Core（clientcore.New）在测试机上验证 docs/plan/M3b-plan.md 第 3.4 节的无界面全链路：登录（首次强制改密）→ 确认服务端指纹 → 同步 → 连接 → 经 LocalProxy 实测出口与期望一致、诊断总评为 safe → 切换到 b 后出口随之改变 → 后台回收当前分配后停止使用、进入 config_invalid、经原端口不再能出网 → 后台禁用账号后停止并进入 SessionBlocked（原因为禁用）；另经测试内位于核心与 API 之间的真实反向代理验证篡改、回滚（重放旧版本）被拒且不断线，离线时按租约继续、租约到期（注入时钟）后停止使用。CI：把 apps/desktop/port、packages/clientcore、packages/diagnostics、packages/mihomo 加入 ci/devkit_checks.py 在各目标运行的模块清单与 ci/gochecks.py 的必需模块，使默认测试（含真实内核）在六个 Runner 上运行；更新 ci 的单元测试。不修改测试平台文件。",
+      "acceptance": [
+        "全链路测试只经 port.Core 驱动核心，在测试机上通过：出口与期望一致、诊断 safe、切换后出口改变、回收后停止使用且经原端口不能出网、禁用后 SessionBlocked（有断言）",
+        "篡改与回滚的配置包被拒，连接不中断且 Snapshot.Config.Rejected 给出原因；离线时按租约继续，租约到期后停止使用（注入时钟，有断言）",
+        "全程不修改测试机与本机的系统代理；测试机的 Clash Verge 在测试后恢复原状并有读回记录（stack.py 输出）",
+        "ci：新模块在六个目标的检查清单中；ci 的单元测试用 go list -deps 断言 packages/clientcore、packages/diagnostics、packages/mihomo 的非测试依赖中没有 tests/e2e/client/... 与 testing，apps/desktop/port 只依赖标准库；python3 -m unittest discover -s ci 通过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "tests/e2e/client",
+          "vet",
+          "./..."
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "tests/e2e/client",
+          "--stack",
+          "--users",
+          "6"
         ],
         [
           "python3",
@@ -151,9 +361,31 @@
           "-s",
           "ci",
           "-p",
-          "test_*.py"
+          "test_*.py",
+          "-v"
         ]
       ]
+    },
+    {
+      "id": "M3b-RP",
+      "owner": "claude",
+      "depends": [
+        "M3b-E2E"
+      ],
+      "paths": [
+        "docs/m3b"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/m3a/report.md"
+      ],
+      "objective": "撰写交付报告 docs/m3b/report.md：逐条对照 docs/plan/M3b-plan.md 第 7 节的验收条件，给出依据（测试与检查日志）；列出实现中的决定、过程（各任务的尝试与原因）、遗留项与未验证项（含只在 GitHub CI 上验证的 macOS、Windows 行为，以及真实桌面环境中的表现）。",
+      "acceptance": [
+        "报告逐条对照第 7 节的 10 条验收条件并给出依据；未验证项按 REVIEW-STANDARD 第 2 节的类别说明；不夸大"
+      ],
+      "checks": []
     }
   ],
   "checks": [
@@ -185,8 +417,16 @@
       "-C",
       "apps/desktop",
       "test",
+      "-short",
       "-count=1",
       "-v",
+      "./..."
+    ],
+    [
+      "go",
+      "-C",
+      "apps/desktop/port",
+      "vet",
       "./..."
     ],
     [
@@ -197,13 +437,53 @@
       "./..."
     ],
     [
+      "python3",
+      "tests/e2e/client/stack.py",
+      "packages/mihomo",
+      "--stack"
+    ],
+    [
       "go",
       "-C",
-      "packages/mihomo",
-      "test",
-      "-count=1",
-      "-v",
+      "packages/diagnostics",
+      "vet",
       "./..."
+    ],
+    [
+      "python3",
+      "tests/e2e/client/stack.py",
+      "packages/diagnostics",
+      "--stack"
+    ],
+    [
+      "go",
+      "-C",
+      "packages/clientcore",
+      "vet",
+      "./..."
+    ],
+    [
+      "python3",
+      "tests/e2e/client/stack.py",
+      "packages/clientcore",
+      "--stack",
+      "--users",
+      "8"
+    ],
+    [
+      "go",
+      "-C",
+      "tests/e2e/client",
+      "vet",
+      "./..."
+    ],
+    [
+      "python3",
+      "tests/e2e/client/stack.py",
+      "tests/e2e/client",
+      "--stack",
+      "--users",
+      "6"
     ],
     [
       "go",
@@ -287,49 +567,16 @@
       "-v"
     ]
   ],
-  "locked_context": [
-    ".ai/DECISIONS.md",
-    ".ai/PROJECT.md",
-    "docs/OPEN-QUESTIONS.md",
-    "docs/architecture/03-architecture.md",
-    "docs/architecture/04-mihomo-integration.md",
-    "docs/architecture/05-proxy-node-management.md",
-    "docs/architecture/06-ip-pool-allocation.md",
-    "docs/architecture/07-auth-rbac.md",
-    "docs/architecture/08-database.md",
-    "docs/architecture/17-m1-implementation-notes.md",
-    "docs/contracts/09-api-contract.md",
-    "docs/design/10-ui-ux.md",
-    "docs/m0/capability-matrix.md",
-    "docs/m2/report.md",
-    "docs/m2b/report.md",
-    "docs/m2c/report.md",
-    "docs/m2d/report.md",
-    "docs/plan/12-milestones.md",
-    "docs/plan/13-division-of-work.md",
-    "docs/plan/14-cicd.md",
-    "docs/plan/15-deployment.md",
-    "docs/plan/16-testing-acceptance.md",
-    "docs/plan/M1-plan.md",
-    "docs/plan/M1b-plan.md",
-    "docs/plan/M1c-plan.md",
-    "docs/plan/M2-plan.md",
-    "docs/plan/M2b-plan.md",
-    "docs/plan/M2c-plan.md",
-    "docs/plan/M2c2-be-reference.patch",
-    "docs/plan/M2c2-plan.md",
-    "docs/plan/M2c3-e2e-reference.patch",
-    "docs/plan/M2c3-plan.md",
-    "docs/plan/M2d-plan.md",
-    "docs/plan/M3-plan.md",
-    "docs/plan/M3a-plan.md",
-    "docs/plan/REVIEW-STANDARD.md",
-    "docs/prd/01-PRD.md",
-    "docs/prd/02-feature-priorities.md",
-    "docs/security/11-security.md",
-    "packages/contracts/openapi/admin-v1.yaml",
-    "packages/contracts/openapi/client-v1.yaml",
-    "require.md"
-  ],
-  "locked_checks": []
+  "locked_checks": [
+    "tests/e2e/client/stack.py",
+    "tests/e2e/client/seed.mjs",
+    "tests/e2e/client/xray-default.json",
+    "tests/e2e/client/stackfix/fixture.go",
+    "tests/e2e/client/stackfix/admin.go",
+    "tests/e2e/client/stackfix/stack_test.go",
+    "tests/e2e/run.py",
+    "tests/e2e/lib/accounts.mjs",
+    "tests/e2e/lib/client.mjs",
+    "tests/e2e/lib/totp.mjs"
+  ]
 }

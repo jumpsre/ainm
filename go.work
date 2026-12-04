@@ -2,8 +2,12 @@ go 1.27.4
 
 use (
 	./apps/desktop
+	./apps/desktop/port
+	./packages/clientcore
 	./packages/design-tokens
+	./packages/diagnostics
 	./packages/mihomo
 	./services/api
 	./tests/backend
+	./tests/e2e/client
 )
