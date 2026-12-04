@@ -748,9 +748,9 @@ components:
         (absent otherwise). Each value is the decrypted secret exactly as
         stored (for Shadowsocks 2022, `<server key>:<user key>`).
       properties:
-        uuid: {type: string, maxLength: 64}
-        username: {type: string, maxLength: 256}
-        password: {type: string, maxLength: 512}
+        uuid: {type: string, maxLength: 512, description: The same limit as a stored credential secret (admin CredentialCreate.secret and synchronised clients).}
+        username: {type: string, maxLength: 128, description: The same limit as a stored credential username.}
+        password: {type: string, maxLength: 512, description: The same limit as a stored credential secret.}
     BundlePolicy:
       type: object
       required: [version, mode, ipv6, dns, rules, reconnect, diagnostics]

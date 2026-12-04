@@ -1,9 +1,9 @@
 {
-  "feature": "M3a4",
-  "requirements": "M3a4（M3a、M3a1、M3a2、M3a3 因契约问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP；契约中 BE2 涉及的部分经独立审查后整体修正，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
+  "feature": "M3a5",
+  "requirements": "M3a5（M3a～M3a4 因契约问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP；契约中 BE2 涉及的部分经独立审查后整体修正，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
   "tasks": [
     {
-      "id": "M3a4-BE2",
+      "id": "M3a5-BE2",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -81,10 +81,10 @@
       ]
     },
     {
-      "id": "M3a4-E2E",
+      "id": "M3a5-E2E",
       "owner": "claude",
       "depends": [
-        "M3a4-BE2"
+        "M3a5-BE2"
       ],
       "paths": [
         "tests/e2e"
@@ -115,11 +115,11 @@
       ]
     },
     {
-      "id": "M3a4-RP",
+      "id": "M3a5-RP",
       "owner": "claude",
       "depends": [
-        "M3a4-BE2",
-        "M3a4-E2E"
+        "M3a5-BE2",
+        "M3a5-E2E"
       ],
       "paths": [
         "docs/m3a"
