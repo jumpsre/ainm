@@ -52,6 +52,7 @@ func Register(router *gin.Engine, guard interface {
 }
 
 const projection = `SELECT p.id,p.name,p.base_url,p.server_address,p.enabled,p.xui_version,p.last_sync_at,p.last_sync_ok,p.last_sync_error,p.last_sync_skipped,
+ p.xui_version ~ '^v?3[.]4[.][0-9]+$' AS token_full_access,
  (SELECT count(*) FROM nodes WHERE panel_id=p.id) AS node_count,
  (SELECT count(*) FROM proxy_credentials c JOIN nodes n ON n.id=c.node_id WHERE n.panel_id=p.id AND c.source='xui' AND c.deleted_at IS NULL) AS credential_count,
  p.note,p.version,p.created_at FROM panels p`

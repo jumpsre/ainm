@@ -23,7 +23,9 @@ type protocolCase struct {
 	protocol, variant string
 }
 
-func TestProtocolMatrix(t *testing.T) {
+func TestProtocolMatrix(t *testing.T) { panelMatrix(t, testProtocolMatrix) }
+
+func testProtocolMatrix(t *testing.T, release panelRelease) {
 	cases := []protocolCase{
 		{"vless", "TCP"}, {"vless", "WS"}, {"vless", "REALITY+Vision"},
 		{"vmess", "TCP"}, {"vmess", "WS"}, {"trojan", "TLS"},
@@ -50,10 +52,10 @@ func TestProtocolMatrix(t *testing.T) {
 		}
 	})
 
-	binary := buildEchoOrigin(t)
+	binary := buildEchoOrigin(t, release)
 	for _, c := range cases {
 		t.Run(c.protocol+"/"+c.variant, func(t *testing.T) {
-			f := startPanel(t, restartDisabled, binary)
+			f := startPanel(t, restartDisabled, binary, release)
 			proxy := c.createInbound(t, f)
 			address := startTunnel(t, proxy)
 			data := make([]byte, 32*1024)
@@ -140,7 +142,7 @@ func (c protocolCase) createInbound(t *testing.T, f *fixture) map[string]any {
 		"enable": true, "remark": "matrix", "port": 21001, "protocol": c.protocol,
 		"settings": settings, "streamSettings": stream, "sniffing": map[string]bool{"enabled": false},
 	})
-	reader, err := xui.New(f.base, f.token(t, "node-sync"))
+	reader, err := xui.New(f.base, f.syncToken(t))
 	check(t, err)
 	snapshot, err := reader.Snapshot(t.Context())
 	check(t, err)

@@ -63,3 +63,18 @@ func TestMalformedClientIsolation(t *testing.T) {
 		})
 	}
 }
+
+func TestSupportedPanelVersions(t *testing.T) {
+	for _, tc := range []struct {
+		version   string
+		supported bool
+	}{
+		{"v3.4.2", true}, {"3.4.0", true}, {"3.4.10", true}, {"3.12.0", true}, {"v3.12.19", true},
+		{"3.3.0", false}, {"3.5.0", false}, {"3.11.0", false}, {"3.13.0", false}, {"3.40.2", false},
+		{"3.4", false}, {"3.4.2-beta", false}, {"", false},
+	} {
+		if got := supportedVersion.MatchString(tc.version); got != tc.supported {
+			t.Errorf("version %q: supported=%t, want %t", tc.version, got, tc.supported)
+		}
+	}
+}

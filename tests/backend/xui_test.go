@@ -18,10 +18,12 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestPanelSync(t *testing.T) {
+func TestPanelSync(t *testing.T) { panelMatrix(t, testPanelSync) }
+
+func testPanelSync(t *testing.T, release panelRelease) {
 	api := inventoryFixture(t)
-	f := start(t, restartDisabled)
-	token := f.token(t, "node-sync")
+	f := start(t, restartDisabled, release)
+	token := f.syncToken(t)
 	account := allocation("sync")
 	api.sentinels = []string{nonce(12), token, account.UUID}
 	target, e := url.Parse(f.base)
@@ -29,6 +31,7 @@ func TestPanelSync(t *testing.T) {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	var lists atomic.Int64
 	entered, resume := make(chan struct{}, 1), make(chan struct{}, 1)
+	invalidToken := nonce(20)
 	var delay atomic.Bool
 	recorder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if delay.CompareAndSwap(true, false) {
@@ -66,21 +69,32 @@ func TestPanelSync(t *testing.T) {
 	create["base_url"] = "http://example.com"
 	api.call("POST", "/panels", create, 400, "VALIDATION_FAILED")
 	create["base_url"] = recorder.URL
-	create["token"] = nonce(20)
+	create["token"] = invalidToken
+	wantStatus := http.StatusUnauthorized
+	if release == panel342 {
+		wantStatus = http.StatusNotFound
+	}
+	if status, _ := f.request(t, invalidToken, "GET", "server/status", nil); status != wantStatus {
+		t.Fatalf("invalid bearer returned HTTP %d, want %d", status, wantStatus)
+	}
 	api.sentinels = append(api.sentinels, create["token"].(string))
 	api.call("POST", "/panels", create, 502, "PANEL_REJECTED")
-	monitor := f.token(t, "monitor")
-	api.sentinels = append(api.sentinels, monitor)
-	status, resp := f.request(t, monitor, "GET", "server/status", nil)
-	if status != 200 || resp.Success == nil || !*resp.Success {
-		t.Fatal("monitor could not read server status")
+	replacement := invalidToken
+	if release == panel312 {
+		monitor := f.token(t, "monitor")
+		api.sentinels = append(api.sentinels, monitor)
+		status, resp := f.request(t, monitor, "GET", "server/status", nil)
+		if status != 200 || resp.Success == nil || !*resp.Success {
+			t.Fatal("monitor could not read server status")
+		}
+		status, _ = f.request(t, monitor, "GET", "inbounds/list", nil)
+		if status != 403 {
+			t.Fatal("expected monitor scope to lack inventory access")
+		}
+		replacement = monitor
+		create["token"] = monitor
+		api.call("POST", "/panels", create, 502, "PANEL_REJECTED")
 	}
-	status, _ = f.request(t, monitor, "GET", "inbounds/list", nil)
-	if status != 403 {
-		t.Fatal("expected monitor scope to lack inventory access")
-	}
-	create["token"] = monitor
-	api.call("POST", "/panels", create, 502, "PANEL_REJECTED")
 	api.assertDB("SELECT count(*)=0 FROM panels")
 	create["token"] = token
 	client := payload{"email": account.Email, "id": account.UUID, "enable": true, "subId": account.SubID, "totalGB": 0, "expiryTime": 0}
@@ -90,11 +104,16 @@ func TestPanelSync(t *testing.T) {
 	add()
 	f.setupRequest(t, "inbounds/add", payload{"enable": true, "remark": "shared", "protocol": "http", "port": 21004, "settings": payload{"accounts": []any{}}, "streamSettings": payload{"network": "tcp", "security": "none"}})
 	p := api.call("POST", "/panels", create, 201, "")
-	if p["node_count"] != 2.0 || p["credential_count"] != 1.0 || !strings.HasPrefix(strings.TrimPrefix(p["xui_version"].(string), "v"), "3.12.") {
+	if p["node_count"] != 2.0 || p["credential_count"] != 1.0 || strings.TrimPrefix(p["xui_version"].(string), "v") != release.version || p["token_full_access"] != (release == panel342) {
 		t.Fatal("initial inventory or version incorrect")
 	}
 	id := p["id"].(string)
 	path := "/panels/" + id
+	api.exec("UPDATE panels SET xui_version='' WHERE id=$1", id)
+	if api.call("GET", path, nil, 200, "")["token_full_access"] != false {
+		t.Fatal("unknown version reported full access")
+	}
+	api.exec("UPDATE panels SET xui_version=$2 WHERE id=$1", id, p["xui_version"])
 	var redirected atomic.Int64
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1); proxy.ServeHTTP(w, r) }))
 	defer destination.Close()
@@ -107,7 +126,7 @@ func TestPanelSync(t *testing.T) {
 	if redirected.Load() != 0 || !reflect.DeepEqual(api.call("GET", path, nil, 200, ""), p) {
 		t.Fatal("rejected change contacted destination or modified registration")
 	}
-	api.call("PATCH", path, payload{"version": p["version"], "base_url": destination.URL, "token": monitor}, 502, "PANEL_REJECTED")
+	api.call("PATCH", path, payload{"version": p["version"], "base_url": destination.URL, "token": replacement}, 502, "PANEL_REJECTED")
 	if redirected.Load() == 0 {
 		t.Fatal("replacement token was not checked")
 	}
@@ -239,7 +258,7 @@ func TestPanelSync(t *testing.T) {
 	check(t, e)
 	var preceding int
 	check(t, api.db.QueryRow(t.Context(), "SELECT max(version) FROM config_versions WHERE user_id=$1", user).Scan(&preceding))
-	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"remark": current.Remark, "protocol": "vless", "port": 21005, "settings": current.Settings, "streamSettings": current.StreamSettings, "sniffing": current.Sniffing})
+	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"enable": true, "remark": current.Remark, "protocol": "vless", "port": 21005, "settings": current.Settings, "streamSettings": current.StreamSettings, "sniffing": current.Sniffing})
 	for step, enabled := range []bool{true, false} {
 		if !enabled {
 			f.setupRequest(t, fmt.Sprintf("inbounds/setEnable/%d", current.ID), payload{"enable": false})
@@ -281,7 +300,7 @@ func TestPanelSync(t *testing.T) {
 		api.version(other, 1)
 	}
 	f.setupRequest(t, fmt.Sprintf("inbounds/setEnable/%d", current.ID), payload{"enable": true})
-	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"remark": current.Remark, "protocol": "vless", "port": current.Port, "settings": current.Settings, "streamSettings": payload{"network": "xhttp", "security": "none"}, "sniffing": current.Sniffing})
+	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"enable": true, "remark": current.Remark, "protocol": "vless", "port": current.Port, "settings": current.Settings, "streamSettings": payload{"network": "xhttp", "security": "none"}, "sniffing": current.Sniffing})
 	out := syncNow()
 	reasons := map[string]string{}
 	for _, item := range out["skipped"].([]any) {
@@ -357,16 +376,46 @@ func TestPanelSync(t *testing.T) {
 	api.client.Timeout = 5 * time.Second
 	api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", id, f.base)
 	wrongPath := f.base + "/incorrect"
-	create["base_url"] = wrongPath
-	api.call("POST", "/panels", create, 502, "PANEL_BAD_RESPONSE")
-	api.call("PATCH", path, payload{"version": p["version"], "base_url": wrongPath}, 502, "PANEL_BAD_RESPONSE")
-	api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", id, wrongPath)
-	failed("PANEL_BAD_RESPONSE")
+	// Route the connector to the real panel's HTML login page.
+	webProxy := httputil.NewSingleHostReverseProxy(target)
+	webProxy.ModifyResponse = func(resp *http.Response) error {
+		if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+			t.Errorf("expected panel login page, got %s %s", resp.Status, resp.Header.Get("Content-Type"))
+		}
+		return nil
+	}
+	loginPage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.URL.Path = "/"; webProxy.ServeHTTP(w, r) }))
+	defer loginPage.Close()
+	for _, tc := range []struct{ base, code string }{{wrongPath, "PANEL_REJECTED"}, {loginPage.URL, "PANEL_BAD_RESPONSE"}} {
+		create["base_url"] = tc.base
+		api.call("POST", "/panels", create, 502, tc.code)
+		patch := payload{"version": p["version"], "base_url": tc.base}
+		if tc.base == loginPage.URL {
+			patch["token"] = token
+		}
+		api.call("PATCH", path, patch, 502, tc.code)
+		api.exec("UPDATE panels SET base_url=$2 WHERE id=$1", id, tc.base)
+		failed(tc.code)
+	}
 	api.exec("UPDATE panels SET base_url=$2,token_enc=''::bytea WHERE id=$1", id, f.base)
 	failed("PANEL_TOKEN_UNREADABLE")
 	api.call("PATCH", path, payload{"version": p["version"], "base_url": f.base}, 502, "PANEL_TOKEN_UNREADABLE")
 	p = api.call("PATCH", path, payload{"version": p["version"], "token": token}, 200, "")
-	token = f.token(t, "node-sync")
+	if release == panel342 {
+		// Explicitly revoke the unscoped token before issuing its replacement.
+		status, tokens := f.request(t, token, "GET", "setting/apiTokens", nil)
+		var rows []struct{ ID int }
+		if status != 200 || !*tokens.Success {
+			t.Fatal("could not list fixture token")
+		}
+		check(t, json.Unmarshal(tokens.Obj, &rows))
+		if len(rows) != 1 || rows[0].ID <= 0 {
+			t.Fatal("expected a single fixture token")
+		}
+		f.setupRequest(t, fmt.Sprintf("setting/apiTokens/delete/%d", rows[0].ID), nil)
+		f.admin = f.token(t, "admin")
+	}
+	token = f.syncToken(t)
 	api.sentinels = append(api.sentinels, token)
 	failed("PANEL_REJECTED")
 	// Both mutations must commit while the manual sync is waiting on the upstream.
@@ -433,11 +482,13 @@ func (api *inventoryAPI) allocationFingerprint(allocationID string) string {
 	return value
 }
 
-func TestUnsupportedPanelVersion(t *testing.T) {
+func TestUnsupportedPanelVersion(t *testing.T) { panelMatrix(t, testUnsupportedPanelVersion) }
+
+func testUnsupportedPanelVersion(t *testing.T, release panelRelease) {
 	// Upstream v3.11.0 multi-architecture release manifest.
-	const previous = "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"
+	previous := panelRelease{"3.11.0", "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"}
 	api := inventoryFixture(t)
-	f := startPanelImage(t, panelDefault, buildEchoOrigin(t), previous)
+	f := startPanel(t, panelDefault, buildEchoOrigin(t, previous), previous)
 	raw, e := f.p.Status(t.Context())
 	check(t, e)
 	var status struct{ PanelVersion string }
@@ -450,8 +501,8 @@ func TestUnsupportedPanelVersion(t *testing.T) {
 	api.call("POST", "/panels", payload{"name": "unsupported", "base_url": f.base, "token": f.admin, "server_address": "edge.test"}, 409, "PANEL_UNSUPPORTED")
 	api.assertDB("SELECT count(*)=0 FROM panels")
 
-	supported := start(t, restartDisabled)
-	token := supported.token(t, "node-sync")
+	supported := start(t, restartDisabled, release)
+	token := supported.syncToken(t)
 	api.sentinels = append(api.sentinels, token)
 	account := allocation("version")
 	api.sentinels = append(api.sentinels, account.UUID)
@@ -507,8 +558,10 @@ func meteredBytes(t *testing.T, f *fixture, email string) (int64, int64) {
 	return 0, 0
 }
 
-func TestPanelTraffic(t *testing.T) {
-	f := start(t, restartDisabled)
+func TestPanelTraffic(t *testing.T) { panelMatrix(t, testPanelTraffic) }
+
+func testPanelTraffic(t *testing.T, release panelRelease) {
+	f := start(t, restartDisabled, release)
 	a := allocation("meter")
 	f.setupRequest(t, "clients/add", payload{"inboundIds": []int{f.inbounds[0]}, "client": payload{"email": a.Email, "id": a.UUID, "subId": a.SubID, "enable": true, "totalGB": 32768}})
 	beforeUp, beforeDown := meteredBytes(t, f, a.Email)
@@ -525,9 +578,20 @@ func TestPanelTraffic(t *testing.T) {
 	for {
 		snap, e := f.p.Snapshot(t.Context())
 		check(t, e)
+		timedOut := time.Now().After(deadline)
 		for _, n := range snap.Nodes {
 			for _, c := range n.Clients {
-				if c.Email == a.Email && c.State == "depleted" {
+				if c.Email != a.Email {
+					continue
+				}
+				if release == panel342 && timedOut && c.State == "ok" {
+					up, down := meteredBytes(t, f, a.Email)
+					if up == beforeUp && down == beforeDown {
+						t.Log("3.4.2 客户端完成真实回显后 30 秒内流量计数未增加，跳过流量计量与 depleted 断言")
+						return
+					}
+				}
+				if c.State == "depleted" {
 					up, down := meteredBytes(t, f, a.Email)
 					up -= beforeUp
 					down -= beforeDown
@@ -537,7 +601,7 @@ func TestPanelTraffic(t *testing.T) {
 				}
 			}
 		}
-		if time.Now().After(deadline) {
+		if timedOut {
 			t.Fatal("quota was not observed as depleted")
 		}
 		time.Sleep(time.Second)

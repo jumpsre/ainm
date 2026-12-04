@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +21,19 @@ import (
 	"github.com/jumpsre/ainm/services/api/xui"
 )
 
-const image = "ghcr.io/mhsanaei/3x-ui@sha256:5c7afa4188dcc2220b3f8a19993b0a8c8f9ff1804803259d3dad2595bc7c9ed5"
+type panelRelease struct {
+	version, image string
+}
+
+var panel342 = panelRelease{"3.4.2", "ghcr.io/mhsanaei/3x-ui@sha256:329688a8b48a3979044db4162425935642137ecfba325e83bb811ae4b2800beb"}
+var panel312 = panelRelease{"3.12.0", "ghcr.io/mhsanaei/3x-ui@sha256:5c7afa4188dcc2220b3f8a19993b0a8c8f9ff1804803259d3dad2595bc7c9ed5"}
+
+func panelMatrix(t *testing.T, run func(*testing.T, panelRelease)) {
+	t.Helper()
+	for _, release := range []panelRelease{panel342, panel312} {
+		t.Run(release.version, func(t *testing.T) { run(t, release) })
+	}
+}
 
 func check(t *testing.T, err error) {
 	t.Helper()
@@ -57,6 +71,7 @@ func dockerOutput(t *testing.T, ctx context.Context, args ...string) string {
 }
 
 type fixture struct {
+	release         panelRelease
 	id, base, admin string
 	ports           [2]string
 	inbounds        [2]int
@@ -80,9 +95,25 @@ func (f *fixture) logTail(t *testing.T) {
 	t.Logf("docker logs --tail 200 %s (%v)\n%s", f.id, err, out)
 }
 
+func (f *fixture) syncToken(t *testing.T) string {
+	t.Helper()
+	if f.release == panel342 {
+		return f.admin
+	}
+	return f.token(t, "node-sync")
+}
+
 func (f *fixture) token(t *testing.T, scope string) string {
 	t.Helper()
-	out := docker(t, "exec", f.id, "/app/x-ui", "setting", "-getApiToken", "-tokenName", "m0-"+scope, "-tokenScope", scope)
+	args := []string{"exec", f.id, "/app/x-ui", "setting", "-getApiToken"}
+	if f.release == panel342 {
+		if scope != "admin" {
+			t.Fatal("3.4.x only issues unscoped admin tokens")
+		}
+	} else {
+		args = append(args, "-tokenName", "m0-"+scope, "-tokenScope", scope)
+	}
+	out := docker(t, args...)
 	for _, line := range strings.Split(out, "\n") {
 		if s, ok := strings.CutPrefix(strings.TrimSpace(line), "apiToken:"); ok && strings.TrimSpace(s) != "" {
 			return strings.TrimSpace(s)
@@ -108,7 +139,11 @@ type response struct {
 func (f *fixture) request(t *testing.T, token, method, path string, body any) (int, response) {
 	t.Helper()
 	var r io.Reader
-	if body != nil {
+	contentType := "application/json"
+	if form, ok := body.(url.Values); ok {
+		contentType = "application/x-www-form-urlencoded"
+		r = strings.NewReader(form.Encode())
+	} else if body != nil {
 		b, e := json.Marshal(body)
 		check(t, e)
 		r = bytes.NewReader(b)
@@ -119,14 +154,14 @@ func (f *fixture) request(t *testing.T, token, method, path string, body any) (i
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	client := http.Client{Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, e := client.Do(req)
 	check(t, e)
 	defer res.Body.Close()
 	var v response
-	if res.StatusCode != 404 {
+	if res.StatusCode != http.StatusNotFound && res.StatusCode != http.StatusUnauthorized {
 		check(t, json.NewDecoder(res.Body).Decode(&v))
 		if v.Success == nil {
 			t.Fatal("missing success flag")
@@ -150,10 +185,18 @@ const (
 	restartDisabled
 )
 
-func buildEchoOrigin(t *testing.T) string {
+func buildEchoOrigin(t *testing.T, release panelRelease) string {
 	t.Helper()
-	docker(t, "pull", image)
-	arch := docker(t, "image", "inspect", "--format", "{{.Architecture}}", image)
+	args := []string{"image", "inspect", "--format", "{{.Architecture}}", release.image}
+	archBytes, err := exec.CommandContext(t.Context(), "docker", args...).Output()
+	var arch string
+	if err == nil {
+		arch = strings.TrimSpace(string(archBytes))
+		t.Logf("reusing local %s image %s", release.version, release.image)
+	} else {
+		docker(t, "pull", release.image)
+		arch = docker(t, args...)
+	}
 	binary := filepath.Join(t.TempDir(), "echo-origin")
 	build := exec.Command("go", "build", "-o", binary, "./testdata/echo")
 	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
@@ -163,34 +206,33 @@ func buildEchoOrigin(t *testing.T) string {
 	return binary
 }
 
-func startPanel(t *testing.T, mode restartMode, binary string) *fixture {
-	t.Helper()
-	return startPanelImage(t, mode, binary, image)
-}
-
-func startPanelImage(t *testing.T, mode restartMode, binary, release string) *fixture {
+func startPanel(t *testing.T, mode restartMode, binary string, release panelRelease) *fixture {
 	t.Helper()
 	// Initialize credentials before the panel starts listening. No host mounts.
 	const boot = `set -eu
-/app/x-ui migrate-db -restore /tmp/panel.sql -out /etc/x-ui/x-ui.db
+if [ -f /tmp/panel.sql ]; then
+  /app/x-ui migrate-db -restore /tmp/panel.sql -out /etc/x-ui/x-ui.db
+fi
 /app/x-ui setting -username m0-admin -password "$(cat /proc/sys/kernel/random/uuid)" -port 2053 -webBasePath / | grep -F "Username and password updated successfully" >/dev/null
 /tmp/echo-origin &
 exec /app/DockerEntrypoint.sh`
 	// The daemon may create the container even if the CLI times out before returning its ID.
-	f := &fixture{id: "ainm-test-panel-" + nonce(16)}
+	f := &fixture{release: release, id: "ainm-test-panel-" + nonce(16)}
 	t.Cleanup(func() { docker(t, "rm", "-fv", f.id) })
-	docker(t, "create", "--name", f.id, "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", release, "-ec", boot)
+	docker(t, "create", "--name", f.id, "--entrypoint", "/bin/sh", "-e", "XUI_ENABLE_FAIL2BAN=false", "-p", "127.0.0.1::2053", "-p", "127.0.0.1::21001", "-p", "127.0.0.1::21002", release.image, "-ec", boot)
 	f.logOnFailure(t)
 	docker(t, "cp", binary, f.id+":/tmp/echo-origin")
-	seedPath := "testdata/panel.sql"
-	if mode == restartDisabled {
-		seed, err := os.ReadFile(seedPath)
-		check(t, err)
-		seed = append(seed, "INSERT INTO settings(key,value) VALUES ('restartXrayOnClientDisable','false');\n"...)
-		seedPath = filepath.Join(t.TempDir(), "panel.sql")
-		check(t, os.WriteFile(seedPath, seed, 0600))
+	if release != panel342 {
+		seedPath := "testdata/panel.sql"
+		if mode == restartDisabled {
+			seed, err := os.ReadFile(seedPath)
+			check(t, err)
+			seed = append(seed, "INSERT INTO settings(key,value) VALUES ('restartXrayOnClientDisable','false');\n"...)
+			seedPath = filepath.Join(t.TempDir(), "panel.sql")
+			check(t, os.WriteFile(seedPath, seed, 0600))
+		}
+		docker(t, "cp", seedPath, f.id+":/tmp/panel.sql")
 	}
-	docker(t, "cp", seedPath, f.id+":/tmp/panel.sql")
 	docker(t, "start", f.id)
 	f.base = "http://" + f.address(t, 2053)
 	for i := range f.ports {
@@ -214,11 +256,30 @@ exec /app/DockerEntrypoint.sh`
 	var e error
 	f.p, e = xui.New(f.base, f.admin)
 	check(t, e)
-	_, e = f.p.Status(context.Background())
-	check(t, e)
-	if release != image {
+	// 3.4.2 starts listening before its background sampler publishes the
+	// first server/status object. Wait for the connector to read that object.
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	for {
+		_, err := f.p.Status(ctx)
+		if err == nil {
+			break
+		}
+		if release != panel342 || !errors.Is(err, xui.ErrResponse) {
+			t.Fatalf("reading initial panel status: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("panel did not publish initial status: %v", err)
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	if release != panel342 && release != panel312 {
 		return f
 	} // Only status and bearer authentication are needed from older releases.
+	if release == panel342 {
+		configureFreshPanel(t, f, mode)
+	}
 	var settings struct {
 		Restart *bool `json:"restartXrayOnClientDisable"`
 	}
@@ -232,14 +293,38 @@ exec /app/DockerEntrypoint.sh`
 	return f
 }
 
-func start(t *testing.T, mode restartMode) *fixture {
+// Retain the fresh panel's native stats and policy configuration. Its default
+// routing blocks loopback, so restrict proxy egress to the test echo server.
+func configureFreshPanel(t *testing.T, f *fixture, mode restartMode) {
 	t.Helper()
-	return startWithEcho(t, mode, buildEchoOrigin(t))
+	var wrapper string
+	check(t, json.Unmarshal(f.setupRequest(t, "xray/", nil), &wrapper))
+	var config struct {
+		Template map[string]json.RawMessage `json:"xraySetting"`
+	}
+	check(t, json.Unmarshal([]byte(wrapper), &config))
+	if config.Template == nil {
+		t.Fatal("panel omitted Xray template")
+	}
+	config.Template["routing"] = json.RawMessage(`{"rules":[
+		{"type":"field","inboundTag":["api"],"outboundTag":"api"},
+		{"type":"field","ip":["127.0.0.1"],"port":"18080","outboundTag":"direct"},
+		{"type":"field","network":"tcp,udp","outboundTag":"blocked"}
+	]}`)
+	template, err := json.Marshal(config.Template)
+	check(t, err)
+	f.setupRequest(t, "xray/update", url.Values{"xraySetting": {string(template)}})
+	if mode == restartDisabled {
+		var settings map[string]json.RawMessage
+		check(t, json.Unmarshal(f.setupRequest(t, "setting/all", nil), &settings))
+		settings["restartXrayOnClientDisable"] = json.RawMessage("false")
+		f.setupRequest(t, "setting/update", settings)
+	}
 }
 
-func startWithEcho(t *testing.T, mode restartMode, binary string) *fixture {
+func start(t *testing.T, mode restartMode, release panelRelease) *fixture {
 	t.Helper()
-	f := startPanel(t, mode, binary)
+	f := startPanel(t, mode, buildEchoOrigin(t, release), release)
 	for i := range f.ports {
 		f.setupRequest(t, "inbounds/add", map[string]any{
 			"enable": true, "remark": fmt.Sprintf("m0-%d", i), "port": 21001 + i, "protocol": "vless",

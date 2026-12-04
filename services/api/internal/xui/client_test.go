@@ -29,10 +29,10 @@ func TestDecodeErrors(t *testing.T) {
 		body string
 		want error
 	}{
-		{401, "", ErrAuth}, {403, "", ErrForbidden}, {404, "", ErrPanel}, {503, "", ErrPanel},
+		{401, "", ErrAuth}, {403, "", ErrForbidden}, {404, "", ErrAuth}, {503, "", ErrPanel},
 		{200, `{"success":false,"msg":"Fetch (record not found)"}`, ErrMissing},
 		{200, `{"success":false,"msg":"invalid request"}`, ErrPanel},
-		{200, `{}`, ErrResponse}, {200, `{"success":true,"obj":null}`, ErrResponse}, {200, `{"success":true,"obj":{"settings":"{"}}`, ErrResponse},
+		{200, "<html></html>", ErrResponse}, {200, "{", ErrResponse}, {200, `{}`, ErrResponse}, {200, `{"success":true,"obj":null}`, ErrResponse}, {200, `{"success":true,"obj":{"settings":"{"}}`, ErrResponse},
 	} {
 		var v Inbound
 		if err := decode(c.code, strings.NewReader(c.body), &v); !errors.Is(err, c.want) {

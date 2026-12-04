@@ -14,7 +14,7 @@ import (
 )
 
 var ErrVersion = errors.New("unsupported panel version")
-var supportedVersion = regexp.MustCompile(`^v?3\.12\.[0-9]+$`)
+var supportedVersion = regexp.MustCompile(`^v?3\.(4|12)\.[0-9]+$`)
 
 type Snapshot struct {
 	Version string

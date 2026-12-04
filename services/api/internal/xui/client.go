@@ -73,7 +73,7 @@ func (p *Panel) get(ctx context.Context, path string, dst any) error {
 
 func decode(status int, r io.Reader, dst any) error {
 	switch status {
-	case 401:
+	case http.StatusUnauthorized, http.StatusNotFound:
 		return ErrAuth
 	case 403:
 		return ErrForbidden

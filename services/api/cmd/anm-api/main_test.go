@@ -237,7 +237,7 @@ func TestAdminRouteContract(t *testing.T) {
 	if err = yaml.Unmarshal(raw, &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Info.Version != "1.2.0-m2b" {
+	if spec.Info.Version != "1.3.0-m2c" {
 		t.Fatalf("unexpected contract version %q", spec.Info.Version)
 	}
 	router, err := apiRouter(nil, config.Service{})
