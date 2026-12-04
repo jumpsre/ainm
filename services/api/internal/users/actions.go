@@ -6,16 +6,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
 	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/httpx"
 )
-
-func revokeSessions(r *request, column string, id uuid.UUID, reason string) error {
-	_, err := r.Tx.Exec(r, "UPDATE user_sessions SET revoked_at=now(),revoke_reason=$2 WHERE "+column+"=$1 AND revoked_at IS NULL", id, reason)
-	return err
-}
 
 func userAction(action string) auth.Handler {
 	return func(r *request) (any, error) {
@@ -77,7 +71,11 @@ func userAction(action string) auth.Handler {
 			return nil, err
 		}
 		if action != "enable" {
-			if err = revokeSessions(r, "user_id", id, "user."+action); err != nil {
+			cause := "admin"
+			if action == "disable" {
+				cause = "account_disabled"
+			}
+			if err = db.RevokeClientSessions(r, r.Tx, "user", id, nil, cause, r.Now); err != nil {
 				return nil, err
 			}
 		}
@@ -129,7 +127,11 @@ func deviceAction(action string) auth.Handler {
 			return nil, err
 		}
 		if action != "enable" {
-			if err = revokeSessions(r, "device_id", id, "device."+action); err != nil {
+			cause := "device_disabled"
+			if action == "unbind" {
+				cause = "device_unbound"
+			}
+			if err = db.RevokeClientSessions(r, r.Tx, "device", id, nil, cause, r.Now); err != nil {
 				return nil, err
 			}
 		}

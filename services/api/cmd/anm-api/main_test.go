@@ -91,8 +91,18 @@ func TestPostgresLifecycle(t *testing.T) {
 		return list
 	}
 	expected := strings.Fields("admin_recovery_codes admin_roles admin_sessions admins audit_logs config_versions devices idempotency_keys ip_allocations ip_resources login_logs nodes panels policies proxy_credentials roles schema_migrations settings user_sessions users")
+	allTables := append(slices.Clone(expected), "client_signing_keys", "rotated_refresh_tokens", "refresh_challenges")
+	slices.Sort(allTables)
+	checkClientStep := func() {
+		t.Helper()
+		if got := tables(); !slices.Equal(got, allTables) {
+			t.Fatalf("client identity migration: %v", got)
+		}
+		migrate("down")
+	}
 	migrate("up")
 	migrate("up")
+	checkClientStep()
 	if got := tables(); !slices.Equal(got, expected) {
 		t.Fatalf("tables after up: %v", got)
 	}
@@ -110,9 +120,11 @@ func TestPostgresLifecycle(t *testing.T) {
 		}
 	}
 	migrate("up")
+	checkClientStep()
 	if got := tables(); !slices.Equal(got, expected) {
 		t.Fatalf("tables after re-up: %v", got)
 	}
+	migrate("up")
 	// Use a real non-owner login with only membership in the app role.
 	password := rand.Text()
 	execSQL(t, owner, "CREATE ROLE test_service LOGIN PASSWORD '"+password+"' IN ROLE anm_app")

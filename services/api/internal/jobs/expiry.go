@@ -75,7 +75,7 @@ func Expire(ctx context.Context, pool *pgxpool.Pool, clock func() time.Time) err
 				return err
 			}
 			if tag.RowsAffected() > 0 {
-				if _, err = tx.Exec(ctx, `UPDATE user_sessions SET revoked_at=$2,revoke_reason='user.expire' WHERE user_id=$1 AND revoked_at IS NULL`, id, now); err != nil {
+				if err = db.RevokeClientSessions(ctx, tx, "user", id, nil, "account_expired", now); err != nil {
 					return err
 				}
 				if err = event("user", "user.expire", id, "expired"); err != nil {

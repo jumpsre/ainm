@@ -14,6 +14,7 @@ type Service struct {
 	Secrets             *secret.Envelope
 	CookieSecure        bool
 	TrustedProxies      []string
+	AccessTokenSeconds  int
 }
 
 func DatabaseURL() (string, error) {
@@ -34,6 +35,13 @@ func Load() (Service, error) {
 	c.Secrets, err = secret.Load(os.Getenv("ANM_MASTER_KEY_FILE"))
 	if err != nil {
 		return c, err
+	}
+	c.AccessTokenSeconds = 600
+	if raw, ok := os.LookupEnv("ANM_ACCESS_TOKEN_TTL_SECONDS"); ok {
+		c.AccessTokenSeconds, err = strconv.Atoi(raw)
+		if err != nil || c.AccessTokenSeconds < 1 || c.AccessTokenSeconds > 600 {
+			return c, errors.New("ANM_ACCESS_TOKEN_TTL_SECONDS must be an integer from 1 to 600")
+		}
 	}
 	c.Listen = os.Getenv("ANM_LISTEN")
 	if c.Listen == "" {

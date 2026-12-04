@@ -47,6 +47,9 @@ type Service struct {
 	passwordWorkers chan struct{}
 }
 
+// SetClock injects the request clock for deterministic integration tests.
+func (s *Service) SetClock(clock func() time.Time) { s.now = clock }
+
 type Admin struct {
 	ID          uuid.UUID  `json:"id"`
 	Username    string     `json:"username"`
@@ -67,6 +70,7 @@ func adminRecord(row pgx.Row) (Admin, error) {
 }
 
 type Request struct {
+	Now time.Time
 	context.Context
 	C               *gin.Context
 	Tx              pgx.Tx
@@ -164,7 +168,7 @@ func (s *Service) Protected(permission string, reauth bool, status int, h Handle
 func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handler) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
-		r := &Request{Context: c.Request.Context(), C: c}
+		r := &Request{Context: c.Request.Context(), C: c, Now: s.now().UTC()}
 		var body any
 		var err error
 		if stage == "public" {

@@ -144,5 +144,6 @@ func apiRouter(pool *pgxpool.Pool, cfg config.Service) (*gin.Engine, error) {
 	policy.Register(handler, sessions)
 	reporting.Register(handler, sessions)
 	settings.Register(handler, sessions)
-	return handler, nil
+	_, err = auth.RegisterClient(handler, pool, cfg, time.Now)
+	return handler, err
 }

@@ -67,6 +67,7 @@ func dbError(err error) error {
 
 func record(r *request, source, predicate string, args ...any) (json.RawMessage, error) {
 	var body json.RawMessage
-	err := r.Tx.QueryRow(r, "SELECT row_to_json(v) FROM ("+source+" WHERE "+predicate+") v", args...).Scan(&body)
+	query, args := viewArgs(r, "SELECT row_to_json(v) FROM ("+source+" WHERE "+predicate+") v", args...)
+	err := r.Tx.QueryRow(r, query, args...).Scan(&body)
 	return body, dbError(err)
 }

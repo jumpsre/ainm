@@ -22,10 +22,19 @@ const userList = `SELECT u.id,u.username,u.email,u.display_name,u.status,u.disab
  u.note,u.version,u.created_at,u.last_login_at FROM users u`
 
 const deviceList = `SELECT d.id,d.user_id,u.username,d.name,d.os,d.arch,d.client_version,d.status,
- (d.status='active' AND u.status='active' AND coalesce(d.last_seen_at>=now()-interval '5 minutes',false)) AS online,
+ (d.status='active' AND u.status='active' AND coalesce(d.last_seen_at>=request_time-interval '5 minutes',false)) AS online,
  d.last_seen_at,d.created_at FROM devices d JOIN users u ON u.id=d.user_id`
 
 const allocationList = allocation.Projection
+
+// Bind the same request instant for every row in an administrative device view.
+func viewArgs(r *request, query string, args ...any) (string, []any) {
+	if strings.Contains(query, "request_time") {
+		query = strings.ReplaceAll(query, "request_time", "$"+strconv.Itoa(len(args)+1)+"::timestamptz")
+		args = append(args, r.Now)
+	}
+	return query, args
+}
 
 func getUser(r *request) (any, error) {
 	id, err := target(r)
@@ -50,7 +59,8 @@ func children(source string) auth.Handler {
 		if source == allocationList {
 			query += " AND v.status IN ('active','revoking','revoked','expired')"
 		}
-		rows, err := r.Tx.Query(r, query+" ORDER BY v.id DESC", id)
+		query, args := viewArgs(r, query+" ORDER BY v.id DESC", id)
+		rows, err := r.Tx.Query(r, query, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -88,7 +98,8 @@ func page(source string) auth.Handler {
 			cursor = &id
 		}
 		query := "SELECT v.id,row_to_json(v) FROM (" + source + ") v WHERE ($1='' OR v.status=$1) AND (strpos(lower(v.username),lower($2))>0 OR " + search + ") AND ($3::uuid IS NULL OR v.id<$3) ORDER BY v.id DESC LIMIT $4"
-		rows, err := r.Tx.Query(r, query, status, term, cursor, size+1)
+		query, args := viewArgs(r, query, status, term, cursor, size+1)
+		rows, err := r.Tx.Query(r, query, args...)
 		if err != nil {
 			return nil, err
 		}
