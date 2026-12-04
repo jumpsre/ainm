@@ -284,15 +284,18 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
 
   // What came from the panel is shown as such and cannot be changed here.
   await open("Nodes");
-  // The source column is left out at the width of a phone; there the disabled buttons still say where the node comes from.
-  if (!phone) await expect(page.getByRole("row").filter({ hasText: synced.inbound }).filter({ hasText: synced.panel }).getByText("3x-ui")).toBeVisible();
+  // Where the node comes from is shown at every width: in its column, or on a phone in the name cell.
+  // Each is in the row twice, one copy hidden by CSS; exactly one may be visible.
+  const nodeRow = page.getByRole("row").filter({ hasText: synced.inbound });
+  await expect(nodeRow.getByText("3x-ui", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(nodeRow.getByText(synced.panel, { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toBeDisabled();
   await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toHaveAccessibleDescription("This node is synchronised from a 3x-ui panel and is changed there.");
   await expect(page.getByRole("button", { name: `Delete ${synced.inbound}` })).toBeDisabled();
   await open("Credentials");
   const clientRow = page.getByRole("row").filter({ hasText: client.email });
-  if (!phone) await expect(clientRow.getByText("Working")).toBeVisible();
-  else await expect(clientRow).toBeVisible();
+  // Its state on the panel is shown at every width, phone included.
+  await expect(clientRow.getByText("Working", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toBeDisabled();
   await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toHaveAccessibleDescription("This credential is synchronised from the proxy panel and is changed there.");
   await expect(page.getByRole("button", { name: `Delete ${client.email}` })).toBeDisabled();
@@ -351,6 +354,9 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   expect(freed.status, "the IP is released by the synchronisation").toBe("available");
   const releasedBySync = (await api(`/allocations?ip_id=${freed.id}`)).items[0];
   expect([releasedBySync.status, releasedBySync.upstream_disabled_confirmed_by]).toEqual(["revoked", "sync"]);
+  // The credential now shows as disabled on the panel, at every width.
+  await open("Credentials");
+  await expect(page.getByRole("row").filter({ hasText: client.email }).getByText("Disabled", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await scan(page, "allocations after the synchronisation");
 
   // Switch the panel off, so the next layout's run sees only its own panel.
