@@ -176,7 +176,13 @@ func startTunnel(t *testing.T, proxy map[string]any) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	m, err := mihomo.Start(ctx, "", mihomo.Config{Mode: "rule", Rules: []string{"MATCH,REJECT"}})
+	// Bootstrap a direct-mode controller. The payload below installs the real
+	// matrix outbound (including its fixture-specific certificate pin) and tunnel.
+	m, err := mihomo.Start(ctx, "", mihomo.Config{
+		Mode:      "direct",
+		DNS:       mihomo.DNS{EnhancedMode: "redir-host", Nameservers: []string{"127.0.0.1"}},
+		ProbeHost: "probe.test", Selected: "matrix-out", Allocations: []mihomo.Allocation{{ID: "matrix-out", Node: mihomo.Node{Protocol: "http", Server: "127.0.0.1", Port: 18080}}},
+	})
 	check(t, err)
 	t.Cleanup(func() { check(t, m.Stop()) })
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
