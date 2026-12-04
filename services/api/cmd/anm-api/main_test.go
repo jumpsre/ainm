@@ -96,6 +96,13 @@ func TestPostgresLifecycle(t *testing.T) {
 	if got := tables(); !slices.Equal(got, expected) {
 		t.Fatalf("tables after up: %v", got)
 	}
+	migrate("down")
+	var hasSyncSeq bool
+	err = owner.QueryRow(ctx, `SELECT EXISTS (SELECT FROM information_schema.columns
+ WHERE table_schema='public' AND table_name='panels' AND column_name='sync_seq')`).Scan(&hasSyncSeq)
+	if err != nil || hasSyncSeq {
+		t.Fatalf("sync_seq after rollback: exists=%t, err=%v", hasSyncSeq, err)
+	}
 	for _, count := range []int{len(expected), len(expected) - 1, len(expected) - 1, len(expected) - 1, 14, 10, 0} {
 		migrate("down")
 		if got := tables(); len(got) != count {

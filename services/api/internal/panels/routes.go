@@ -45,7 +45,8 @@ func (s service) manualObservation(r *auth.Request, p panel, canRetry bool) auth
 		o := s.observe(r, p)
 		return func(r *auth.Request) (any, error) {
 			out, err := s.finish(r, r.Tx, p, o, r.C.GetString(httpx.RequestIDHeader))
-			if errors.Is(err, errOvertaken) {
+			var conflict overtaken
+			if errors.As(err, &conflict) {
 				if canRetry {
 					// Give the second 20-second panel read and its commit the
 					// same response window as the initial attempt.
@@ -53,6 +54,7 @@ func (s service) manualObservation(r *auth.Request, p panel, canRetry bool) auth
 					if err := controller.SetWriteDeadline(time.Now().Add(30 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 						return nil, err
 					}
+					p.SyncSeq = conflict.currentSeq
 					return s.manualObservation(r, p, false), nil
 				}
 				return nil, auth.Problem(409, "VERSION_CONFLICT")
@@ -99,11 +101,11 @@ func get(r *auth.Request) (any, error) {
 	return view(r, id)
 }
 
-const panelColumns = "id,name,base_url,token_enc,server_address,note,enabled,version"
+const panelColumns = "id,name,base_url,token_enc,server_address,note,enabled,version,sync_seq"
 
 func scan(row pgx.Row) (panel, error) {
 	var p panel
-	e := row.Scan(&p.ID, &p.Name, &p.Base, &p.Token, &p.Address, &p.Note, &p.Enabled, &p.Version)
+	e := row.Scan(&p.ID, &p.Name, &p.Base, &p.Token, &p.Address, &p.Note, &p.Enabled, &p.Version, &p.SyncSeq)
 	return p, e
 }
 func withPanel(lock bool, h func(*auth.Request, panel) (any, error)) auth.Handler {

@@ -23,7 +23,7 @@ type panel struct {
 	Name, Base, Address, Note string
 	Token                     []byte
 	Enabled                   bool
-	Version                   int64
+	Version, SyncSeq          int64
 }
 type result struct {
 	OK       bool                 `json:"ok"`
@@ -83,14 +83,15 @@ func (s service) observe(ctx context.Context, p panel) observation {
 	return observation{started, snap, err}
 }
 
-var errOvertaken = errors.New("observation overtaken by another sync")
+type overtaken struct{ currentSeq int64 }
+
+func (overtaken) Error() string { return "observation overtaken by another sync" }
 
 func (s service) finish(ctx context.Context, tx pgx.Tx, p panel, o observation, requestID string) (result, error) {
 	r := result{Started: o.started, Details: []xui.SkippedInbound{}}
 	// Discard observations overtaken by configuration changes or another sync.
-	var version int64
-	var attempt *time.Time
-	e := tx.QueryRow(ctx, "SELECT version,last_attempt_at FROM panels WHERE id=$1 FOR UPDATE", p.ID).Scan(&version, &attempt)
+	var version, seq int64
+	e := tx.QueryRow(ctx, "SELECT version,sync_seq FROM panels WHERE id=$1 FOR UPDATE", p.ID).Scan(&version, &seq)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return r, missing
 	}
@@ -100,14 +101,14 @@ func (s service) finish(ctx context.Context, tx pgx.Tx, p panel, o observation, 
 	if version != p.Version {
 		return r, auth.Problem(409, "VERSION_CONFLICT")
 	}
-	if attempt != nil && attempt.After(o.started) {
-		return r, errOvertaken
+	if seq != p.SyncSeq {
+		return r, overtaken{currentSeq: seq}
 	}
 	if o.err != nil {
 		code := panelError(o.err)
 		r.Error = &code
 		r.Finished = time.Now().UTC()
-		_, e = tx.Exec(ctx, "UPDATE panels SET last_attempt_at=$2,last_sync_ok=false,last_sync_error=$3 WHERE id=$1", p.ID, r.Finished, code)
+		_, e = tx.Exec(ctx, "UPDATE panels SET sync_seq=sync_seq+1,last_attempt_at=$2,last_sync_ok=false,last_sync_error=$3 WHERE id=$1", p.ID, r.Finished, code)
 		return r, e
 	}
 	return s.apply(ctx, tx, p, o.snapshot, r, requestID)
@@ -210,7 +211,7 @@ func (s service) apply(ctx context.Context, tx pgx.Tx, p panel, snapshot xui.Sna
 			return r, e
 		}
 	}
-	_, e = tx.Exec(ctx, `UPDATE panels SET last_sync_at=$2,last_attempt_at=$2,last_sync_ok=true,last_sync_error=NULL,xui_version=$3,last_sync_skipped=$4 WHERE id=$1`, p.ID, r.Finished, snapshot.Version, r.Details)
+	_, e = tx.Exec(ctx, `UPDATE panels SET sync_seq=sync_seq+1,last_sync_at=$2,last_attempt_at=$2,last_sync_ok=true,last_sync_error=NULL,xui_version=$3,last_sync_skipped=$4 WHERE id=$1`, p.ID, r.Finished, snapshot.Version, r.Details)
 	return r, e
 }
 

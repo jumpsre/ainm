@@ -1,0 +1,1 @@
+ALTER TABLE panels ADD COLUMN sync_seq bigint NOT NULL DEFAULT 0;

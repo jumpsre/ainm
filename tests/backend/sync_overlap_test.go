@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+func (api *inventoryAPI) syncSequence(id string) int64 {
+	api.t.Helper()
+	var seq int64
+	check(api.t, api.db.QueryRow(api.t.Context(), "SELECT sync_seq FROM panels WHERE id=$1", id).Scan(&seq))
+	return seq
+}
+
 func TestPanelSyncOverlap(t *testing.T) { panelMatrix(t, testPanelSyncOverlap) }
 
 func testPanelSyncOverlap(t *testing.T, release panelRelease) {
@@ -113,18 +120,28 @@ func testPanelSyncOverlap(t *testing.T, release panelRelease) {
  WHERE n.panel_id=$1 AND c.upstream_email=$2 AND c.upstream_state='ok'`, id, email)
 	}
 
+	startSeq := api.syncSequence(id)
+	assertSeq := func(want int64) {
+		t.Helper()
+		if got := api.syncSequence(id); got != want {
+			t.Fatalf("sync sequence = %d, want %d", got, want)
+		}
+	}
+
 	// Immediate manual sync after registration, overtaken by the first due worker.
 	first := holdNext()
 	manual := startManual()
 	waitRead(first)
 	due(id)
 	waitScheduled(id)
+	assertSeq(startSeq + 1)
 	email := add("after-worker")
 	close(first.release)
 	if out := manual(200); out["ok"] != true || out["credentials_added"] != 1.0 {
 		t.Fatal("manual retry did not import the client added after the worker finished")
 	}
 	present(email)
+	assertSeq(startSeq + 2)
 
 	// Overtake both reads of a single request. The second winner imports
 	// a client absent from the delayed retry.
@@ -139,6 +156,7 @@ func testPanelSyncOverlap(t *testing.T, release panelRelease) {
 		return out
 	}
 	syncNow()
+	assertSeq(startSeq + 3)
 	retry := holdNext()
 	close(first.release)
 	waitRead(retry)
@@ -155,6 +173,7 @@ func testPanelSyncOverlap(t *testing.T, release panelRelease) {
 		api.assertDB("SELECT last_attempt_at=$2 FROM panels WHERE id=$1", id, stamp)
 	}
 	assertWinner(winner)
+	assertSeq(startSeq + 4)
 
 	// Reverse the ordering. The serial worker processing another due panel
 	// proves it finished handling its stale read before we inspect the winner.
@@ -169,4 +188,14 @@ func testPanelSyncOverlap(t *testing.T, release panelRelease) {
 	waitScheduled(marker)
 	present(email)
 	assertWinner(winner)
+	assertSeq(startSeq + 5)
+
+	// A clock rollback leaves the previous attempt in the future.
+	api.exec("UPDATE panels SET last_attempt_at=now()+interval '1 day' WHERE id=$1", id)
+	email = add("after-clock-rollback")
+	if out := syncNow(); out["credentials_added"] != 1.0 {
+		t.Fatal("manual sync after clock rollback did not import the new client")
+	}
+	present(email)
+	assertSeq(startSeq + 6)
 }

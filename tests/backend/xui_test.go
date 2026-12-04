@@ -357,7 +357,11 @@ func testPanelSync(t *testing.T, release panelRelease) {
 	api.call("PATCH", "/settings", payload{"sync_interval_seconds": 3600}, 200, "")
 	beforeFailure := api.allocationFingerprint(allocationID)
 	failed := func(code string) {
+		seq := api.syncSequence(id)
 		out := syncNow()
+		if got := api.syncSequence(id); got != seq+1 {
+			t.Fatalf("after %s, sync sequence = %d, want %d", code, got, seq+1)
+		}
 		latest := api.call("GET", path, nil, 200, "")
 		if out["ok"] != false || out["error"] != code || !reflect.DeepEqual(out["skipped"], []any{}) || latest["last_sync_error"] != code || !reflect.DeepEqual(latest["last_sync_skipped"], p["last_sync_skipped"]) || api.allocationFingerprint(allocationID) != beforeFailure {
 			t.Fatalf("failed sync did not preserve inventory or report %s", code)
