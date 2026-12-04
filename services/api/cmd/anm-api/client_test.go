@@ -25,6 +25,7 @@ import (
 	"github.com/jumpsre/ainm/services/api/internal/config"
 	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/httpx"
+	"github.com/jumpsre/ainm/services/api/internal/inventory"
 	"github.com/jumpsre/ainm/services/api/internal/secret"
 	"github.com/jumpsre/ainm/services/api/internal/users"
 	"github.com/jumpsre/ainm/services/api/testutil/testpg"
@@ -57,9 +58,12 @@ func TestClientIdentityRouteContract(t *testing.T) {
 			ids = append(ids, id)
 		}
 	}
-	for _, id := range strings.Fields("getSigningKeys login refreshChallenge refresh logout changePassword getMe heartbeat") {
-		if !slices.Contains(ids, id) {
-			t.Errorf("missing %s", id)
+	for _, methods := range spec.Paths {
+		for _, op := range methods {
+			id := op.ID
+			if !slices.Contains(ids, id) {
+				t.Errorf("missing %s", id)
+			}
 		}
 	}
 }
@@ -80,15 +84,16 @@ type clientFixture struct {
 	secrets               []string
 }
 
-func (f *clientFixture) start() {
+func (f *clientFixture) start() { f.startWithClock(func() time.Time { return f.clock }) }
+func (f *clientFixture) startWithClock(clock func() time.Time) {
 	router, err := httpx.Router(f.pool, nil)
 	if err != nil {
 		f.Fatal(err)
 	}
-	clock := func() time.Time { return f.clock }
 	sessions := auth.Register(router, f.pool, f.cfg)
 	sessions.SetClock(clock)
 	users.Register(router, sessions)
+	inventory.Register(router, sessions, f.cfg.Secrets)
 	if _, err = auth.RegisterClient(router, f.pool, f.cfg, clock); err != nil {
 		f.Fatal(err)
 	}
@@ -208,13 +213,13 @@ func (f *clientFixture) adminAction(path string, b doc, status int) doc {
 	return f.call("POST", "/admin/v1"+path, "cookie", b, status, "")
 }
 
-func TestClientIdentityPostgres(t *testing.T) {
+func newClientFixture(t *testing.T) *clientFixture {
 	instance := testpg.Start(t)
 	owner, err := db.Open(t.Context(), instance.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer owner.Close()
+	t.Cleanup(owner.Close)
 	if err = db.Migrate(t.Context(), owner, "up"); err != nil {
 		t.Fatal(err)
 	}
@@ -222,12 +227,12 @@ func TestClientIdentityPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer app.Close()
+	t.Cleanup(app.Close)
 	env, err := secret.New(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &clientFixture{T: t, pool: app, cfg: config.Service{Secrets: env, AccessTokenSeconds: 600}, clock: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), user: uuid.New(), password: rand.Text(), admin: rand.Text(), device: doc{"install_id": uuid.NewString(), "name": "Laptop", "os": "linux", "arch": "amd64", "client_version": "1"}}
+	f := &clientFixture{T: t, pool: app, cfg: config.Service{Secrets: env, AccessTokenSeconds: 600, StreamContext: t.Context(), APIHosts: []string{"api.test"}, ProbeHost: "localhost", ProbeURL: "http://localhost/", PingInterval: 20 * time.Millisecond}, clock: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), user: uuid.New(), password: rand.Text(), admin: rand.Text(), device: doc{"install_id": uuid.NewString(), "name": "Laptop", "os": "linux", "arch": "amd64", "client_version": "1"}}
 	writer, ginOut, ginErr := log.Writer(), gin.DefaultWriter, gin.DefaultErrorWriter
 	log.SetOutput(&f.logs)
 	gin.DefaultWriter = &f.logs
@@ -245,6 +250,10 @@ func TestClientIdentityPostgres(t *testing.T) {
 	f.csrf = base64.RawURLEncoding.EncodeToString(csrf[:])
 	ch := sha256.Sum256([]byte(f.csrf))
 	f.sql("INSERT INTO admin_sessions(id,admin_id,stage,session_hash,csrf_hash,expires_at) VALUES($1,$2,'authenticated',$3,$4,now()+interval '1 hour')", uuid.New(), id, hash[:], ch[:])
+	return f
+}
+func TestClientIdentityPostgres(t *testing.T) {
+	f := newClientFixture(t)
 	for _, phase := range []struct {
 		name string
 		run  func()

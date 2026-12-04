@@ -35,6 +35,12 @@ func Expire(ctx context.Context, pool *pgxpool.Pool, clock func() time.Time) err
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(1768043094)"); err != nil {
 			return err
 		}
+		if err := db.SetEventTime(ctx, tx, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM client_events WHERE created_at<$1", now.Add(-24*time.Hour)); err != nil {
+			return err
+		}
 		event := func(kind, action string, id uuid.UUID, status string) error {
 			key := id.String()
 			return audit.Write(ctx, tx, audit.Event{ActorType: "system", ActorName: "system", Action: action, ResourceType: kind, ResourceID: &key, After: &audit.Changes{Status: status}, RequestID: requestID, Result: "success"})
@@ -69,12 +75,14 @@ func Expire(ctx context.Context, pool *pgxpool.Pool, clock func() time.Time) err
 		if err != nil {
 			return err
 		}
+		var expiredUsers []uuid.UUID
 		for _, id := range users {
 			tag, err := tx.Exec(ctx, `UPDATE users SET processed_expiry=expires_at WHERE id=$1 AND expires_at<=$2 AND processed_expiry IS DISTINCT FROM expires_at`, id, now)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() > 0 {
+				expiredUsers = append(expiredUsers, id)
 				if err = db.RevokeClientSessions(ctx, tx, "user", id, nil, "account_expired", now); err != nil {
 					return err
 				}
@@ -93,11 +101,21 @@ func Expire(ctx context.Context, pool *pgxpool.Pool, clock func() time.Time) err
 				return err
 			}
 			for _, a := range allocs {
+				if _, err = tx.Exec(ctx, `INSERT INTO client_events(user_id,event,data) SELECT user_id,'allocation.revoked',jsonb_build_object('allocation_id',id,'reason',CASE WHEN revoke_reason='allocation.expire' THEN 'expired' ELSE 'user_retention' END) FROM ip_allocations WHERE id=$1`, a); err != nil {
+					return err
+				}
 				if err = event("allocation", "allocation.revoke", a, "revoking"); err != nil {
 					return err
 				}
 			}
+		}
+		for _, id := range users {
 			if err = db.BumpConfig(ctx, tx, id, "expiry"); err != nil {
+				return err
+			}
+		}
+		for _, id := range expiredUsers {
+			if _, err = tx.Exec(ctx, `INSERT INTO client_events(user_id,event,data) SELECT id,'account.expired',jsonb_build_object('expired_at',processed_expiry) FROM users WHERE id=$1`, id); err != nil {
 				return err
 			}
 		}

@@ -20,6 +20,8 @@ func TestLoadServiceConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("ANM_MASTER_KEY_FILE", path)
+	t.Setenv("ANM_CLIENT_API_HOSTS", "api.test")
+	t.Setenv("ANM_PROBE_URL", "https://probe.test/")
 	t.Setenv("ANM_DATABASE_URL", "postgres://localhost/example")
 	t.Setenv("ANM_TRUSTED_PROXIES", "")
 	t.Setenv("ANM_LISTEN", "")
@@ -53,6 +55,8 @@ func TestLoadServiceConfig(t *testing.T) {
 }
 
 func TestAccessTokenLifetime(t *testing.T) {
+	t.Setenv("ANM_CLIENT_API_HOSTS", "api.test")
+	t.Setenv("ANM_PROBE_URL", "https://probe.test/")
 	t.Setenv("ANM_DATABASE_URL", "postgres://localhost/test")
 	path := filepath.Join(t.TempDir(), "key")
 	if err := os.WriteFile(path, []byte(base64.StdEncoding.EncodeToString(make([]byte, 32))), 0600); err != nil {
@@ -78,6 +82,22 @@ func TestAccessTokenLifetime(t *testing.T) {
 		t.Setenv("ANM_ACCESS_TOKEN_TTL_SECONDS", v)
 		if _, err := Load(); err == nil {
 			t.Fatalf("accepted %q", v)
+		}
+	}
+}
+
+func TestControlPlaneConfig(t *testing.T) {
+	for _, tc := range []struct {
+		hosts, probe string
+		ok           bool
+	}{
+		{"API.Test, ::1", "https://Probe.TEST/", true}, {"api.test", "http://127.2.3.4:81", true}, {"api.test", "http://[::1]", true}, {"api.test", "http://LOCALHOST/", true},
+		{"", "https://p", false}, {"api.test", "", false}, {"api.test,", "https://p", false}, {"api.test:8080", "https://probe.test", false}, {"api.test", "https://API.test", false}, {"api.test", "http://remote.test", false}, {"api.test", "ftp://localhost", false}, {"api.test", "https://user@probe.test", false}, {"api.test", "https://probe.test:65536", false}, {"api.test", "https://probe.test/path", false},
+	} {
+		var cfg Service
+		err := cfg.controlPlane(tc.hosts, tc.probe)
+		if (err == nil) != tc.ok {
+			t.Errorf("%q %q: %v", tc.hosts, tc.probe, err)
 		}
 	}
 }

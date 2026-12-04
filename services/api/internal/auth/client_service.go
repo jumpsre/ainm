@@ -24,6 +24,8 @@ import (
 )
 
 type ClientService struct {
+	settings       config.Service
+	streams        *streamHub
 	quota          requestQuota
 	pool           *pgxpool.Pool
 	access, config signingKey
@@ -35,7 +37,7 @@ type ClientService struct {
 }
 
 func RegisterClient(router *gin.Engine, pool *pgxpool.Pool, cfg config.Service, clock func() time.Time) (*ClientService, error) {
-	s := &ClientService{pool: pool, now: clock, ttl: time.Duration(cfg.AccessTokenSeconds) * time.Second, workers: make(chan struct{}, 2)}
+	s := &ClientService{settings: cfg, pool: pool, now: clock, ttl: time.Duration(cfg.AccessTokenSeconds) * time.Second, workers: make(chan struct{}, 2)}
 	if pool != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -46,6 +48,11 @@ func RegisterClient(router *gin.Engine, pool *pgxpool.Pool, cfg config.Service, 
 	}
 	g := router.Group("/client/v1")
 	g.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() })
+	s.streams = newStreamHub(cfg.StreamContext, pool)
+	g.GET("/config", s.protected(false, s.getConfig))
+	g.GET("/events", s.protected(false, s.openStream))
+	g.POST("/config/ack", s.protected(false, s.ackConfig))
+	g.GET("/probe/config", s.protected(false, s.probeConfig))
 	g.GET("/signing-keys", s.keys)
 	g.POST("/auth/login", s.wrap(s.clientLogin))
 	g.POST("/auth/refresh/challenge", s.wrap(s.challenge))
@@ -71,6 +78,8 @@ type clientRequest struct {
 	details    gin.H
 	retryAfter time.Duration
 }
+type afterCommit func()
+
 type clientHandler func(*clientRequest) (any, error)
 
 func (s *ClientService) wrap(h clientHandler) gin.HandlerFunc {
@@ -103,6 +112,10 @@ func (s *ClientService) wrap(h clientHandler) gin.HandlerFunc {
 				e["details"] = r.details
 			}
 			c.JSON(denial.status, gin.H{"error": e})
+			return
+		}
+		if send, ok := body.(afterCommit); ok {
+			send()
 			return
 		}
 		if body == nil {
@@ -216,6 +229,12 @@ func (s *ClientService) protected(allowChange bool, h clientHandler) gin.Handler
 func (s *ClientService) clientLogout(r *clientRequest) (any, error) {
 	claims, err := s.verify(r.c.GetHeader("Authorization"), r.now)
 	if err != nil {
+		return nil, err
+	}
+	if _, err = r.tx.Exec(r, "SELECT id FROM users WHERE id=$1 FOR UPDATE", claims.User); err != nil {
+		return nil, err
+	}
+	if _, err = r.tx.Exec(r, "SELECT id FROM devices WHERE id=$1 FOR UPDATE", claims.Device); err != nil {
 		return nil, err
 	}
 	return nil, db.RevokeClientSessions(r, r.tx, "session", claims.Session, nil, "logout", r.now)

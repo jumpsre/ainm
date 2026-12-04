@@ -1,6 +1,6 @@
 # 单机部署
 
-在本目录执行命令。准备域名的 DNS 与 80、443 端口，设置 ADMIN_DOMAIN 和管理后台静态构建目录的绝对路径 ADMIN_DIST。默认 edge 子网为 172.28.71.0/24，Caddy 固定为 .2，API 固定为 .3。若与现有网络重叠，同时设置 EDGE_SUBNET、CADDY_IP、API_IP；API 仅信任 CADDY_IP 转发的来源地址。构建与运行所用基础镜像的版本和多架构摘要均已固定。
+在本目录执行命令。准备域名的 DNS 与 80、443 端口，分别设置管理域名 ADMIN_DOMAIN、客户端 API 域名 CLIENT_API_DOMAIN、出口探测域名 PROBE_DOMAIN，以及管理后台静态构建目录的绝对路径 ADMIN_DIST。默认 edge 子网为 172.28.71.0/24，Caddy 固定为 .2，API 固定为 .3。若与现有网络重叠，同时设置 EDGE_SUBNET、CADDY_IP、API_IP；API 仅信任 CADDY_IP 转发的来源地址。构建与运行所用基础镜像的版本和多架构摘要均已固定。
 
 ## 初始化
 

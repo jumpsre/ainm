@@ -23,3 +23,17 @@
   }
  }
 }
+
+{$CLIENT_API_DOMAIN} {
+ handle /client/v1/* {
+  reverse_proxy api:8080
+ }
+ handle {
+  respond 404
+ }
+}
+{$PROBE_DOMAIN} {
+ reverse_proxy probe:8081 {
+  header_up X-Forwarded-For {remote_host}
+ }
+}

@@ -41,7 +41,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && args[0] == "serve" {
 		return serve(ctx)
 	}
-	usage := errors.New("usage: anm-api serve | migrate up|down | admin create-superadmin [--username NAME]")
+	if len(args) == 1 && args[0] == "probe" {
+		return probe(ctx)
+	}
+	usage := errors.New("usage: anm-api serve | probe | migrate up|down | admin create-superadmin [--username NAME]")
 	if len(args) < 2 {
 		return usage
 	}
@@ -108,6 +111,7 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
+	cfg.StreamContext = ctx
 	handler, err := apiRouter(pool, cfg)
 	if err != nil {
 		return err
@@ -119,6 +123,9 @@ func serve(ctx context.Context) error {
 	go func() { defer close(panelDone); panels.Run(workerCtx, pool, cfg.Secrets) }()
 	defer func() { stopWorker(); <-workerDone; <-panelDone }()
 	server := http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
+	return runServer(ctx, &server)
+}
+func runServer(ctx context.Context, server *http.Server) error {
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	select {

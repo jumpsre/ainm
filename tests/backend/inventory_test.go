@@ -52,7 +52,7 @@ func inventoryFixture(t *testing.T) *inventoryAPI {
 	rand.Read(key)
 	keyfile := filepath.Join(dir, "master-key")
 	check(t, os.WriteFile(keyfile, []byte(base64.StdEncoding.EncodeToString(key)), 0600))
-	env := append(os.Environ(), "ANM_DATABASE_URL="+instance.URL, "ANM_MASTER_KEY_FILE="+keyfile, "ANM_LISTEN="+addr, "GIN_MODE=debug")
+	env := append(os.Environ(), "ANM_CLIENT_API_HOSTS=api.test", "ANM_PROBE_URL=https://probe.test/", "ANM_DATABASE_URL="+instance.URL, "ANM_MASTER_KEY_FILE="+keyfile, "ANM_LISTEN="+addr, "GIN_MODE=debug")
 	command := func(args ...string) *exec.Cmd { c := exec.Command(bin, args...); c.Env = env; return c }
 	check(t, command("migrate", "up").Run())
 	password, e := command("admin", "create-superadmin").Output()

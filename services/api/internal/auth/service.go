@@ -183,6 +183,9 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 			handler := h
 			run := func(tx pgx.Tx) error {
 				r.Tx = tx
+				if err := db.SetEventTime(r, tx, r.Now); err != nil {
+					return err
+				}
 				if err := s.authenticate(r, stage); err != nil {
 					return err
 				}

@@ -53,6 +53,8 @@ services:
       migrate: {condition: service_completed_successfully}
     environment:
       ANM_DATABASE_URL: postgres://anm_service@postgres/${ANM_DB_NAME:-anm}?sslmode=disable
+      ANM_CLIENT_API_HOSTS: ${CLIENT_API_DOMAIN:?set client API domain}
+      ANM_PROBE_URL: https://${PROBE_DOMAIN:?set probe domain}/
       ANM_MASTER_KEY_FILE: /run/secrets/master_key
       ANM_TRUSTED_PROXIES: ${CADDY_IP:-172.28.71.2}
     secrets: [db_api_password, master_key]
@@ -69,6 +71,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+  probe:
+    restart: unless-stopped
+    build: ../../services/api
+    command: ["probe"]
+    environment:
+      ANM_PROBE_LISTEN: ":8081"
+      ANM_TRUSTED_PROXIES: ${CADDY_IP:-172.28.71.2}
+    networks:
+      edge: {ipv4_address: "${PROBE_IP:-172.28.71.4}"}
+    read_only: true
   caddy:
     restart: unless-stopped
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -76,6 +88,8 @@ services:
       api: {condition: service_healthy}
     ports: ["80:80", "443:443"]
     environment:
+      CLIENT_API_DOMAIN: ${CLIENT_API_DOMAIN:?set client API domain}
+      PROBE_DOMAIN: ${PROBE_DOMAIN:?set probe domain}
       ADMIN_DOMAIN: ${ADMIN_DOMAIN:?set admin domain}
     networks:
       edge: {ipv4_address: "${CADDY_IP:-172.28.71.2}"}

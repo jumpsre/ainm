@@ -27,6 +27,8 @@ func TestComposeStartup(t *testing.T) {
 
 	secrets := filepath.Join(dir, "secrets")
 	t.Setenv("SECRETS_DIR", secrets)
+	t.Setenv("CLIENT_API_DOMAIN", "api.localhost")
+	t.Setenv("PROBE_DOMAIN", "probe.localhost")
 	t.Setenv("ADMIN_DOMAIN", ":80")
 	t.Setenv("ADMIN_DIST", dir+"/web")
 	t.Setenv("ANM_DB_NAME", "anm")
@@ -56,9 +58,13 @@ func TestComposeStartup(t *testing.T) {
 	t.Setenv("EDGE_SUBNET", fmt.Sprintf("%s%d/28", network, block))
 	t.Setenv("CADDY_IP", fmt.Sprintf("%s%d", network, block+2))
 	t.Setenv("API_IP", fmt.Sprintf("%s%d", network, block+3))
+	t.Setenv("PROBE_IP", fmt.Sprintf("%s%d", network, block+4))
 	overlay := filepath.Join(dir, "compose.test.yaml")
 	check(t, os.WriteFile(overlay, []byte(`services:
   caddy:
+    environment:
+      CLIENT_API_DOMAIN: http://api.localhost
+      PROBE_DOMAIN: http://probe.localhost
     ports: !override ["127.0.0.1::80"]
 `), 0600))
 	prefix := []string{"compose", "-p", name, "-f", filepath.Join(stack, "compose.yaml"), "-f", overlay}
@@ -111,6 +117,21 @@ func TestComposeStartup(t *testing.T) {
 		}
 	}
 	checkProxy()
+	for _, tc := range []struct{ host, path, key string }{{"api.localhost", "/client/v1/signing-keys", "keys"}, {"probe.localhost", "/", "ip"}} {
+		req, err := http.NewRequest("GET", "http://"+addr+tc.path, nil)
+		check(t, err)
+		req.Host = tc.host
+		req.Header.Set("X-Forwarded-For", "192.0.2.70")
+		resp, err := client.Do(req)
+		check(t, err)
+		var data map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&data)
+		resp.Body.Close()
+		check(t, err)
+		if resp.StatusCode != 200 || data[tc.key] == nil || data[tc.key] == "192.0.2.70" {
+			t.Fatalf("Caddy route for %s: %d", tc.host, resp.StatusCode)
+		}
+	}
 	api := id("api")
 	for _, service := range []string{"postgres", "api", "caddy"} {
 		if policy := docker("inspect", "-f", "{{.HostConfig.RestartPolicy.Name}}", id(service)); policy != "unless-stopped" {

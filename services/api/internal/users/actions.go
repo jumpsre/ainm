@@ -61,7 +61,8 @@ func userAction(action string) auth.Handler {
 			_, err = r.Tx.Exec(r, "UPDATE users SET status=$2,disabled_at=CASE WHEN $2='disabled' THEN now() END,disabled_reason=$3,version=version+1,updated_at=now() WHERE id=$1", id, after.Status, disabledReason)
 			after.Version++
 			if err == nil && action == "disable" {
-				_, err = r.Tx.Exec(r, `UPDATE ip_allocations SET status='revoking',is_default=false,revoked_by=$2,revoked_at=now(),revoke_reason=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND status='active' AND (SELECT user_ip_retention_days=0 FROM settings)`, id, r.Admin.ID, reason)
+				_, err = r.Tx.Exec(r, `WITH removed AS (UPDATE ip_allocations SET status='revoking',is_default=false,revoked_by=$2,revoked_at=now(),revoke_reason=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND status='active' AND (SELECT user_ip_retention_days=0 FROM settings) RETURNING id,user_id)
+ INSERT INTO client_events(user_id,event,data) SELECT user_id,'allocation.revoked',jsonb_build_object('allocation_id',id,'reason','user_retention') FROM removed ORDER BY id`, id, r.Admin.ID, reason)
 			}
 			if err == nil {
 				err = db.BumpConfig(r, r.Tx, id, "user."+action)
@@ -76,6 +77,11 @@ func userAction(action string) auth.Handler {
 				cause = "account_disabled"
 			}
 			if err = db.RevokeClientSessions(r, r.Tx, "user", id, nil, cause, r.Now); err != nil {
+				return nil, err
+			}
+		}
+		if action == "disable" {
+			if _, err = r.Tx.Exec(r, `INSERT INTO client_events(user_id,event,data) VALUES($1,'account.disabled',jsonb_build_object('reason',$2::text))`, id, reason); err != nil {
 				return nil, err
 			}
 		}
@@ -97,6 +103,9 @@ func deviceAction(action string) auth.Handler {
 		}
 		if r.C.Request.ContentLength != 0 {
 			return nil, invalid
+		}
+		if _, err = r.Tx.Exec(r, "SELECT id FROM users WHERE id=(SELECT user_id FROM devices WHERE id=$1) FOR UPDATE", id); err != nil {
+			return nil, err
 		}
 		before, err := lock(r, "devices", id)
 		if err != nil {

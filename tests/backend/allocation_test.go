@@ -72,11 +72,11 @@ func TestAllocationLifecycle(t *testing.T) {
 	f.exec("UPDATE proxy_credentials SET deleted_at=NULL WHERE id=$1", cred)
 	old := f.callWithKey("POST", "/allocations", input, 201, "", "initial-allocation")["id"].(string)
 	path := "/allocations/" + old
-	f.version(user, 1)
+	f.version(user, 2)
 	f.call("POST", "/allocations", payload{"ip_id": ip2, "credential_id": cred, "user_id": other}, 409, "CREDENTIAL_NOT_AVAILABLE")
 	f.call("PATCH", path, payload{"expires_at": "2099-01-01T00:00:00Z"}, 200, "")
 	f.call("PATCH", path, payload{"expires_at": nil}, 200, "")
-	f.version(user, 3)
+	f.version(user, 4)
 	f.assertDB(`SELECT count(*)=2 AND count(*) FILTER(WHERE before->'expires_at'='null'::jsonb AND (after->>'expires_at')::timestamptz='2099-01-01T00:00:00Z')=1
         AND count(*) FILTER(WHERE (before->>'expires_at')::timestamptz='2099-01-01T00:00:00Z' AND after->'expires_at'='null'::jsonb)=1
         FROM audit_logs WHERE action='allocation.update' AND resource_id=$1`, old)
@@ -85,10 +85,10 @@ func TestAllocationLifecycle(t *testing.T) {
 	f.call("POST", path+"/replace", replacement, 500, "INTERNAL")
 	f.assertDB("SELECT is_default AND status='active' FROM ip_allocations WHERE id=$1", old)
 	f.assertDB("SELECT status='available' AND NOT EXISTS(SELECT FROM ip_allocations WHERE ip_id=$1) FROM ip_resources WHERE id=$1", ip2)
-	f.version(user, 3)
+	f.version(user, 4)
 	f.exec("ALTER TABLE audit_logs DROP CONSTRAINT reject_replace")
 	newID := f.call("POST", path+"/replace", replacement, 201, "")["id"].(string)
-	f.version(user, 4)
+	f.version(user, 5)
 	f.assertDB(`SELECT count(*)=1 FROM audit_logs WHERE resource_id=$1 AND action='allocation.clear-default' AND before->'is_default'='true'::jsonb AND after->'is_default'='false'::jsonb`, old)
 	f.assertDB("SELECT status='active' AND NOT is_default FROM ip_allocations WHERE id=$1", old)
 	f.assertDB("SELECT is_default AND replaces_allocation_id=$2 FROM ip_allocations WHERE id=$1", newID, old)
@@ -98,12 +98,13 @@ func TestAllocationLifecycle(t *testing.T) {
 		t.Fatalf("expected default constraint, got %v", err)
 	}
 	f.call("POST", path+"/set-default", nil, 200, "")
-	f.version(user, 5)
+	f.version(user, 6)
 	f.call("POST", path+"/revoke", payload{"reason": "closed"}, 200, "")
 	for _, action := range []string{"allocation.create", "allocation.revoke"} {
 		f.assertDB("SELECT count(*)=1 FROM audit_logs WHERE action=$1 AND resource_id=$2 AND result='success'", action, old)
 	}
-	f.version(user, 6)
+	f.version(user, 7)
+	f.assertDB(`SELECT array_agg(event ORDER BY id)=ARRAY['allocation.revoked','config.changed'] FROM client_events WHERE user_id=$1 AND id>=(SELECT id FROM client_events WHERE event='allocation.revoked' AND data=jsonb_build_object('allocation_id',$2::uuid,'reason','admin'))`, user, old)
 	f.assertDB("SELECT a.status='revoking' AND i.status='allocated' FROM ip_allocations a JOIN ip_resources i ON i.id=a.ip_id WHERE a.id=$1", old)
 	f.call("POST", "/allocations", input, 409, "IP_ALREADY_ALLOCATED")
 	replay := f.callWithKey("POST", "/allocations", input, 201, "", "initial-allocation")
@@ -112,7 +113,7 @@ func TestAllocationLifecycle(t *testing.T) {
 	}
 	f.callWithKey("POST", "/allocations", payload{"user_id": other, "ip_id": ip, "credential_id": cred}, 409, "ALREADY_EXISTS", "initial-allocation")
 	confirmed := f.call("POST", path+"/confirm-upstream-disabled", nil, 200, "")
-	f.version(user, 7)
+	f.version(user, 8)
 	if confirmed["status"] != "revoked" || confirmed["upstream_disabled_confirmed_by"] != "admin" || confirmed["upstream_disabled_confirmed_at"] == nil {
 		t.Fatal("missing confirmation identity or time")
 	}
@@ -139,17 +140,17 @@ func TestAllocationLifecycle(t *testing.T) {
 	delete(p["sync"].(payload), "url")
 	p["mode"] = "global"
 	saved := f.call("PUT", "/policies/default", p, 200, "")
-	if len(saved) != 10 || saved["mode"] != "global" || saved["updated_by"] != "admin" || saved["updated_at"] == nil || saved["version"] != float64(2) {
+	if len(saved) != 10 || saved["mode"] != "global" || saved["updated_by"] != "admin" || saved["updated_at"] == nil || saved["version"] != float64(3) {
 		t.Fatal("invalid policy response")
 	}
-	f.version(user, 8)
-	f.version(other, 1)
-	f.call("PUT", "/policies/default", p, 409, "VERSION_CONFLICT")
-	f.version(user, 8)
-	f.call("PATCH", "/nodes/"+node, payload{"version": 1, "server_port": 1443}, 200, "")
 	f.version(user, 9)
-	f.call("PATCH", "/credentials/"+cred2, payload{"version": 1, "username": "rotated"}, 200, "")
+	f.version(other, 2)
+	f.call("PUT", "/policies/default", p, 409, "VERSION_CONFLICT")
+	f.version(user, 9)
+	f.call("PATCH", "/nodes/"+node, payload{"version": 1, "server_port": 1443}, 200, "")
 	f.version(user, 10)
+	f.call("PATCH", "/credentials/"+cred2, payload{"version": 1, "username": "rotated"}, 200, "")
+	f.version(user, 11)
 	f.call("POST", "/allocations", input, 409, "CREDENTIAL_NOT_AVAILABLE")
 	recovered := f.call("PATCH", "/credentials/"+cred, payload{"version": 2, "secret": rand.Text()}, 200, "")
 	if recovered["upstream_state"] != "unknown" {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jumpsre/ainm/services/api/internal/audit"
 	"github.com/jumpsre/ainm/services/api/internal/auth"
+	"github.com/jumpsre/ainm/services/api/internal/db"
 	"github.com/jumpsre/ainm/services/api/internal/httpx"
 )
 
@@ -122,6 +123,15 @@ func update(r *request) (any, error) {
 		raw["traffic_quota_bytes"] != nil, f.Quota, raw["note"] != nil, f.Note)
 	if err != nil {
 		return nil, dbError(err)
+	}
+	var changed bool
+	if err = r.Tx.QueryRow(r, "SELECT (expires_at,device_limit) IS DISTINCT FROM ($2::timestamptz,$3::integer) FROM users WHERE id=$1", id, expiry, *before.DeviceLimit).Scan(&changed); err != nil {
+		return nil, err
+	}
+	if changed {
+		if err = db.BumpConfig(r, r.Tx, id, "user.update"); err != nil {
+			return nil, err
+		}
 	}
 	after := before
 	after.Version++

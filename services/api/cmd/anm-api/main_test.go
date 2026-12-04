@@ -95,6 +95,12 @@ func TestPostgresLifecycle(t *testing.T) {
 	slices.Sort(allTables)
 	checkClientStep := func() {
 		t.Helper()
+		withEvents := append(slices.Clone(allTables), "client_events")
+		slices.Sort(withEvents)
+		if got := tables(); !slices.Equal(got, withEvents) {
+			t.Fatalf("client events migration: %v", got)
+		}
+		migrate("down")
 		if got := tables(); !slices.Equal(got, allTables) {
 			t.Fatalf("client identity migration: %v", got)
 		}

@@ -1,16 +1,22 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jumpsre/ainm/services/api/internal/secret"
 )
 
 type Service struct {
 	DatabaseURL, Listen string
+	StreamContext       context.Context
+	PingInterval        time.Duration
+	APIHosts            []string
+	ProbeHost, ProbeURL string
 	Secrets             *secret.Envelope
 	CookieSecure        bool
 	TrustedProxies      []string
@@ -54,10 +60,19 @@ func Load() (Service, error) {
 			return c, errors.New("invalid ANM_COOKIE_SECURE")
 		}
 	}
+	if err = c.controlPlane(os.Getenv("ANM_CLIENT_API_HOSTS"), os.Getenv("ANM_PROBE_URL")); err != nil {
+		return c, err
+	}
+	c.TrustedProxies = TrustedProxies()
+	return c, nil
+}
+
+func TrustedProxies() []string {
+	var proxies []string
 	if raw := os.Getenv("ANM_TRUSTED_PROXIES"); raw != "" {
 		for _, proxy := range strings.Split(raw, ",") {
-			c.TrustedProxies = append(c.TrustedProxies, strings.TrimSpace(proxy))
+			proxies = append(proxies, strings.TrimSpace(proxy))
 		}
 	}
-	return c, nil
+	return proxies
 }

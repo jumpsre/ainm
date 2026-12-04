@@ -203,13 +203,15 @@ func testPanelSync(t *testing.T, release panelRelease) {
 		}
 	}
 	// The allocation holds the synchronized credential while its UUID rotates.
-	user, other := api.userID(), api.userID()
+	user, bundle := api.bundleReader()
+	other := api.userID()
 	otherIP, otherCredential := api.pair(api.nodeID(), 74)
 	api.call("POST", "/allocations", payload{"user_id": other, "ip_id": otherIP, "credential_id": otherCredential}, 201, "")
 	ip := api.call("POST", "/ips", payload{"address": "192.0.2.75", "country": "JP", "city": "Tokyo", "ip_type": "datacenter", "node_id": c["node_id"]}, 201, "")["id"].(string)
 	api.call("POST", "/ips/"+ip+"/status", payload{"status": "available"}, 200, "")
 	allocationID := api.call("POST", "/allocations", payload{"ip_id": ip, "credential_id": cid, "user_id": user}, 201, "")["id"].(string)
-	api.version(user, 1)
+	bundle(allocationID, account.UUID)
+	api.version(user, 2)
 	api.call("DELETE", path, nil, 409, "RESOURCE_IN_USE")
 	client["id"] = uuid.NewString()
 	api.sentinels = append(api.sentinels, client["id"].(string))
@@ -218,19 +220,22 @@ func testPanelSync(t *testing.T, release panelRelease) {
 		t.Fatal("secret rotation not counted")
 	}
 	assertSecret(client["id"].(string))
-	api.version(user, 2)
-	api.version(other, 1)
+	bundle(allocationID, client["id"].(string))
+	api.version(user, 3)
+	api.version(other, 2)
 	unchanged()
-	api.version(user, 2)
+	api.version(user, 3)
 	client["enable"] = false
 	update()
 	syncNow()
 	wantState("disabled")
+	bundle(allocationID, "")
 	client["enable"] = true
 	client["expiryTime"] = time.Now().Add(-time.Hour).UnixMilli()
 	update()
 	syncNow()
 	wantState("expired")
+	bundle(allocationID, "")
 	if credential()["upstream_expires_at"] == nil {
 		t.Fatal("missing upstream expiry")
 	}
@@ -240,9 +245,11 @@ func testPanelSync(t *testing.T, release panelRelease) {
 	f.setupRequest(t, "clients/del/"+account.Email, nil)
 	syncNow()
 	wantState("missing")
+	bundle(allocationID, "")
 	add()
 	syncNow()
 	wantState("ok")
+	bundle(allocationID, client["id"].(string))
 	rows, e := f.p.Inbounds(context.Background())
 	check(t, e)
 	current := rows[0]
@@ -297,7 +304,7 @@ func testPanelSync(t *testing.T, release panelRelease) {
 			t.Fatalf("updated node not observed: step=%d enabled=%t observed=%v", step, enabled, observed)
 		}
 		api.version(user, preceding+step+1)
-		api.version(other, 1)
+		api.version(other, 2)
 	}
 	f.setupRequest(t, fmt.Sprintf("inbounds/setEnable/%d", current.ID), payload{"enable": true})
 	f.setupRequest(t, fmt.Sprintf("inbounds/update/%d", current.ID), payload{"enable": true, "remark": current.Remark, "protocol": "vless", "port": current.Port, "settings": current.Settings, "streamSettings": payload{"network": "xhttp", "security": "none"}, "sniffing": current.Sniffing})

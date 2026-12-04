@@ -110,5 +110,10 @@ func change(r *request, op string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if op == "revoke" {
+		if err = db.AllocationRevoked(r, r.Tx, user, id, "admin"); err != nil {
+			return nil, err
+		}
+	}
 	return finish(r, id, user, "allocation."+op, &before, &after)
 }
