@@ -1,8 +1,8 @@
 # 当前研发上下文
-当前功能：M2d 修复 M2c 的两个 P2 遗留（feature `M2d`，产品经理 2026-12-04 确认）：同步先后改用序号；手机宽度显示上游状态。计划 `docs/plan/M2d-plan.md`，契约 1.3.0-m2c 不变。
-当前计划/基线：`.devkit/plan.json`，4 个任务：M2d-BE（Codex）、M2d-FE、M2d-E2E、M2d-RP（Claude）。提交前先 `git diff --cached --check`。之后做 M3。
+当前功能：无进行中的功能。M2d（M2c 两个 P2 遗留：同步序号、手机宽度上游状态）已交付：DONE 于 `37569dd`，GitHub CI 47299444759 六目标成功；报告 `docs/m2d/report.md`。
+下一步：M3 桌面客户端（设计 v3），计划待产品经理批准。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
-已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
+已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
 审核口径：`docs/plan/REVIEW-STANDARD.md`。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。
