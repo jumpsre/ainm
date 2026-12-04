@@ -1,6 +1,6 @@
 # 当前研发上下文
-当前功能：M2c2 支持 3x-ui 3.4.x，缩小范围继续（feature `M2c2`；`M2c` 因 M2c-BE 用尽尝试已废弃，M2c-FE 已集成）。计划 `docs/plan/M2c-plan.md` 与 `docs/plan/M2c2-plan.md`，契约 1.3.0-m2c。
-当前计划/基线：`.devkit/plan.json`，3 个任务：M2c2-BE（Codex，以 `docs/plan/M2c2-be-reference.patch` 为起点）、M2c2-E2E、M2c2-RP（Claude）。
+当前功能：M2c3 修复手动同步与其他同步重叠时失败，并完成 3x-ui 3.4.x 支持（`M2c`、`M2c2` 已废弃；M2c-FE 与 M2c2-BE 已集成）。计划 `docs/plan/M2c-plan.md`、`M2c2-plan.md`、`M2c3-plan.md`，契约 1.3.0-m2c。
+当前计划/基线：`.devkit/plan.json`，3 个任务：M2c3-BE（Codex）、M2c3-E2E（Claude，以 `docs/plan/M2c3-e2e-reference.patch` 为起点）、M2c3-RP（Claude）。提交前先 `git diff --cached --check`。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
 已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）。自动化测试使用锁定摘要的本机 3x-ui 容器；产品经理的已部署面板只做只读补充验证，地址与令牌不入库。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
