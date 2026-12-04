@@ -1,9 +1,9 @@
 {
-  "feature": "M2d",
-  "requirements": "M2d：修复 M2c 报告第 6 节的两个 P2 遗留（产品经理 2026-12-04 答复“先修两个 P2 遗留，再做 M3”）：同步先后改用序号判断；手机宽度显示凭据与节点的上游状态。范围、任务与验收条件见 docs/plan/M2d-plan.md；契约 packages/contracts/openapi/admin-v1.yaml 1.3.0-m2c 不变；审核口径 docs/plan/REVIEW-STANDARD.md。平台对 3x-ui 只读。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器（3.4.2 与 3.12.0），不使用 Mock；测试不得以跳过或空断言代替验证。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
+  "feature": "M3a",
+  "requirements": "M3a：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
   "tasks": [
     {
-      "id": "M2d-BE",
+      "id": "M3a-BE1",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -12,29 +12,31 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2c-plan.md",
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3a-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2/report.md",
-        "docs/m2b/report.md",
-        "docs/architecture/05-proxy-node-management.md",
+        "packages/contracts/openapi/client-v1.yaml",
         "packages/contracts/openapi/admin-v1.yaml",
-        "docs/architecture/06-ip-pool-allocation.md",
+        "docs/contracts/09-api-contract.md",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/07-auth-rbac.md",
         "docs/architecture/08-database.md",
         "docs/architecture/17-m1-implementation-notes.md",
-        "docs/security/11-security.md",
-        "docs/m0/capability-matrix.md",
-        "docs/plan/M2c2-plan.md",
-        "docs/plan/M2d-plan.md",
-        "docs/m2c/report.md"
+        "docs/security/11-security.md"
       ],
-      "objective": "按 docs/plan/M2d-plan.md 第 1.1 节，把判断同步先后的依据由墙上时钟改为每个面板单调递增的同步序号：每次同步写入结果（成功或失败）时在同一事务中把序号加一；同步开始时记下序号，写入前比较，序号变化即视为被另一次同步超过（手动同步按 M2c3 规则重读一次、再被超过返回 409；定时同步放弃）；面板配置变化仍按 version 判断。last_attempt_at 与 last_sync_at 只用于显示。新增迁移；契约不变。补充测试：把 last_attempt_at 设为未来时间（模拟时钟回拨）时手动同步仍成功并返回最新结果；序号对成功与失败的同步都加一，并发的两次同步不写入相同序号；M2c3 的重叠测试继续通过。",
+      "objective": "实现 docs/plan/M3a-plan.md 第 2.1 节与 client-v1.yaml 中的身份、设备与令牌部分：两把 Ed25519 密钥（访问令牌 JWT/EdDSA 与配置签名，各带 kid，主密钥信封加密存库，首次启动或迁移时生成）及 GET /signing-keys；POST /auth/login（用户名或邮箱，设备注册与复用，同 install_id 换公钥吊销旧会话，设备上限，禁用/到期/设备禁用与解绑的错误码，登录日志与限流）；访问令牌 10 分钟；刷新令牌不透明、只存哈希、30 天滑动、每次轮换；POST /auth/refresh/challenge（一次性、60 秒）与 POST /auth/refresh（设备签名 ainm-refresh-v1\\n<challenge>\\n<device_id>，错误为 PROOF_INVALID；重用已用刷新令牌吊销整族并返回 SESSION_REVOKED）；POST /auth/logout；POST /auth/password（吊销其他会话、清除须改密）；GET /me；POST /heartbeat（更新设备在线与最近出现时间）；须改密门禁；禁用、到期、设备禁用与解绑后所有鉴权接口（含刷新）拒绝；后台的强制下线、禁用用户、禁用或解绑设备同时吊销对应的客户端会话。为 M3a-BE2 的事件推送留出吊销会话的统一入口（例如一个函数，吊销时带上原因 logout/password_changed/admin/device_rebound/device_disabled/reuse_detected）。客户端路由挂在 /client/v1，与后台 /admin/v1 的会话与 CSRF 机制完全分开。契约有问题时停止并报告，不自行修改契约。",
       "acceptance": [
-        "面板的 last_attempt_at 被设为未来时间（模拟主机时钟回拨）时，手动同步仍返回 200、ok=true 与最新结果，不返回 409（有测试，3.4.2 与 3.12.0）",
-        "另一次同步在手动同步读取期间完成时：手动同步重读一次并成功；重读再次被超过返回 409 VERSION_CONFLICT；定时同步被超过时放弃结果；手动同步期间面板配置被修改返回 409 且数据不变（有测试，3.4.2 与 3.12.0）",
-        "同步序号对成功与失败的同步都加一；两次并发同步不会以相同序号写入，后写入者被识别为被超过（有测试）",
-        "判断同步先后的代码不再比较 last_attempt_at 或其他墙上时钟时间（代码可证，并有上述回拨测试）",
-        "M2、M2b、M2c 的全部后端测试在 3.4.2 与 3.12.0 上仍然通过（3.4.2 的流量计量按 docs/plan/M2c2-plan.md 第 2 节第 3 项处理）；不修改既有测试的预期；契约不变",
-        "需要数据库或 3x-ui 的测试使用锁定摘要的真实容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库或假的面板",
+        "已实现的客户端接口与 client-v1.yaml 中对应部分的路径、方法、请求体、响应结构与错误码一致（有路由与契约一致的测试，覆盖本任务的接口；M3a-BE2 的接口可在本任务中暂缺）",
+        "登录：用户名或邮箱均可；新 install_id 注册设备，同 install_id 复用；同 install_id 换公钥时旧会话被吊销；超出设备上限返回 403 DEVICE_LIMIT_REACHED 且附上限与已用数；禁用、到期用户与禁用、解绑设备返回对应错误码；失败计入登录日志与限流（有测试）",
+        "刷新：需要一次性挑战与设备签名，挑战 60 秒过期、只能用一次，错误签名或挑战返回 PROOF_INVALID；刷新令牌每次轮换；重用已用刷新令牌吊销整个会话族并返回 SESSION_REVOKED，该族的访问令牌随之失效（有测试）",
+        "访问令牌为 EdDSA JWT，10 分钟后过期（注入时钟测试）；篡改或用其他密钥签的令牌被拒；后台会话 Cookie 不能调用客户端接口，客户端令牌不能调用后台接口（有测试）",
+        "须改密用户只能调用改密、登出、/me、刷新，其余返回 PASSWORD_CHANGE_REQUIRED；改密后其他会话被吊销、本会话有效、须改密清除（有测试）",
+        "用户被禁用或到期、设备被禁用或解绑后，所有需鉴权的客户端接口（含刷新）拒绝；后台强制下线、禁用用户、禁用或解绑设备同时吊销对应客户端会话（有测试）",
+        "GET /signing-keys 返回配置签名公钥与正确的指纹；两把私钥在库中为密文（主密钥信封加密），不出现在响应、日志与审计中（有测试，含哨兵扫描：密码、刷新令牌、访问令牌、私钥）",
+        "心跳更新设备在线状态与最近出现时间，后台设备接口可见（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器（需要 3x-ui 的使用锁定摘要的真实容器），Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "与时间有关的断言使用注入时钟，不依赖主机时钟",
+        "M1、M2、M2b、M2c、M2d 的全部后端测试仍然通过，不修改既有测试的预期；admin-v1.yaml 不变",
         "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
       ],
       "checks": [
@@ -73,88 +75,107 @@
       ]
     },
     {
-      "id": "M2d-FE",
-      "owner": "claude",
-      "depends": [],
+      "id": "M3a-BE2",
+      "owner": "codex",
+      "depends": [
+        "M3a-BE1"
+      ],
       "paths": [
-        "apps/admin-web"
+        "services/api",
+        "tests/backend",
+        "deploy"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2d-plan.md",
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3a-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2c/report.md",
-        "docs/design/10-ui-ux.md",
-        "packages/contracts/openapi/admin-v1.yaml"
+        "packages/contracts/openapi/client-v1.yaml",
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/contracts/09-api-contract.md",
+        "docs/architecture/03-architecture.md",
+        "docs/architecture/07-auth-rbac.md",
+        "docs/architecture/08-database.md",
+        "docs/architecture/17-m1-implementation-notes.md",
+        "docs/security/11-security.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/architecture/05-proxy-node-management.md",
+        "docs/architecture/06-ip-pool-allocation.md"
       ],
-      "objective": "按 docs/plan/M2d-plan.md 第 1.2 节：凭据列表与节点列表在窄屏下（来源与上游状态列被隐藏时）在始终可见的名称单元格内显示来源与上游状态；凭据还显示上游到期时间、核对时间与“流量用尽或到期不会自动释放”的说明；宽屏下不重复显示。",
+      "objective": "实现 docs/plan/M3a-plan.md 第 2.2 节：GET /config（按 ConfigPayload 生成，配置签名密钥对传输的 payload 字节签名，ETag 为配置版本，304 不延长租约，每次 200 的租约 = 现在 + 策略离线租约小时数；只含该用户 active 分配中启用且上游 ok 或 unknown 的节点与凭据；禁用与到期用户不出配置；凭据按协议只放必需字段）；POST /config/ack（记录到设备）；GET /probe/config；GET /events（outbox 表 + PostgreSQL LISTEN/NOTIFY，Last-Event-ID 续传保留 24 小时，至少每 30 秒 ping，会话吊销、设备禁用、账号禁用或到期时推送对应事件后关闭；他人事件不可见）；产生事件：配置版本递增 → config.changed，分配回收 → allocation.revoked，禁用 → account.disabled，到期任务 → account.expired，会话吊销（BE1 的统一入口）→ session.revoked 并带原因；anm-api probe 子命令（返回请求来源地址的 ProbeEgress，无鉴权）与 deploy/compose 中的探测服务（与 API 不同的主机名）；迁移把仍为初始值 300 的诊断有效期改为 600，不覆盖管理员改过的值。契约有问题时停止并报告，不自行修改契约。",
       "acceptance": [
-        "窄屏下凭据的上游状态、来源、上游到期与核对时间、不自动释放的说明在名称单元格内可见；宽屏下这些信息只出现在各自的列中，不重复（有组件测试，断言窄屏专用元素与宽屏列的显示类）",
-        "窄屏下节点的来源、所属面板与上游状态（已禁用、已删除）在名称单元格内可见；宽屏下不重复（有组件测试）",
-        "原有的加载、空、错误、无权限与只读角色测试仍通过；文案全部来自国际化资源，中英文键一致，没有未使用的键；颜色与尺寸来自设计令牌",
-        "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
+        "实现与 client-v1.yaml 1.0.0-m3a 的全部接口一致（路由与契约一致的测试覆盖全部客户端接口）",
+        "配置包：用 GET /signing-keys 的公钥按 kid 验签成功，篡改一个字节验签失败；user_id、device_id 为令牌所属；version 等于用户当前配置版本且单调；租约按策略计算，304 不延长租约；内容符合 ConfigPayload 模式（有测试）",
+        "配置包只含该用户 active 分配中启用且上游 ok 或 unknown 的节点与凭据；回收、禁用节点或凭据、上游 disabled/missing 后不再出现；他人的分配不出现；凭据只含协议所需字段；禁用与到期用户得到 403 而不是配置包（有测试，含同步来的凭据）",
+        "事件：配置变化、分配回收、禁用、到期、会话吊销（各原因）、设备禁用各推送正确的事件且符合 SseEvent 模式；Last-Event-ID 续传；ping 至少每 30 秒；吊销与禁用后连接被关闭；用户 A 收不到用户 B 的事件（有测试，与时间有关的部分用注入时钟或缩短的间隔配置）",
+        "探测：anm-api probe 返回请求来源地址；GET /probe/config 返回的地址可访问且主机名与 API 不同；deploy/compose 中有探测服务（有测试）",
+        "诊断有效期迁移只改初始值 300 的记录，管理员改过的值保留（有测试）",
+        "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器（需要 3x-ui 的使用锁定摘要的真实容器），Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
+        "与时间有关的断言使用注入时钟，不依赖主机时钟",
+        "M1、M2、M2b、M2c、M2d 的全部后端测试仍然通过，不修改既有测试的预期；admin-v1.yaml 不变",
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
       ],
       "checks": [
         [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "ci"
+          "go",
+          "-C",
+          "services/api",
+          "vet",
+          "./..."
         ],
         [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "typecheck"
+          "go",
+          "-C",
+          "services/api",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
         ],
         [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "lint"
+          "go",
+          "-C",
+          "tests/backend",
+          "vet",
+          "./..."
         ],
         [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "test"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "build"
+          "go",
+          "-C",
+          "tests/backend",
+          "test",
+          "-count=1",
+          "-v",
+          "./..."
         ]
       ]
     },
     {
-      "id": "M2d-E2E",
+      "id": "M3a-E2E",
       "owner": "claude",
       "depends": [
-        "M2d-BE",
-        "M2d-FE"
+        "M3a-BE2"
       ],
       "paths": [
         "tests/e2e"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2d-plan.md",
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3a-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2c/report.md",
-        "docs/design/10-ui-ux.md",
+        "packages/contracts/openapi/client-v1.yaml",
         "packages/contracts/openapi/admin-v1.yaml",
+        "docs/contracts/09-api-contract.md",
         "docs/plan/16-testing-acceptance.md"
       ],
-      "objective": "按 docs/plan/M2d-plan.md 第 1.3 节：浏览器流程在手机宽度下断言同步来的凭据的上游状态（正常，运维禁用并同步后为已禁用）与节点的来源可见；其余端到端验收保持不变并继续通过。",
+      "objective": "按 docs/plan/M3a-plan.md 第 2.3 节扩展端到端验收：contract.mjs 能加载 client-v1.yaml（它没有 x-permissions）；新增客户端契约测试覆盖全部客户端接口并按 JSON Schema 校验响应，事件按 SseEvent 校验；越权矩阵（两个用户多台设备、后台与客户端凭据互不通用、过期或篡改令牌）；全流程（后台建用户并分配同步来的凭据 → 客户端登录与首次强制改密 → 取配置包并用公开公钥验签 → 刷新轮换与重用吊销 → 设备上限 → 回收后收到 allocation.revoked 与 config.changed 且新配置不含该凭据 → 禁用后收到 account.disabled 且连接关闭、刷新与配置被拒）；哨兵扫描；run.py 启动探测服务并校验其返回。",
       "acceptance": [
-        "浏览器流程在手机宽度下断言：同步来的凭据显示上游状态“Working”，运维在 3x-ui 禁用并同步后显示“Disabled”；同步来的节点显示来源与所属面板（有断言）",
-        "契约测试、权限矩阵、两个面板版本上的全链路、浏览器流程三种布局全部通过；平台发往每个面板的请求都只有读取类且记录非空",
-        "run.py 的失败演练仍然通过"
+        "client-v1.yaml 中的每个 operationId 都被端到端测试覆盖并取得成功响应，响应按 JSON Schema 校验；事件按 SseEvent 校验；契约版本断言为 1.0.0-m3a；后台契约测试与权限矩阵照旧通过",
+        "越权矩阵：用户 A 的令牌只得到 A 的数据与事件；后台会话不能调用客户端接口、客户端令牌不能调用后台接口；过期、篡改、他人设备的令牌与刷新被拒（有断言）",
+        "全流程在真实 API、PostgreSQL 与 3x-ui 上通过：首次强制改密、配置包验签与内容、刷新轮换与重用吊销、设备上限、回收后事件与新配置、禁用后事件与关闭及拒绝（有断言）",
+        "哨兵扫描：密码、刷新与访问令牌、设备私钥不出现在审计、登录日志与服务日志中；凭据密钥只出现在该用户的配置包中（有断言）",
+        "run.py 启动探测服务并校验其返回请求来源地址；失败演练与清理照旧通过；平台发往 3x-ui 的请求仍只有读取"
       ],
       "checks": [
         [
@@ -164,25 +185,25 @@
       ]
     },
     {
-      "id": "M2d-RP",
+      "id": "M3a-RP",
       "owner": "claude",
       "depends": [
-        "M2d-BE",
-        "M2d-FE",
-        "M2d-E2E"
+        "M3a-BE1",
+        "M3a-BE2",
+        "M3a-E2E"
       ],
       "paths": [
-        "docs/m2d"
+        "docs/m3a"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2c/report.md"
+        "docs/plan/M3-plan.md",
+        "docs/plan/M3a-plan.md",
+        "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "撰写 M2d 交付报告 docs/m2d/report.md：逐条对照 docs/plan/M2d-plan.md 第 3 节验收条件写明结果与依据的测试；列出遗留项与未验证项（与审核口径第 2 节类别对应，不属于任何类别的如实写明）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
+      "objective": "撰写 M3a 交付报告 docs/m3a/report.md：逐条对照 docs/plan/M3a-plan.md 第 4 节验收条件写明结果与依据的测试；列出遗留项与未验证项（与审核口径第 2 节类别对应，不属于任何类别的如实写明）。最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
       "acceptance": [
-        "报告对 M2d 计划的 6 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
+        "报告对 M3a 计划的 7 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
         "没有把未运行或未通过的内容写成已通过；未验证项的类别与 docs/plan/REVIEW-STANDARD.md 第 2 节一致或如实写明不属于任何类别"
       ],
       "checks": [
@@ -354,6 +375,7 @@
     "docs/m2/report.md",
     "docs/m2b/report.md",
     "docs/m2c/report.md",
+    "docs/m2d/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -370,11 +392,14 @@
     "docs/plan/M2c3-e2e-reference.patch",
     "docs/plan/M2c3-plan.md",
     "docs/plan/M2d-plan.md",
+    "docs/plan/M3-plan.md",
+    "docs/plan/M3a-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
     "docs/security/11-security.md",
     "packages/contracts/openapi/admin-v1.yaml",
+    "packages/contracts/openapi/client-v1.yaml",
     "require.md"
   ],
   "locked_checks": []

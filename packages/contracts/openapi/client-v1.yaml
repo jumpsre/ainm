@@ -1,0 +1,652 @@
+openapi: 3.1.0
+info:
+  title: AI Network Manager — Client API
+  version: 1.0.0-m3a
+  description: |
+    The API the desktop client uses, as of milestone M3a.
+
+    Every operation except those marked `security: []` needs
+    `Authorization: Bearer <access token>`. The owner of every resource is
+    taken from the token: no path or parameter names a user. A token
+    belongs to one user and one device.
+
+    Access tokens are EdDSA-signed JWTs valid for 10 minutes. Refresh
+    tokens are opaque, valid for 30 days of inactivity (sliding), rotate on
+    every use, and are bound to the device: a refresh needs a one-time
+    challenge signed with the device's private key. Presenting a refresh
+    token that was already used revokes the whole session (every token
+    descended from the same login) and answers 401 `SESSION_REVOKED`.
+
+    While the user's password must be changed (`must_change_password`),
+    every operation except `changePassword`, `logout`, `getMe`,
+    `refreshChallenge` and `refresh` answers 403
+    `PASSWORD_CHANGE_REQUIRED`.
+
+    A disabled or expired account, or a disabled or unbound device, is
+    refused by every authenticated operation (403 `ACCOUNT_DISABLED`,
+    `SERVICE_EXPIRED`, `DEVICE_DISABLED`), including refresh. Open event
+    streams receive the matching event and are closed.
+
+    Errors use the shape `ErrorResponse`; `code` is stable and the client
+    maps it to its own text. Responses carry `X-Request-Id`. Limits answer
+    429 `RATE_LIMITED` with `Retry-After`.
+servers:
+  - url: /client/v1
+security:
+  - bearer: []
+tags:
+  - {name: auth}
+  - {name: account}
+  - {name: config}
+  - {name: events}
+  - {name: diagnostics}
+
+paths:
+  /signing-keys:
+    get:
+      tags: [config]
+      operationId: getSigningKeys
+      security: []
+      description: |
+        The public keys that sign configuration bundles. A client built for
+        this server has them built in; a client pointed at another server
+        shows the fingerprint (SHA-256 of the raw public key, hex) and asks
+        the user to confirm it before trusting it. A key that is no longer
+        listed is not trusted for new bundles.
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SigningKeys"}
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      description: |
+        Signs a user in and registers the device. The same `install_id`
+        signing in again is the same device; if it presents a different
+        public key, the device's earlier sessions are revoked. A new
+        `install_id` beyond the user's device limit answers 403
+        `DEVICE_LIMIT_REACHED` with `details.device_limit` and
+        `details.device_count`.
+
+        `remember` only tells the server how the client keeps the refresh
+        token; the token is returned either way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoginRequest"}
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LoginResult"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /auth/refresh/challenge:
+    post:
+      tags: [auth]
+      operationId: refreshChallenge
+      security: []
+      description: |
+        A one-time challenge for refreshing the session of a device. It
+        expires after 60 seconds and can be used once. An unknown device
+        gets a challenge too, so that devices cannot be enumerated; the
+        refresh then fails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id]
+              additionalProperties: false
+              properties:
+                device_id: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Challenge
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Challenge"}
+        "400": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refresh
+      security: []
+      description: |
+        Exchanges a refresh token for a new pair. `signature` is the
+        device's Ed25519 signature over the UTF-8 bytes of
+        `ainm-refresh-v1\n<challenge>\n<device_id>`. A wrong, expired or
+        reused challenge, or a wrong signature, answers 401
+        `PROOF_INVALID`. A refresh token already used answers 401
+        `SESSION_REVOKED` and revokes the session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RefreshRequest"}
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenPair"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      description: Revokes the current session. Open event streams of this session are closed.
+      responses:
+        "204": {description: Signed out}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /auth/password:
+    post:
+      tags: [auth]
+      operationId: changePassword
+      description: |
+        Changes the password. Wrong `current_password` answers 401
+        `INVALID_CREDENTIALS`. Afterwards `must_change_password` is false,
+        the user's other sessions are revoked (their streams receive
+        `session.revoked`), and this session stays valid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              additionalProperties: false
+              properties:
+                current_password: {type: string, minLength: 1, maxLength: 256}
+                new_password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        "204": {description: Changed}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /me:
+    get:
+      tags: [account]
+      operationId: getMe
+      responses:
+        "200":
+          description: The signed-in user and this device
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Me"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
+  /config:
+    get:
+      tags: [config]
+      operationId: getConfig
+      description: |
+        The signed configuration bundle of this user and device. `ETag` is
+        `"<version>"`; with a matching `If-None-Match` the answer is 304 and
+        the lease is not extended. Every 200 carries a new
+        `lease_expires_at` (now plus the policy's offline lease).
+
+        The bundle never contains the allocations of other users, a
+        credential that is not allocated to this user, a node or credential
+        that is disabled, missing or not `ok`/`unknown` upstream, or an
+        allocation that is not `active`. A disabled or expired account gets
+        403, never a bundle.
+      parameters:
+        - {name: If-None-Match, in: header, required: false, schema: {type: string}}
+      responses:
+        "200":
+          description: Bundle
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigBundle"}
+        "304": {description: Not changed}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
+  /config/ack:
+    post:
+      tags: [config]
+      operationId: ackConfig
+      description: What the client did with a bundle. Recorded with the device for diagnosis; it changes nothing else. The admin console does not show it yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConfigAck"}
+      responses:
+        "204": {description: Recorded}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
+  /events:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      description: |
+        Server-sent events for this user and device (`text/event-stream`).
+        Each event has an `id`; reconnecting with `Last-Event-ID` resumes
+        after it, for events of the last 24 hours. A `ping` comes at least
+        every 30 seconds. The stream is closed after `session.revoked`,
+        `account.disabled` and `account.expired`, and when the session is
+        revoked or the device disabled. Events say what happened and never
+        carry credentials; the client then calls the matching operation.
+        The data of each event is described by `SseEvent`.
+      parameters:
+        - {name: Last-Event-ID, in: header, required: false, schema: {type: string}}
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
+  /heartbeat:
+    post:
+      tags: [account]
+      operationId: heartbeat
+      description: Marks the device online and records its state. Admins see it as the device's last seen time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Heartbeat"}
+      responses:
+        "204": {description: Recorded}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
+  /probe/config:
+    get:
+      tags: [diagnostics]
+      operationId: getProbeConfig
+      description: Where the client checks its egress. The probe host is a different host name from the API.
+      responses:
+        "200":
+          description: Probe settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProbeConfig"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {$ref: "#/components/schemas/ErrorCode"}
+            message: {type: string, description: For debugging only.}
+            request_id: {type: string}
+            details: {type: object, additionalProperties: true}
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - TOKEN_EXPIRED
+        - INVALID_CREDENTIALS
+        - PROOF_INVALID
+        - SESSION_REVOKED
+        - ACCOUNT_DISABLED
+        - SERVICE_EXPIRED
+        - DEVICE_LIMIT_REACHED
+        - DEVICE_DISABLED
+        - PASSWORD_CHANGE_REQUIRED
+        - NOT_FOUND
+        - RATE_LIMITED
+        - SERVICE_UNAVAILABLE
+        - INTERNAL
+
+    SigningKeys:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [kid, alg, public_key, fingerprint]
+            properties:
+              kid: {type: string, maxLength: 64}
+              alg: {type: string, enum: [Ed25519]}
+              public_key: {type: string, description: Raw 32-byte public key, base64url without padding.}
+              fingerprint: {type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256 of the raw public key, lowercase hex.}
+
+    DeviceInfo:
+      type: object
+      required: [install_id, public_key, name, os, arch, client_version]
+      additionalProperties: false
+      properties:
+        install_id: {type: string, format: uuid, description: Generated once per installation.}
+        public_key: {type: string, minLength: 43, maxLength: 43, description: Raw 32-byte Ed25519 public key, base64url without padding. The private key never leaves the device.}
+        name: {type: string, minLength: 1, maxLength: 100}
+        os: {type: string, enum: [linux, darwin, windows]}
+        arch: {type: string, enum: [amd64, arm64]}
+        client_version: {type: string, maxLength: 64}
+    LoginRequest:
+      type: object
+      required: [login, password, device, remember]
+      additionalProperties: false
+      properties:
+        login: {type: string, minLength: 1, maxLength: 254, description: Username or email.}
+        password: {type: string, minLength: 1, maxLength: 256}
+        device: {$ref: "#/components/schemas/DeviceInfo"}
+        remember: {type: boolean}
+    TokenPair:
+      type: object
+      required: [access_token, access_expires_at, refresh_token]
+      properties:
+        access_token: {type: string}
+        access_expires_at: {type: string, format: date-time}
+        refresh_token: {type: string, description: Opaque. Stored only hashed on the server.}
+    UserSummary:
+      type: object
+      required: [id, username, display_name, must_change_password]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        display_name: {type: string}
+        must_change_password: {type: boolean}
+    LoginResult:
+      allOf:
+        - {$ref: "#/components/schemas/TokenPair"}
+        - type: object
+          required: [device_id, user]
+          properties:
+            device_id: {type: string, format: uuid}
+            user: {$ref: "#/components/schemas/UserSummary"}
+    Challenge:
+      type: object
+      required: [challenge, expires_at]
+      properties:
+        challenge: {type: string, description: 32 random bytes, base64url without padding.}
+        expires_at: {type: string, format: date-time}
+    RefreshRequest:
+      type: object
+      required: [refresh_token, device_id, challenge, signature]
+      additionalProperties: false
+      properties:
+        refresh_token: {type: string, minLength: 1, maxLength: 512}
+        device_id: {type: string, format: uuid}
+        challenge: {type: string, minLength: 1, maxLength: 128}
+        signature: {type: string, minLength: 86, maxLength: 86, description: 64-byte Ed25519 signature, base64url without padding.}
+    Me:
+      type: object
+      required: [id, username, display_name, email, status, expires_at, must_change_password, device_limit, device_count, device]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        display_name: {type: string}
+        email: {type: [string, "null"]}
+        status: {type: string, enum: [active, disabled]}
+        expires_at: {type: [string, "null"], format: date-time}
+        must_change_password: {type: boolean}
+        device_limit: {type: integer}
+        device_count: {type: integer}
+        device:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+
+    ConfigBundle:
+      type: object
+      required: [payload, signature, kid]
+      additionalProperties: false
+      description: |
+        `payload` is the base64url (no padding) of the UTF-8 JSON bytes of a
+        `ConfigPayload`. `signature` is the Ed25519 signature over exactly
+        those bytes, base64url without padding. The client verifies the
+        signature before parsing, and parses the same bytes it verified.
+      properties:
+        payload: {type: string}
+        signature: {type: string, minLength: 86, maxLength: 86}
+        kid: {type: string, maxLength: 64}
+    ConfigPayload:
+      type: object
+      required: [schema, user_id, device_id, version, issued_at, lease_expires_at, account, allocations, policy, control_plane, sync]
+      description: |
+        Client rules: verify the signature with a trusted key named by
+        `kid`; `user_id` and `device_id` must be those of the session;
+        `version` must not be lower than the version already applied; no
+        new connection after `lease_expires_at`; reject an unknown
+        `schema`; build the kernel configuration only from the fields
+        listed here and ignore others. The payload has no field naming a
+        command, a script, an executable path or a URL to download.
+      properties:
+        schema: {type: integer, const: 1}
+        user_id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        version: {type: integer, minimum: 1, description: The user's configuration version; it only grows.}
+        issued_at: {type: string, format: date-time}
+        lease_expires_at: {type: string, format: date-time}
+        account:
+          type: object
+          required: [status, expires_at, device_limit]
+          properties:
+            status: {type: string, enum: [active]}
+            expires_at: {type: [string, "null"], format: date-time}
+            device_limit: {type: integer}
+        allocations:
+          type: array
+          items: {$ref: "#/components/schemas/BundleAllocation"}
+        policy: {$ref: "#/components/schemas/BundlePolicy"}
+        control_plane:
+          type: object
+          required: [api_hosts, probe_host]
+          properties:
+            api_hosts: {type: array, minItems: 1, items: {type: string, maxLength: 253}, description: Always reached directly, never through the proxy.}
+            probe_host: {type: string, maxLength: 253, description: Always reached through the proxy.}
+        sync:
+          type: object
+          required: [poll_seconds]
+          properties:
+            poll_seconds: {type: integer, minimum: 30, maximum: 3600}
+    BundleAllocation:
+      type: object
+      required: [allocation_id, is_default, expires_at, label, ip, node]
+      properties:
+        allocation_id: {type: string, format: uuid}
+        is_default: {type: boolean}
+        expires_at: {type: [string, "null"], format: date-time}
+        label: {type: string, description: The name the client shows for this IP.}
+        ip:
+          type: object
+          required: [address, version, country, region, city, asn, isp, type]
+          properties:
+            address: {type: string, description: The expected egress IP.}
+            version: {type: integer, enum: [4, 6]}
+            country: {type: [string, "null"]}
+            region: {type: [string, "null"]}
+            city: {type: [string, "null"]}
+            asn: {type: [integer, "null"]}
+            isp: {type: [string, "null"]}
+            type: {type: string, enum: [residential, datacenter, mobile, other]}
+        node:
+          type: object
+          required: [id, name, protocol, server, port, transport, credential]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            protocol: {type: string, enum: [vless, vmess, trojan, shadowsocks, socks5, http]}
+            server: {type: string, maxLength: 253}
+            port: {type: integer, minimum: 1, maximum: 65535}
+            transport: {$ref: "#/components/schemas/BundleTransport"}
+            credential: {$ref: "#/components/schemas/BundleCredential"}
+    BundleTransport:
+      type: object
+      additionalProperties: false
+      description: The admin API's `Transport`, field for field.
+      properties:
+        network: {type: string, enum: [tcp, ws, grpc]}
+        security: {type: string, enum: [none, tls, reality]}
+        sni: {type: string, maxLength: 253}
+        alpn: {type: array, items: {type: string, maxLength: 32}}
+        ws_path: {type: string, maxLength: 512}
+        ws_host: {type: string, maxLength: 253}
+        grpc_service_name: {type: string, maxLength: 128}
+        flow: {type: string, maxLength: 64}
+        reality_public_key: {type: string, maxLength: 128}
+        reality_short_id: {type: string, maxLength: 32}
+        fingerprint: {type: string, maxLength: 32}
+        cipher: {type: string, maxLength: 64, description: Shadowsocks method or VMess security.}
+        allow_insecure: {type: boolean}
+    BundleCredential:
+      type: object
+      additionalProperties: false
+      description: |
+        Exactly the secret fields the protocol needs: `uuid` for VLESS and
+        VMess; `password` for Trojan and Shadowsocks; `username` and
+        `password` for SOCKS5 and HTTP.
+      properties:
+        uuid: {type: string, maxLength: 64}
+        username: {type: string, maxLength: 256}
+        password: {type: string, maxLength: 512}
+    BundlePolicy:
+      type: object
+      required: [version, mode, ipv6, dns, rules, reconnect, diagnostics]
+      description: The default policy's fields as the admin API stores them, without `sync`, which the payload carries on its own.
+      properties:
+        version: {type: integer}
+        mode: {type: string, enum: [rule, global, direct]}
+        ipv6: {type: boolean}
+        dns:
+          type: object
+          required: [enhanced_mode, nameservers]
+          properties:
+            enhanced_mode: {type: string, enum: [fake-ip, redir-host]}
+            nameservers: {type: array, minItems: 1, maxItems: 8, items: {type: string, maxLength: 253}}
+        rules:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            required: [type, value, target]
+            properties:
+              type: {type: string, enum: [DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR, IP-CIDR6, GEOIP]}
+              value: {type: string, minLength: 1, maxLength: 253}
+              target: {type: string, enum: [PROXY, DIRECT, REJECT]}
+        reconnect:
+          type: object
+          required: [max_attempts, backoff_seconds]
+          properties:
+            max_attempts: {type: integer, minimum: 0, maximum: 100}
+            backoff_seconds: {type: array, minItems: 1, maxItems: 10, items: {type: integer, minimum: 1, maximum: 600}}
+        diagnostics:
+          type: object
+          required: [critical, ttl_seconds]
+          properties:
+            critical: {type: array, items: {type: string, enum: [egress, dns, ipv6, direct, webrtc]}}
+            ttl_seconds: {type: integer, minimum: 60, maximum: 86400}
+    ConfigAck:
+      type: object
+      required: [version, status, measured_egress_ip, error_code]
+      additionalProperties: false
+      properties:
+        version: {type: integer, minimum: 1}
+        status: {type: string, enum: [applied, rejected, failed]}
+        measured_egress_ip: {type: [string, "null"], maxLength: 45}
+        error_code: {type: [string, "null"], maxLength: 64}
+
+    Heartbeat:
+      type: object
+      required: [state, allocation_id, client_version]
+      additionalProperties: false
+      properties:
+        state: {$ref: "#/components/schemas/ConnectionState"}
+        allocation_id: {type: [string, "null"], format: uuid}
+        client_version: {type: string, maxLength: 64}
+    ConnectionState:
+      type: string
+      enum: [disconnected, connecting, connected, reconnecting, failed, blocked, config_invalid, offline]
+
+    ProbeConfig:
+      type: object
+      required: [egress_url, probe_host]
+      properties:
+        egress_url: {type: string, format: uri, description: "GET answers `ProbeEgress`. HTTPS, except for a loopback host in tests."}
+        probe_host: {type: string, maxLength: 253}
+    ProbeEgress:
+      type: object
+      required: [ip]
+      description: What the probe service answers at `egress_url`.
+      properties:
+        ip: {type: string, description: The address the request came from.}
+
+    SseEvent:
+      description: |
+        The `data` of each event, by its `event` name. `ping` has no data.
+      oneOf:
+        - type: object
+          required: [event, data]
+          properties:
+            event: {const: config.changed}
+            data: {type: object, required: [version, reason], properties: {version: {type: integer}, reason: {type: string, maxLength: 64}}}
+        - type: object
+          required: [event, data]
+          properties:
+            event: {const: allocation.revoked}
+            data: {type: object, required: [allocation_id, reason], properties: {allocation_id: {type: string, format: uuid}, reason: {type: string, maxLength: 64}}}
+        - type: object
+          required: [event, data]
+          properties:
+            event: {const: account.disabled}
+            data: {type: object, required: [reason], properties: {reason: {type: [string, "null"], maxLength: 500}}}
+        - type: object
+          required: [event, data]
+          properties:
+            event: {const: account.expired}
+            data: {type: object, required: [expired_at], properties: {expired_at: {type: string, format: date-time}}}
+        - type: object
+          required: [event, data]
+          properties:
+            event: {const: session.revoked}
+            data: {type: object, required: [reason], properties: {reason: {type: string, enum: [logout, password_changed, admin, device_rebound, device_disabled, reuse_detected]}}}
+        - type: object
+          required: [event]
+          properties:
+            event: {const: ping}

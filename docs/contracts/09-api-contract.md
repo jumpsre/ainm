@@ -48,6 +48,11 @@
 
 所有接口的属主从令牌推导；路径和参数中没有 `user_id`。
 
+> **机器可读契约**：`packages/contracts/openapi/client-v1.yaml`（M3a 起为准）。与下表相比，M3a 按 `docs/plan/M3-plan.md` 第 3 节的决定做了以下调整：
+> - 去掉 `GET /devices`、`DELETE /devices/{id}`（设备管理在 M4）、`POST /traffic`、`GET /releases/latest`（M5）；SSE 去掉 `notice`。
+> - 新增 `GET /signing-keys`（公开），用于改了服务端地址时显示配置签名公钥的指纹供用户确认。
+> - 配置包的签名针对传输中的 `payload` 字节本身，客户端验签后解析同一份字节，无需规范化；`control_plane` 的字段为 `api_hosts` 与 `probe_host`；去掉 `protection`（M4）。
+
 | 方法与路径 | 说明 |
 |---|---|
 | `POST /auth/login` | 登录并注册设备。入：`login`、`password`、`device{install_id, public_key, name, os, arch, client_version}`、`remember`。出：访问令牌、刷新令牌、用户摘要 |
@@ -193,3 +198,4 @@ SSE 断开不代表授权失效；客户端按 `poll_seconds` 定期拉取兜底
 
 - 2026-12-02，`admin-v1.yaml` 1.0.1-m1：把 M1 期间确认的解释写入契约，并改正 `Policy` 模型的写法；不新增、不删除接口。逐条内容见 `docs/plan/M1b-plan.md` 第 4 节。
 - 2026-12-03，`admin-v1.yaml` 1.1.0-m2：新增面板（3x-ui 只读同步）一组接口与相关字段、权限、错误码。逐条内容见 `docs/plan/M2-plan.md` 第 7 节。
+- 2026-12-04，`client-v1.yaml` 1.0.0-m3a：客户端接口的首个机器可读契约，含配置包与 SSE 事件的模式。与第 2 节的差异见该节开头。
