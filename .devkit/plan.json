@@ -385,7 +385,20 @@
       "acceptance": [
         "报告逐条对照第 7 节的 10 条验收条件并给出依据；未验证项按 REVIEW-STANDARD 第 2 节的类别说明；不夸大"
       ],
-      "checks": []
+      "checks": [
+        [
+          "test",
+          "-s",
+          "docs/m3b/report.md"
+        ],
+        [
+          "go",
+          "-C",
+          "apps/desktop/port",
+          "vet",
+          "./..."
+        ]
+      ]
     }
   ],
   "checks": [
