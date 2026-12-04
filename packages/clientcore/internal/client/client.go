@@ -24,6 +24,24 @@ func (t timer) C() <-chan time.Time                   { return t.Timer.C }
 func (wallClock) Now() time.Time                      { return time.Now() }
 func (wallClock) NewTimer(d time.Duration) port.Timer { return timer{time.NewTimer(d)} }
 
+// trustedClock shares the high-water mark with snapshot readers without
+// taking the session lock (a bundle may be undergoing kernel validation).
+type trustedClock struct {
+	port.Clock
+	mu     sync.Mutex
+	latest time.Time
+}
+
+func (c *trustedClock) advance(at time.Time) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if at.After(c.latest) {
+		c.latest = at
+	}
+	return c.latest
+}
+func (c *trustedClock) Now() time.Time { return c.advance(c.Clock.Now()) }
+
 // Client serializes changes to a session, including refresh-token rotation.
 // Published sessions, servers and bundles are immutable.
 type Client struct {
@@ -39,6 +57,7 @@ type Client struct {
 	secrets                port.SecretStore
 	tokens                 tokenPair
 	cacheKey               []byte
+	probe                  ProbeConfig
 	bundle                 *Bundle
 	rejected               *port.RejectedConfig
 	trusted, written       time.Time
@@ -50,6 +69,8 @@ type Client struct {
 	changes                chan struct{}
 }
 type State struct {
+	Probe                    ProbeConfig
+	Generation               uint64
 	Server                   port.ServerState
 	Session                  port.SessionState
 	Sync                     port.SyncState
@@ -72,6 +93,7 @@ func New(s *Store, o port.Options) (*Client, error) {
 	if _, err := s.load("time", &c.trusted); err != nil {
 		return nil, err
 	}
+	c.Clock = &trustedClock{Clock: c.Clock, latest: c.trusted}
 	c.written = c.trusted
 	if err := c.initTrust(); err != nil {
 		return nil, err
@@ -101,6 +123,9 @@ func New(s *Store, o port.Options) (*Client, error) {
 		key, k := c.getSecret("cache")
 		if e == nil && k == nil && len(refresh) > 0 && len(key) == 32 {
 			c.session = saved.Session
+			if _, err = s.load("probe", &c.probe); err != nil {
+				return nil, err
+			}
 			c.tokens.Refresh = string(refresh)
 			c.cacheKey = key
 			if _, err = s.load("lastSync", &c.syncState.LastSync); err != nil {
@@ -152,7 +177,7 @@ func (c *Client) State() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	at := c.now()
-	return State{Server: c.server, Session: c.session, Sync: c.syncState, Bundle: c.bundle, Rejected: c.rejected, At: at, Valid: c.bundle != nil && at.Before(c.bundle.LeaseExpiresAt), RememberAvailable: c.secrets != nil}
+	return State{Probe: c.probe, Generation: c.generation, Server: c.server, Session: c.session, Sync: c.syncState, Bundle: c.bundle, Rejected: c.rejected, At: at, Valid: c.bundle != nil && at.Before(c.bundle.LeaseExpiresAt), RememberAvailable: c.secrets != nil}
 }
 func (c *Client) Changes() <-chan struct{} { return c.changes }
 func (c *Client) changed() {
@@ -180,6 +205,7 @@ func (c *Client) end(reason port.EndReason, block *port.AccountBlock) error {
 	c.rotation = nil
 	c.tokens = tokenPair{}
 	c.bundle = nil
+	c.probe = ProbeConfig{}
 	c.cacheKey = nil
 	c.rejected = nil
 	c.lastID = ""
@@ -242,7 +268,17 @@ type ProbeConfig struct {
 func (c *Client) ProbeConfig(ctx context.Context) (ProbeConfig, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.fetchProbe(ctx)
+}
+func (c *Client) fetchProbe(ctx context.Context) (ProbeConfig, error) {
 	var probe ProbeConfig
 	err := c.api(ctx, "GET", "/probe/config", nil, nil, &probe)
+	if err == nil {
+		c.probe = probe
+		c.changed()
+		if c.session.Remembered {
+			err = c.store.save("probe", probe)
+		}
+	}
 	return probe, err
 }

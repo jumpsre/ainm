@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -21,8 +23,22 @@ type Store struct {
 	InstallID string
 }
 
+// SQLiteURI quotes path characters that SQLite otherwise treats as DSN options.
+func SQLiteURI(path string) string {
+	if !filepath.IsAbs(path) {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	}
+	path = filepath.ToSlash(path)
+	if runtime.GOOS == "windows" && !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
 func OpenStore(dir string) (*Store, error) {
-	db, err := sql.Open("sqlite", filepath.Join(dir, "client.sqlite"))
+	db, err := sql.Open("sqlite", SQLiteURI(filepath.Join(dir, "client.sqlite")))
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +112,7 @@ func (s *Store) clearSession() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("DELETE FROM settings WHERE key IN ('session','lastSync'); DELETE FROM config_cache"); err != nil {
+	if _, err = tx.Exec("DELETE FROM settings WHERE key IN ('session','lastSync','probe','revoked'); DELETE FROM config_cache; DELETE FROM diag_results"); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -117,7 +133,7 @@ func (s *Store) Record(at time.Time, kind port.LogKind, level, event string, fie
 		return failure(port.ErrValidationFailed)
 	}
 	switch event {
-	case "login", "logout", "refresh", "apply", "reject", "ack_failed", "connection", "diagnostic", "stream_closed":
+	case "connecting", "connected", "disconnecting", "disconnected", "failed", "reconnecting", "config_invalid", "login", "logout", "refresh", "apply", "reject", "ack_failed", "connection", "diagnostic", "stream_closed":
 	default:
 		return failure(port.ErrValidationFailed)
 	}
@@ -198,3 +214,69 @@ func (s *Store) SetPreference(key, value string) error {
 	}
 	return s.save("pref/"+key, value)
 }
+
+func (s *Store) Selection(user string) string {
+	var id string
+	s.load("selection/"+user, &id)
+	return id
+}
+func (s *Store) SetSelection(user, id string) error { return s.save("selection/"+user, id) }
+
+// SaveDiagnostics replaces the complete set in one transaction. The checked
+// time on each item may differ from the completion time of the run.
+func (s *Store) SaveDiagnostics(d port.DiagnosticsState) error {
+	tx, e := s.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if _, e = tx.Exec("DELETE FROM diag_results"); e != nil {
+		return e
+	}
+	for _, item := range d.Items {
+		raw, e := json.Marshal(struct {
+			Item      port.DiagItem
+			ExpiresAt time.Time
+		}{item, d.ExpiresAt})
+		if e != nil {
+			return e
+		}
+		if _, e = tx.Exec("INSERT INTO diag_results VALUES(?,?,?)", item.Kind, raw, d.CheckedAt.UnixNano()); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
+}
+func (s *Store) LoadDiagnostics() (port.DiagnosticsState, error) {
+	var d port.DiagnosticsState
+	rows, e := s.Query("SELECT result,checked_at FROM diag_results ORDER BY rowid")
+	if e != nil {
+		return d, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		var checked int64
+		if e = rows.Scan(&raw, &checked); e != nil {
+			return d, e
+		}
+		var row struct {
+			Item      port.DiagItem
+			ExpiresAt time.Time
+		}
+		if e = json.Unmarshal(raw, &row); e != nil {
+			return d, e
+		}
+		d.CheckedAt = time.Unix(0, checked)
+		d.ExpiresAt = row.ExpiresAt
+		d.Items = append(d.Items, row.Item)
+	}
+	return d, rows.Err()
+}
+
+func (s *Store) Revoked() map[string]bool {
+	var ids map[string]bool
+	s.load("revoked", &ids)
+	return ids
+}
+func (s *Store) SaveRevoked(ids map[string]bool) error { return s.save("revoked", ids) }

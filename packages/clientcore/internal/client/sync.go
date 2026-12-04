@@ -16,6 +16,7 @@ import (
 )
 
 type Hooks struct {
+	LoadProbe         bool
 	Apply             Apply
 	Connection        func() port.ConnectionStatus
 	AllocationRevoked func(string)
@@ -194,7 +195,8 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 	gen := c.generation
 	c.mu.Unlock()
 	var events chan event
-	var pollAt, beatAt, reconnectAt, renewAfter time.Time
+	probeRead := false
+	var pollAt, beatAt, reconnectAt, renewAfter, probeAt time.Time
 	for ctx.Err() == nil {
 		c.mu.Lock()
 		if c.generation != gen || c.session.Status != port.SessionSignedIn {
@@ -205,6 +207,15 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 		poll := time.Minute
 		if c.bundle != nil {
 			poll = time.Duration(c.bundle.Sync.PollSeconds) * time.Second
+		}
+		if h.LoadProbe && (!probeRead || c.probe.EgressURL == "" || c.bundle != nil && !strings.EqualFold(c.bundle.ControlPlane.ProbeHost, c.probe.ProbeHost)) && !now.Before(probeAt) {
+			probeRead = true
+			c.fetchProbe(ctx)
+			probeAt = now.Add(poll)
+			if ctx.Err() != nil || c.generation != gen || c.session.Status != port.SessionSignedIn {
+				c.mu.Unlock()
+				return
+			}
 		}
 		if events == nil && !now.Before(reconnectAt) {
 			body, e := c.openStream(ctx)

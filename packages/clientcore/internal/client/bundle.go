@@ -111,6 +111,14 @@ func (c *Client) verify(raw []byte) (*Bundle, int64, port.ProblemCode) {
 		b.Policy.Diagnostics.TTLSeconds < 60 || b.Policy.Diagnostics.Critical == nil {
 		return nil, id.Version, port.ProblemConfigSchema
 	}
+	if b.Policy.Reconnect.MaxAttempts < 0 || b.Policy.Reconnect.MaxAttempts > 100 || len(b.Policy.Reconnect.BackoffSeconds) > 10 || b.Policy.Diagnostics.TTLSeconds > 86400 {
+		return nil, id.Version, port.ProblemConfigSchema
+	}
+	for _, delay := range b.Policy.Reconnect.BackoffSeconds {
+		if delay < 1 || delay > 600 {
+			return nil, id.Version, port.ProblemConfigSchema
+		}
+	}
 	if c.bundle != nil && b.Version < c.bundle.Version {
 		return nil, b.Version, port.ProblemConfigRollback
 	}
@@ -241,9 +249,7 @@ func (c *Client) fetch(ctx context.Context, conditional bool, apply Apply) error
 		c.ack(ctx, v, status, problem, nil)
 		return &port.Error{Code: port.ErrConfigRejected, Problem: problem}
 	}
-	if b.IssuedAt.After(c.trusted) {
-		c.trusted = b.IssuedAt
-	}
+	c.Clock.(*trustedClock).advance(b.IssuedAt)
 	c.now()
 	if e = c.store.save("time", c.trusted); e != nil {
 		return e
@@ -272,8 +278,8 @@ func (c *Client) ack(ctx context.Context, v int64, status string, p *port.Proble
 	if p != nil {
 		code = p.Code
 	}
-	// A failed acknowledgement is advisory and must never discard local state.
-	_, e := c.request(ctx, "POST", "/config/ack", c.tokens.Access, map[string]any{"version": v, "status": status, "error_code": code, "measured_egress_ip": ip}, nil, nil)
+	// Delivery errors are advisory. Terminal authentication replies still end the session.
+	_, e := c.authorized(ctx, "POST", "/config/ack", map[string]any{"version": v, "status": status, "error_code": code, "measured_egress_ip": ip}, nil, nil)
 	if e != nil {
 		c.store.Record(c.now(), port.LogApp, "warning", "ack_failed", map[string]int64{"version": v})
 	}

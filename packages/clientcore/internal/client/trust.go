@@ -60,6 +60,17 @@ func validKeys(keys []port.ServerKey) bool {
 	}
 	return len(keys) > 0
 }
+
+// ValidateServer checks the host-supplied defaults before opening or recovering an installation.
+func ValidateServer(defaults port.ServerDefaults) error {
+	if _, err := baseURL(defaults.BaseURL); err != nil {
+		return err
+	}
+	if !validKeys(defaults.Keys) {
+		return failure(port.ErrValidationFailed)
+	}
+	return nil
+}
 func (c *Client) initTrust() error {
 	base, e := baseURL(c.opts.Server.BaseURL)
 	if e != nil {
