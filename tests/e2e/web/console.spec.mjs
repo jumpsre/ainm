@@ -9,7 +9,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { newPassword } from "../lib/accounts.mjs";
 import { freshCode } from "../lib/totp.mjs";
-import { addClient, addInbound, addSharedInbound, recorded, setClientEnabled, xui } from "../lib/xui.mjs";
+import { addClient, addInbound, addSharedInbound, legacy, recorded, setClientEnabled, xui } from "../lib/xui.mjs";
 
 const state = JSON.parse(readFileSync(process.env.E2E_STATE, "utf8"));
 const NUMBER = { light: 1, dark: 2, phone: 3 };
@@ -363,6 +363,37 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(panelRow.getByText("Switched off")).toBeVisible();
   // A panel that is no longer read still says how old its data is.
   await expect(panelRow).toContainText("Data as of");
+
+  // ---- A 3x-ui 3.4 panel: its single token can do everything there, and the console says so.
+  const old = `web-legacy-${layout}`;
+  await addClient(await addInbound(`web-legacy-inbound-${layout}`, legacy), `web-legacy-client-${layout}`, legacy);
+  await page.getByRole("button", { name: "Register panel" }).first().click();
+  form = dialog("Register panel");
+  await expect(form.getByLabel("API token")).toHaveAccessibleDescription(/3x-ui 3\.4 has a single token with full admin rights/);
+  await form.getByLabel("Name", { exact: true }).fill(old);
+  await form.getByLabel("Panel address").fill(legacy.proxy);
+  await form.getByLabel("API token").fill(legacy.syncToken);
+  await form.getByLabel("Address clients connect to").fill("legacy.e2e.test");
+  await form.getByRole("button", { name: "Save" }).click();
+  // The confirmation of identity above may still count; ask again only if the server wants it.
+  const again = dialog("Confirm it's you");
+  await expect(registered.or(again)).toBeVisible();
+  if (await again.isVisible()) {
+    await again.getByRole("button", { name: "Use your password instead" }).click();
+    await again.getByLabel("Password").fill(password);
+    await again.getByRole("button", { name: "Verify" }).click();
+  }
+  await expect(form).toBeHidden();
+  const oldRow = page.getByRole("row").filter({ hasText: old });
+  await expect(oldRow.getByText("Full-access token")).toBeVisible();
+  await expect(oldRow).toContainText("The token of this 3x-ui version can do everything on the panel.");
+  // The 3.12 panel, whose token is the scoped one, has no such warning.
+  await expect(panelRow.getByText("Full-access token")).toHaveCount(0);
+  expect(await page.content(), "the token is not on the page").not.toContain(legacy.syncToken);
+  await scan(page, "3x-ui panels with a 3.4 panel");
+  await page.getByRole("button", { name: `Disable ${old}` }).click();
+  await dialog(`Stop synchronising ${old}?`).getByRole("button", { name: "Disable" }).click();
+  await expect(oldRow.getByText("Switched off")).toBeVisible();
 
   // ---- The default network policy: change it, add a rule, store it after the confirmation.
   await open("Network policy");

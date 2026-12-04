@@ -11,7 +11,7 @@ import { enroll, newPassword, signIn } from "../lib/accounts.mjs";
 import { Client } from "../lib/client.mjs";
 import { loadContract, pathOf } from "../lib/contract.mjs";
 import { clientFor, sql, state } from "../lib/state.mjs";
-import { addClient, addInbound, addSharedInbound, recorded, writes, xui } from "../lib/xui.mjs";
+import { addClient, addInbound, addSharedInbound, legacy, recorded, WRONG_SECRET_PATH, writes, xui } from "../lib/xui.mjs";
 
 const contract = loadContract();
 const covered = new Set();
@@ -322,7 +322,7 @@ test("allocating, replacing and reclaiming", async () => {
 });
 
 test("the contract is the revision this run accepts", () => {
-  assert.equal(contract.doc.info.version, "1.2.0-m2b");
+  assert.equal(contract.doc.info.version, "1.3.0-m2c");
 });
 
 test("3x-ui panels: registering, reading, synchronising, the read-only guards, deleting", async () => {
@@ -341,6 +341,8 @@ test("3x-ui panels: registering, reading, synchronising, the read-only guards, d
   const closed = new URL(xui.proxy);
   closed.port = String(Number(closed.port) === 65535 ? 65534 : 65535);
   assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: closed.origin }), expect: 502 })), "PANEL_UNREACHABLE");
+  // A wrong secret path answers 404, which 3x-ui also gives a wrong token on 3.4: reported as refused.
+  assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: `${xui.proxy}${WRONG_SECRET_PATH}` }), expect: 502 })), "PANEL_REJECTED");
   // The console answers every path with a page: something, but not the 3x-ui API.
   assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: process.env.E2E_WEB }), expect: 502 })), "PANEL_BAD_RESPONSE");
   // Plain HTTP is accepted only to this same machine.
@@ -350,6 +352,7 @@ test("3x-ui panels: registering, reading, synchronising, the read-only guards, d
   const panel = (await call(root, "createPanel", { body: register(), expect: 201 })).body;
   assert.ok(!JSON.stringify(panel).includes(xui.syncToken), "the token is not returned");
   assert.equal(panel.xui_version.split(".").slice(0, 2).join("."), "3.12");
+  assert.equal(panel.token_full_access, false, "a 3.12 token is the scoped one entered");
   assert.equal((await call(root, "getPanel", { params: { id: panel.id }, expect: 200 })).body.name, panel.name);
   const edited = (await call(root, "updatePanel", { params: { id: panel.id }, body: { version: panel.version, note: "e2e" }, expect: 200 })).body;
   assert.equal(edited.note, "e2e");
@@ -433,6 +436,44 @@ test("3x-ui panels: registering, reading, synchronising, the read-only guards, d
   await call(root, "syncPanel", { params: { id: panel.id }, expect: 404 });
 });
 
+test("3x-ui 3.4 panels: registered and synchronised, flagged for their full-access token, errors as on 3.12", async () => {
+  await call(root, "reauth", { body: { password: state.root.password }, expect: 204 });
+  const remark = `e2e-legacy-${suffix}`;
+  const client = await addClient(await addInbound(remark, legacy), `e2e-legacy-${suffix}@ops`, legacy);
+  const register = (over = {}) => ({ name: `e2e-legacy-${suffix}`, base_url: legacy.proxy, token: legacy.syncToken, server_address: "legacy.e2e.test", note: "", ...over });
+  const count = async () => (await call(root, "listPanels", { expect: 200 })).body.items.length;
+  const before = await count();
+  // 3.4 answers 404 both to a wrong token and to a wrong secret path; both are reported as refused.
+  assert.equal(errorCode(await call(root, "createPanel", { body: register({ token: "not-a-token-of-this-panel" }), expect: 502 })), "PANEL_REJECTED");
+  assert.equal(errorCode(await call(root, "createPanel", { body: register({ base_url: `${legacy.proxy}${WRONG_SECRET_PATH}` }), expect: 502 })), "PANEL_REJECTED");
+  assert.equal(await count(), before, "no panel was stored for the refused registrations");
+
+  const panel = (await call(root, "createPanel", { body: register(), expect: 201 })).body;
+  assert.ok(!JSON.stringify(panel).includes(legacy.syncToken), "the token is not returned");
+  assert.equal(panel.xui_version.replace(/^v/, "").split(".").slice(0, 2).join("."), "3.4");
+  assert.equal(panel.token_full_access, true, "the single 3.4 token can do everything on the panel");
+  const synced = (await call(root, "syncPanel", { params: { id: panel.id }, expect: 200 })).body;
+  assert.equal(synced.ok, true, JSON.stringify(synced));
+  const node = (await call(root, "listNodes", { query: { q: remark }, expect: 200 })).body.items.find((n) => n.panel_id === panel.id);
+  assert.ok(node, "the inbound became a node");
+  assert.deepEqual([node.source, node.upstream_state, node.protocol], ["xui", "ok", "vless"]);
+  const credential = (await call(root, "listCredentials", { query: { node_id: node.id }, expect: 200 })).body.items.find((c) => c.label === client.email);
+  assert.deepEqual([credential?.source, credential?.upstream_state], ["xui", "ok"]);
+  assert.equal((await call(root, "revealCredentialSecret", { params: { id: credential.id }, expect: 200 })).body.secret, client.id);
+  // What comes from a 3.4 panel is changed there, not here, as on 3.12.
+  assert.equal(errorCode(await call(root, "updateNode", { params: { id: node.id }, body: { version: node.version, note: "x" }, expect: 409 })), "SYNCED_READ_ONLY");
+  assert.equal(errorCode(await call(root, "deleteNode", { params: { id: node.id }, expect: 409 })), "SYNCED_READ_ONLY");
+  assert.equal(errorCode(await call(root, "updateCredential", { params: { id: credential.id }, body: { version: credential.version, note: "x" }, expect: 409 })), "SYNCED_READ_ONLY");
+  assert.equal(errorCode(await call(root, "deleteCredential", { params: { id: credential.id }, expect: 409 })), "SYNCED_READ_ONLY");
+  // Only reads reached it.
+  const requests = recorded({ panel: legacy });
+  assert.ok(requests.length > 0);
+  assert.deepEqual(writes(requests), []);
+
+  await call(root, "deletePanel", { params: { id: panel.id }, expect: 204 });
+  await call(root, "getNode", { params: { id: node.id }, expect: 404 });
+});
+
 test("audit and sign-in logs", async () => {
   const audit = (await call(root, "listAuditLogs", { query: { action: "allocation.revoke", page_size: 5 }, expect: 200 })).body;
   assert.ok(audit.items.length >= 1);
@@ -446,7 +487,7 @@ test("audit and sign-in logs", async () => {
 });
 
 test("no secret of this run appears in the audit log or the sign-in log", async () => {
-  const secrets = [state.root.password, state.root.secret, made.flow.password, made.flow.secret, ...made.flow.recoveryCodes, xui.syncToken, xui.adminToken];
+  const secrets = [state.root.password, state.root.secret, made.flow.password, made.flow.secret, ...made.flow.recoveryCodes, xui.syncToken, xui.adminToken, legacy.syncToken];
   let cursor;
   let entries = 0;
   do {

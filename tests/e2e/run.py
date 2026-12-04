@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """End-to-end acceptance of the admin API and console.
 
-Starts a real PostgreSQL and a real 3x-ui panel (digest-pinned containers),
+Starts a real PostgreSQL and real 3x-ui panels of both supported series,
+3.12 and 3.4 (digest-pinned containers),
 builds and starts the real API, builds the real console, and runs against
 them:
 
@@ -14,7 +15,7 @@ them:
   4. browser flows in Chromium, in light, dark and phone layouts, with an
      accessibility scan.
 
-The platform reaches the panel only through a recording proxy
+The platform reaches each panel only through a recording proxy
 (lib/recorder.mjs). After all suites the record must hold requests, and
 only reads of the panel: the platform never changes anything in 3x-ui. A
 second recording proxy, on another port, stands for the panel moved to
@@ -51,10 +52,15 @@ HERE = Path(__file__).resolve().parent
 REPO = Path(os.environ.get("E2E_REPO") or HERE.parent.parent)
 # The same image, by digest, as the backend tests use.
 POSTGRES_IMAGE = "postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73"
-# 3x-ui v3.12.0, by digest, as in packages/contracts/xui/README.md and the backend tests.
-XUI_IMAGE = "ghcr.io/mhsanaei/3x-ui@sha256:5c7afa4188dcc2220b3f8a19993b0a8c8f9ff1804803259d3dad2595bc7c9ed5"
+# The two supported 3x-ui series, by digest, as in packages/contracts/xui/README.md and the backend tests.
+XUI_IMAGES = {
+    "3.12": "ghcr.io/mhsanaei/3x-ui@sha256:5c7afa4188dcc2220b3f8a19993b0a8c8f9ff1804803259d3dad2595bc7c9ed5",
+    "3.4": "ghcr.io/mhsanaei/3x-ui@sha256:329688a8b48a3979044db4162425935642137ecfba325e83bb811ae4b2800beb",
+}
 # What the platform may ask the panel for: its version and its inbounds. Reads only.
 READ_PATHS = {"/panel/api/server/status", "/panel/api/inbounds/list"}
+# The wrong secret path the API suite gives on purpose (lib/xui.mjs): the platform reads the status there, and is refused.
+WRONG_SECRET_PATH = "/not-the-secret-path"
 LABEL = "anm-e2e-run"
 
 
@@ -103,7 +109,7 @@ class Run:
         # Steps that are running right now, to stop them if the run is interrupted.
         self.steps: list[subprocess.Popen] = []
         self.container = ""
-        self.panel = ""
+        self.panels: list[str] = []
 
     # -- running things -------------------------------------------------
 
@@ -185,50 +191,69 @@ class Run:
             time.sleep(0.3)
         raise StepFailed("database: PostgreSQL did not become ready")
 
-    def start_panel(self) -> Path:
-        """Starts 3x-ui with a fresh database and the recording proxy in front of it."""
-        # Pulled on its own: the progress of a pull must not be taken for the id of a container.
-        self.run("3x-ui image", [self.docker, "pull", "--quiet", XUI_IMAGE], capture=True, timeout=900)
+    def start_panels(self) -> Path:
+        """Starts both supported 3x-ui versions, each with a fresh database and a recording proxy in front of it."""
+        panels = {release: self.start_panel(release, image) for release, image in XUI_IMAGES.items()}
+        details = self.tmp / "xui.json"
+        details.touch(mode=0o600)
+        details.write_text(json.dumps(panels))
+        return details
+
+    def start_panel(self, release: str, image: str) -> dict:
+        step = f"3x-ui {release}"
+        # Pulled on its own, and only when missing: the progress of a pull must not be taken for the id of a container.
+        try:
+            present = subprocess.run([self.docker, "image", "inspect", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode == 0
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise StepFailed(f"{step} image: docker image inspect failed: {error}") from None
+        log(f"{step} image: {'present locally' if present else 'pulling'}")
+        if not present:
+            self.run(f"{step} image", [self.docker, "pull", "--quiet", image], capture=True, timeout=900)
         # Sets the admin password and listening port before the panel starts; the password is never used.
         boot = """set -eu
 /app/x-ui setting -username e2e-admin -password "$(cat /proc/sys/kernel/random/uuid)" -port 2053 -webBasePath / | grep -F "Username and password updated successfully" >/dev/null
 exec /app/DockerEntrypoint.sh"""
-        self.panel = self.run(
-            "3x-ui",
-            [self.docker, "create", "--label", f"{LABEL}={self.id}", "--entrypoint", "/bin/sh", "--env", "XUI_ENABLE_FAIL2BAN=false", "--publish", "127.0.0.1::2053", XUI_IMAGE, "-ec", boot],
+        container = self.run(
+            step,
+            [self.docker, "create", "--label", f"{LABEL}={self.id}", "--entrypoint", "/bin/sh", "--env", "XUI_ENABLE_FAIL2BAN=false", "--publish", "127.0.0.1::2053", image, "-ec", boot],
             capture=True,
             timeout=120,
         )
-        self.run("3x-ui", [self.docker, "start", self.panel], capture=True, timeout=120)
-        address = self.run("3x-ui", [self.docker, "port", self.panel, "2053/tcp"], capture=True, timeout=30).splitlines()[0]
+        self.panels.append(container)
+        self.run(step, [self.docker, "start", container], capture=True, timeout=120)
+        address = self.run(step, [self.docker, "port", container, "2053/tcp"], capture=True, timeout=30).splitlines()[0]
         if not address.startswith("127.0.0.1:"):
-            raise StepFailed(f"3x-ui: published on {address}, not on the loopback address only")
+            raise StepFailed(f"{step}: published on {address}, not on the loopback address only")
         direct = f"http://{address}"
-        deadline = time.monotonic() + 90
-        while True:
-            try:
-                urllib.request.urlopen(f"{direct}/", timeout=2).close()
-                break
-            except urllib.error.HTTPError:
-                break  # It answers.
-            except (urllib.error.URLError, OSError):
-                if time.monotonic() > deadline:
-                    raise StepFailed("3x-ui: the panel did not answer") from None
-                time.sleep(0.3)
 
-        def token(scope: str) -> str:
-            out = self.run("3x-ui token", [self.docker, "exec", self.panel, "/app/x-ui", "setting", "-getApiToken", "-tokenName", f"e2e-{scope}", "-tokenScope", scope], capture=True, timeout=60)
+        def token(*scope: str) -> str:
+            # 3.12 makes a token per scope; 3.4 has a single token, with full admin rights.
+            extra = ["-tokenName", f"e2e-{scope[0]}", "-tokenScope", scope[0]] if scope else []
+            out = self.run(f"{step} token", [self.docker, "exec", container, "/app/x-ui", "setting", "-getApiToken", *extra], capture=True, timeout=60)
             for line in out.splitlines():
                 if line.strip().startswith("apiToken:") and line.split(":", 1)[1].strip():
                     return line.split(":", 1)[1].strip()
-            raise StepFailed(f"3x-ui token: no {scope} token was printed")
+            raise StepFailed(f"{step} token: no token was printed")
 
-        # The admin token is what ops use in 3x-ui; the platform gets only the node-sync token.
-        admin, sync = token("admin"), token("node-sync")
-        request = urllib.request.Request(f"{direct}/panel/api/server/status", headers={"Authorization": f"Bearer {admin}"})
-        with urllib.request.urlopen(request, timeout=10) as response:
-            if not json.load(response).get("success"):
-                raise StepFailed("3x-ui: the status request did not succeed")
+        if release == "3.12":
+            # The admin token is what ops use in 3x-ui; the platform gets only the node-sync token.
+            admin, sync = token("admin"), token("node-sync")
+        else:
+            admin = sync = token()
+        # Ready once it reports its version: 3.4 answers HTTP before its status is first sampled.
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                request = urllib.request.Request(f"{direct}/panel/api/server/status", headers={"Authorization": f"Bearer {admin}"})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    version = (json.load(response).get("obj") or {}).get("panelVersion", "")
+                if version.lstrip("v").startswith(release + "."):
+                    break
+            except (urllib.error.URLError, OSError, ValueError):
+                pass
+            if time.monotonic() > deadline:
+                raise StepFailed(f"{step}: the panel did not report version {release}.x") from None
+            time.sleep(0.5)
 
         def recorder(name: str) -> tuple[str, Path]:
             record = self.tmp / f"{name}-requests.jsonl"
@@ -245,26 +270,32 @@ exec /app/DockerEntrypoint.sh"""
                 raise StepFailed(f"recorder: the record of {name} is not empty before the platform started")
             return f"http://127.0.0.1:{port}", record
 
-        proxy, record = recorder("panel")
-        # The same panel on another port: to the platform, another host.
-        elsewhere, elsewhere_record = recorder("elsewhere")
-        details = self.tmp / "xui.json"
-        details.touch(mode=0o600)
-        details.write_text(json.dumps({"direct": direct, "proxy": proxy, "adminToken": admin, "syncToken": sync, "record": str(record), "elsewhere": elsewhere, "elsewhereRecord": str(elsewhere_record)}))
-        log(f"3x-ui {direct}, recorded at {proxy} and, as another host, at {elsewhere}")
-        return details
+        proxy, record = recorder(f"panel-{release}")
+        panel = {"release": release, "version": version, "direct": direct, "proxy": proxy, "adminToken": admin, "syncToken": sync, "record": str(record)}
+        if release == "3.12":
+            # The same panel on another port: to the platform, another host.
+            elsewhere, elsewhere_record = recorder("elsewhere")
+            panel.update(elsewhere=elsewhere, elsewhereRecord=str(elsewhere_record))
+            log(f"{step} ({version}) {direct}, recorded at {proxy} and, as another host, at {elsewhere}")
+        else:
+            log(f"{step} ({version}) {direct}, recorded at {proxy}")
+        return panel
 
     def check_read_only(self, details: Path) -> None:
-        """The platform's requests to the panel, all of them: there are some, and every one is a read."""
-        xui = json.loads(details.read_text())
-        requests = [json.loads(line) for name in ("record", "elsewhereRecord") for line in Path(xui[name]).read_text().splitlines() if line]
-        if not requests:
-            raise StepFailed("read-only: the platform sent no request to the panel; nothing was shown")
-        written = [f"{r['method']} {r['url']}" for r in requests if r["method"] != "GET" or r["path"] not in READ_PATHS]
-        if written:
-            raise StepFailed(f"read-only: the platform sent requests that are not reads of the panel: {written[:10]}")
-        kinds = sorted({f"{r['method']} {r['path']}" for r in requests})
-        log(f"read-only: {len(requests)} requests from the platform to the panel, all reads: {', '.join(kinds)}")
+        """The platform's requests to each panel, all of them: there are some, and every one is a read."""
+        total = 0
+        for release, panel in json.loads(details.read_text()).items():
+            requests = [json.loads(line) for name in ("record", "elsewhereRecord") if name in panel for line in Path(panel[name]).read_text().splitlines() if line]
+            if not requests:
+                raise StepFailed(f"read-only: the platform sent no request to the {release} panel; nothing was shown")
+            # Reads at the panel's base path, or at the wrong secret path the tests give on purpose; nothing else.
+            written = [f"{r['method']} {r['url']}" for r in requests if r["method"] != "GET" or not any(r["path"] in (p, WRONG_SECRET_PATH + p) for p in READ_PATHS)]
+            if written:
+                raise StepFailed(f"read-only: the platform sent requests to the {release} panel that are not reads: {written[:10]}")
+            kinds = sorted({f"{r['method']} {r['path']}" for r in requests})
+            log(f"read-only: {len(requests)} requests from the platform to the {release} panel, all reads: {', '.join(kinds)}")
+            total += len(requests)
+        log(f"read-only: {total} requests in all")
 
     def build_api(self) -> Path:
         prebuilt = os.environ.get("E2E_API_BIN")
@@ -326,7 +357,7 @@ exec /app/DockerEntrypoint.sh"""
                 raise StepFailed(f"environment: {', '.join(stray)} must not be set for a run")
         database_url = self.start_database()
         # Before the API: a run that fails later must also remove the panel and stop the proxy.
-        panel = self.start_panel()
+        panel = self.start_panels()
         binary = self.build_api()
         api, first_admin = self.start_api(binary, database_url)
         if drill == "unexpected-error":
@@ -424,7 +455,7 @@ exec /app/DockerEntrypoint.sh"""
             listed = subprocess.run([self.docker, "ps", "--all", "--quiet", "--filter", f"label={LABEL}={self.id}"], capture_output=True, text=True, timeout=60).stdout.split()
         except (OSError, subprocess.TimeoutExpired):
             listed = []
-        for known in (self.container, self.panel):
+        for known in (self.container, *self.panels):
             if known and not any(known.startswith(short) for short in listed):
                 listed.append(known)
         for container in listed:

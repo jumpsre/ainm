@@ -5,13 +5,15 @@ whole, with nothing mocked:
 
 1. starts PostgreSQL in a container (the digest-pinned image the backend
    tests use), builds the API from `services/api`, migrates, creates the
-   first super admin and starts the server; before the API it starts 3x-ui
-   v3.12.0 (digest-pinned, fresh database, published on the loopback address
-   only), creates an `admin` token for the tests that act as ops and a
-   `node-sync` token for the platform, and starts the recording proxy
-   (`lib/recorder.mjs`) that the platform is given as the panel's address,
-   plus a second recording proxy on another port that stands for the panel
-   moved to another host;
+   first super admin and starts the server; before the API it starts two 3x-ui panels, one of each supported series:
+   v3.12.0 and v3.4.2 (digest-pinned, fresh database, published on the
+   loopback address only, reused from the local images when present). On
+   3.12 it creates an `admin` token for the tests that act as ops and a
+   `node-sync` token for the platform; 3.4 has a single token with full
+   rights, used for both. Each panel gets a recording proxy
+   (`lib/recorder.mjs`) that the platform is given as its address, and
+   3.12 gets a second one on another port that stands for the panel moved
+   to another host;
 2. rehearses three failures — Docker not available, the API's port already
    taken, an unexpected error in `run.py` itself — and checks that each says
    FAILED, exits non-zero and leaves no process or container behind;
@@ -28,7 +30,7 @@ whole, with nothing mocked:
      token is refused with nothing sent to that host, and the panel errors
      (`PANEL_BAD_RESPONSE` against the console, `PANEL_TOKEN_UNREADABLE` after
      the stored token is made undecryptable in the database);
-   - `sync.test.mjs` is the 3x-ui chain: ops create a client in 3x-ui
+   - `sync.test.mjs` is the 3x-ui chain, once on each panel version: ops create a client in 3x-ui
      (`lib/xui.mjs`, directly with the admin token), the platform
      synchronises it, it is allocated and reclaimed, ops disable it in
      3x-ui, and the next synchronisation releases the IP, with a system
@@ -46,7 +48,7 @@ whole, with nothing mocked:
    light theme, dark theme, phone width — with an accessibility scan of
    every page and of the main dialogs (axe, WCAG 2.1 A and AA rules; serious
    and critical findings fail the run);
-7. reads both recording proxies' records of every request the platform sent
+7. reads every recording proxy's record of every request the platform sent
    to the panel: they must hold requests, and only `GET /panel/api/server/status`
    and `GET /panel/api/inbounds/list` (the platform is read-only toward
    3x-ui);

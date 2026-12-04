@@ -18,6 +18,12 @@ const client = new Client(api, root);
 let res = await client.request("POST", "/auth/reauth", { body: { password: root.password } });
 assert.equal(res.status, 204, `reauth: ${JSON.stringify(res.body)}`);
 
+// Panels are synchronised only when a test asks. A scheduled synchronisation
+// running at the same moment as a test's "Sync now" makes that one answer
+// 409, which the tests would read as a failure of what they check.
+res = await client.request("PATCH", "/settings", { body: { sync_interval_seconds: 3600 } });
+assert.equal(res.status, 200, `settings: ${JSON.stringify(res.body)}`);
+
 const create = async (username, roles) => {
   const created = await client.request("POST", "/admins", { body: { username, display_name: username, roles } });
   assert.equal(created.status, 201, `create ${username}: ${JSON.stringify(created.body)}`);
