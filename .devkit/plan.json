@@ -1,9 +1,9 @@
 {
-  "feature": "M3a3",
-  "requirements": "M3a3（M3a、M3a1、M3a2 因契约问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP，配置包 ETag 改为弱标签，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
+  "feature": "M3a4",
+  "requirements": "M3a4（M3a、M3a1、M3a2、M3a3 因契约问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP；契约中 BE2 涉及的部分经独立审查后整体修正，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
   "tasks": [
     {
-      "id": "M3a3-BE2",
+      "id": "M3a4-BE2",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -28,7 +28,7 @@
         "docs/architecture/05-proxy-node-management.md",
         "docs/architecture/06-ip-pool-allocation.md"
       ],
-      "objective": "实现 docs/plan/M3a-plan.md 第 2.2 节：GET /config（按 ConfigPayload 生成，配置签名密钥对传输的 payload 字节签名，ETag 为弱标签 W/\"<配置版本>\"，304 不延长租约，每次 200 的租约 = 现在 + 策略离线租约小时数；只含该用户 active 分配中启用且上游 ok 或 unknown 的节点与凭据；禁用与到期用户不出配置；凭据按协议只放必需字段）；POST /config/ack（记录到设备）；GET /probe/config；GET /events（outbox 表 + PostgreSQL LISTEN/NOTIFY，Last-Event-ID 续传保留 24 小时，至少每 30 秒 ping，会话吊销、设备禁用、账号禁用或到期时推送对应事件后关闭；他人事件不可见）；产生事件：配置版本递增 → config.changed，分配回收 → allocation.revoked，禁用 → account.disabled，到期任务 → account.expired，会话吊销（BE1 的统一入口）→ 按契约 streamEvents 中的对应关系推送 session.revoked 及原因（只发给被吊销会话的流），禁用用户只发 account.disabled、到期只发 account.expired；事件按契约的传输格式发送，关闭事件是该流的最后一个事件；后台修改用户到期时间或设备上限时递增配置版本（若既有测试断言此时版本不变，可按契约修改该断言并在结果中说明）；anm-api probe 子命令（返回请求来源地址的 ProbeEgress，无鉴权）与 deploy/compose 中的探测服务（与 API 不同的主机名）；迁移把仍为初始值 300 的诊断有效期改为 600，不覆盖管理员改过的值。契约有问题时停止并报告，不自行修改契约。",
+      "objective": "实现 docs/plan/M3a-plan.md 第 2.2 节：GET /config（按 ConfigPayload 生成，配置签名密钥对传输的 payload 字节签名，ETag 为弱标签 W/\"<配置版本>\"，304 不延长租约，每次 200 的租约 = 现在 + 策略离线租约小时数；只含该用户 active 分配中启用且上游 ok 或 unknown 的节点与凭据；禁用与到期用户不出配置；凭据按协议只放必需字段）；POST /config/ack（记录到设备）；GET /probe/config；GET /events（outbox 表 + PostgreSQL LISTEN/NOTIFY，Last-Event-ID 续传保留 24 小时，至少每 30 秒 ping，会话吊销、设备禁用、账号禁用或到期时推送对应事件后关闭；他人事件不可见）；产生事件：配置版本递增 → config.changed，分配回收 → allocation.revoked，禁用 → account.disabled，到期任务 → account.expired，会话吊销（BE1 的统一入口）→ 按契约 streamEvents 中的对应关系推送 session.revoked 及原因（只发给被吊销会话的流），禁用用户只发 account.disabled、到期只发 account.expired；事件按契约的传输格式发送，关闭事件是该流的最后一个事件；后台修改用户到期时间或设备上限时递增配置版本（若既有测试断言此时版本不变，可按契约修改该断言并在结果中说明）；anm-api probe 子命令（返回请求来源地址的 ProbeEgress，无鉴权）与 deploy/compose 中的探测服务（与 API 不同的主机名）；迁移把仍为初始值 300 的诊断有效期改为 600，不覆盖管理员改过的值。契约有问题时停止并报告，不自行修改契约。 另须遵守 docs/plan/M3a-plan.md 第 2.2.1 节“BE2 实现要点”（服务端配置来源与启动校验、Caddy 路由、锁顺序、事件写入顺序与 config.changed 的唯一来源、迁移、事件保留、事件流的实现方式）；契约中 getConfig、streamEvents、ackConfig、getProbeConfig 的描述与模式为准。",
       "acceptance": [
         "实现与 client-v1.yaml 1.0.0-m3a 的全部接口一致（路由与契约一致的测试覆盖全部客户端接口）",
         "配置包：用 GET /signing-keys 的公钥按 kid 验签成功，篡改一个字节验签失败；user_id、device_id 为令牌所属；version 等于用户当前配置版本且单调；租约按策略计算，304 不延长租约；内容符合 ConfigPayload 模式（有测试）",
@@ -40,7 +40,10 @@
         "与时间有关的断言使用注入时钟，不依赖主机时钟",
         "M1、M2、M2b、M2c、M2d 的全部后端测试仍然通过，不修改既有测试的预期；admin-v1.yaml 不变",
         "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP",
-        "后台修改用户的到期时间或设备上限后配置版本递增，ETag 随之变化；ETag 为 W/\"<版本>\"，If-None-Match 按契约弱比较（含带与不带 W/、列表）（有测试）"
+        "后台修改用户的到期时间或设备上限后配置版本递增，ETag 随之变化；ETag 为 W/\"<版本>\"，If-None-Match 按契约弱比较（含带与不带 W/、列表）（有测试）",
+        "配置包内容谓词与契约 getConfig 一致（含 IP 资源状态非 allocated 时暂不出现、恢复后回来且只推送 config.changed）；租约不超过账号到期时间；新用户与迁移后的已有用户版本至少为 1；诊断有效期迁移同时递增策略版本与用户配置版本（有测试）",
+        "事件流符合契约的传输格式与响应头；同一事务的事件按 allocation.revoked、config.changed、关闭事件的顺序写入；补发只含 config.changed 与 allocation.revoked；畸形或未知的 Last-Event-ID 不补发；事件保留 24 小时后被到期任务删除；推送期间不持有数据库锁且不受 30 秒写超时影响（有测试）",
+        "探测：在可信代理之后答复 X-Forwarded-For 的最后一项，其他来源忽略转发头；服务端缺少或配置错误的 ANM_CLIENT_API_HOSTS、ANM_PROBE_URL 拒绝启动；deploy/compose 的 Caddy 路由客户端 API 与探测主机（有测试或配置校验）"
       ],
       "checks": [
         [
@@ -78,10 +81,10 @@
       ]
     },
     {
-      "id": "M3a3-E2E",
+      "id": "M3a4-E2E",
       "owner": "claude",
       "depends": [
-        "M3a3-BE2"
+        "M3a4-BE2"
       ],
       "paths": [
         "tests/e2e"
@@ -112,11 +115,11 @@
       ]
     },
     {
-      "id": "M3a3-RP",
+      "id": "M3a4-RP",
       "owner": "claude",
       "depends": [
-        "M3a3-BE2",
-        "M3a3-E2E"
+        "M3a4-BE2",
+        "M3a4-E2E"
       ],
       "paths": [
         "docs/m3a"

@@ -46,6 +46,11 @@ info:
     `refreshChallenge`, `refresh`, `getSigningKeys`) describe their own
     checks.
 
+    Every response carries `Cache-Control: no-store`: clients keep bundles
+    in their own store, never in an HTTP cache (so no `Vary` is needed).
+    Only the methods listed here are supported; others answer 404
+    `NOT_FOUND`.
+
     Errors use the shape `ErrorResponse`; `code` is stable and the client
     maps it to its own text. Responses carry `X-Request-Id`. Only the
     operations that declare 429 are rate-limited; they answer 429
@@ -287,19 +292,39 @@ paths:
 
         `ETag` is `W/"<version>"` (the decimal version). It is a weak
         validator because two 200 answers for the same version differ in
-        `issued_at` and `lease_expires_at`. When `If-None-Match` (a
-        comma-separated list) contains `W/"<current version>"` or
-        `"<current version>"` (weak comparison), the answer is 304 with the
-        ETag, and the lease is not extended; otherwise 200. Every
-        200 carries a new `lease_expires_at`: now plus the policy's offline
-        lease. A client should request without `If-None-Match` when its
-        lease is within one poll interval of expiring.
+        `issued_at` and `lease_expires_at`.
 
-        The bundle never contains the allocations of other users, a
-        credential that is not allocated to this user, a node or credential
-        that is disabled, missing or not `ok`/`unknown` upstream, or an
-        allocation that is not `active`. A disabled or expired account gets
-        403, never a bundle.
+        `If-None-Match`: several header fields form one list (RFC 9110
+        §5.3). When the list is `*`, or contains `W/"<current version>"` or
+        `"<current version>"`, the answer is 304, and the lease is not
+        extended; otherwise 200. Entity-tags are compared character for
+        character after removing a leading `W/` (uppercase only), so
+        `"007"` does not match version 7. A value that is neither `*` nor a
+        list of entity-tags is ignored (the answer is as without it). Other
+        conditional headers are ignored. 304 has no body and carries the
+        same `ETag` and `Cache-Control` as a 200 would.
+
+        `lease_expires_at` is the earlier of now plus the policy's offline
+        lease and the account's `expires_at` (when it has one). Every
+        200 carries a new `lease_expires_at` (see below). A client should
+        request without `If-None-Match` when its lease is within one poll
+        interval of expiring.
+
+        An allocation of this user is in the bundle exactly when: its status
+        is `active`; its IP resource's status is `allocated`; its node's
+        status is `enabled` and its `upstream_state` is `ok` or `unknown`;
+        its credential is not deleted and its `upstream_state` is `ok` or
+        `unknown`. Expiry times are not compared with the current time
+        here: an expired allocation leaves the bundle when the expiry task
+        revokes it, and an expired upstream credential leaves it when a
+        synchronisation marks it `expired`. An allocation left out because
+        its IP is not `allocated` (abnormal, disabled, maintenance, expired)
+        stays the user's and returns when the IP is `allocated` again; only
+        `config.changed` is sent then, not `allocation.revoked`. Other
+        users' allocations are never in the bundle. A disabled or expired
+        account gets 403, never a bundle. At most one allocation has
+        `is_default: true` (there may be none); allocations are ordered by
+        `allocation_id`.
       parameters:
         - {name: If-None-Match, in: header, required: false, schema: {type: string}}
       responses:
@@ -308,10 +333,15 @@ paths:
           description: Bundle
           headers:
             ETag: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, const: no-store}}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ConfigBundle"}
-        "304": {description: Not changed}
+        "304":
+          description: Not changed
+          headers:
+            ETag: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, const: no-store}}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
 
@@ -323,7 +353,9 @@ paths:
         What the client did with a bundle. Recorded with the device for
         diagnosis; it changes nothing else, and the admin console does not
         show it yet. A `version` greater than the user's current version
-        answers 400 `VALIDATION_FAILED`.
+        answers 400 `VALIDATION_FAILED`. The device keeps the last ack: its
+        version, status, measured egress IP, error code and the time it was
+        received.
       requestBody:
         required: true
         content:
@@ -345,11 +377,20 @@ paths:
         access token. Events say what happened and never carry credentials;
         the client then calls the matching operation.
 
-        **Format.** Each event is sent as `id: <id>`, `event: <name>` and
-        `data: <JSON>` lines. `{event: <name>, data: <parsed JSON>}` matches
-        `SseEvent`. Ids are decimal integers that grow over the user's
-        events. `ping` is sent as `event: ping` and `data: {}`, without an
-        id, at least every 30 seconds.
+        **Format.** The answer is 200 with `Content-Type:
+        text/event-stream` (UTF-8) and `Cache-Control: no-store`; headers
+        are sent at once. Each event is `id: <id>`, `event: <name>` and
+        `data: <JSON>` lines ending in LF, then an empty line. `data` is
+        compact single-line JSON. `{event: <name>, data: <parsed JSON>}`
+        matches `SseEvent`. No `retry:` field and no comment lines are sent.
+        `ping` is sent as `event: ping` and `data: {}`, without an id, at
+        least every 30 seconds.
+
+        Ids are unique decimal integers from one sequence shared by all
+        users; they are not consecutive for a user. On one stream ids
+        strictly increase and no event is sent twice. The server writes a
+        user's events only while holding that user's row lock, so they
+        become visible in id order.
 
         **Recipients.** `config.changed`, `allocation.revoked`,
         `account.disabled` and `account.expired` go to every open stream
@@ -369,21 +410,33 @@ paths:
 
         Admin `disableUser` sends `account.disabled` only, and expiry sends
         `account.expired` only; neither sends `session.revoked`, although
-        they also revoke the sessions.
+        they also revoke the sessions. `account.expired` is sent when the
+        expiry task processes the account, within about a minute of
+        `expires_at`. Every new configuration version sends exactly one
+        `config.changed` carrying that version, whatever produced it.
 
         **Closing.** The stream is closed right after `session.revoked`,
         `account.disabled` and `account.expired`, which are the last events
-        it carries. One action can cause several events (disabling a user
-        also changes the configuration version): `config.changed` may come
-        first, and the closing event is always last. The stream stays open
-        past the expiry of the access token that opened it, for as long as
-        the session is valid.
+        it carries. Events caused by one transaction are written in this
+        order: `allocation.revoked` (one per allocation), then
+        `config.changed`, then the closing event, if any. The stream stays
+        open past the expiry of the access token that opened it, for as
+        long as the session is valid; a stream whose session reaches the
+        end of its 30 days of inactivity is closed without an event. After
+        a closing event the client does not reconnect; a reconnect would be
+        refused with 401 or 403.
 
-        **Resuming.** With `Last-Event-ID`, the events after that id from
-        the last 24 hours that this stream would have received are sent
-        first. An unknown, malformed or too old id replays nothing, and the
-        stream goes on with new events; the client then fetches `/config`.
-        Without `Last-Event-ID` nothing is replayed.
+        **Resuming.** With `Last-Event-ID`, the retained `config.changed`
+        and `allocation.revoked` events of this user after that id are sent
+        first; closing events are sent only live, never replayed. An event
+        is retained for at least 24 hours after it was written (server
+        clock). `Last-Event-ID` is malformed unless it is 1 to 19 ASCII
+        digits without leading zeros and at most 2^63-1, and unknown unless
+        it is the id of a retained event of this user; a malformed or
+        unknown id replays nothing, and the stream goes on with new events.
+        Without `Last-Event-ID` nothing is replayed. After every
+        connection, whatever was replayed, the client fetches `/config`
+        (with `If-None-Match`).
       parameters:
         - {name: Last-Event-ID, in: header, required: false, schema: {type: string}}
       responses:
@@ -426,8 +479,15 @@ paths:
       description: |
         Where the client checks its egress. The host of `egress_url` is
         `probe_host`, which equals `control_plane.probe_host` in the bundle
-        and differs from the API's host names. The probe answers the TCP
-        peer address and ignores forwarding headers.
+        and differs from every API host name (compared case-insensitively).
+
+        The probe (`anm-api probe`) answers `GET /` only, with 200
+        `application/json` `ProbeEgress` and `Cache-Control: no-store`. It
+        answers the client's address: the TCP peer address, except when the
+        peer is one of the server's configured trusted proxies (in the
+        compose deployment, Caddy, which replaces any client-supplied
+        `X-Forwarded-For`); then it answers the last `X-Forwarded-For`
+        entry. Forwarding headers from any other peer are ignored.
       responses:
         default: {$ref: "#/components/responses/Error"}
         "200":
@@ -604,7 +664,7 @@ components:
         schema: {type: integer, const: 1}
         user_id: {type: string, format: uuid}
         device_id: {type: string, format: uuid}
-        version: {type: integer, minimum: 1, description: "The user's configuration version. It only grows, and it grows whenever anything in the payload other than `issued_at` and `lease_expires_at` would change, including `account.expires_at` and `account.device_limit` (an admin's `updateUser` of those fields increases it)."}
+        version: {type: integer, minimum: 1, description: "The user's configuration version. Every user has one from creation (creating a user records version 1; the M3a migration records version 1 for every user without one); the current version is the largest recorded. It only grows, and it grows whenever anything in the payload other than `issued_at`, `lease_expires_at` and `control_plane` would change, including `account.expires_at` and `account.device_limit` (an admin's `updateUser` increases it when either stored value changes). `control_plane` changes only when the server is reconfigured; clients pick it up at their next fetch without `If-None-Match`."}
         issued_at: {type: string, format: date-time}
         lease_expires_at: {type: string, format: date-time}
         account:
@@ -622,8 +682,8 @@ components:
           type: object
           required: [api_hosts, probe_host]
           properties:
-            api_hosts: {type: array, minItems: 1, items: {type: string, maxLength: 253}, description: Always reached directly, never through the proxy.}
-            probe_host: {type: string, maxLength: 253, description: Always reached through the proxy.}
+            api_hosts: {type: array, minItems: 1, items: {type: string, maxLength: 253}, description: "Always reached directly, never through the proxy. Host names in lowercase without port; IP literals without brackets."}
+            probe_host: {type: string, maxLength: 253, description: Always reached through the proxy. Same form as api_hosts.}
         sync:
           type: object
           required: [poll_seconds]
@@ -641,9 +701,9 @@ components:
           type: object
           required: [address, version, country, region, city, asn, isp, type]
           properties:
-            address: {type: string, description: The expected egress IP.}
+            address: {type: string, description: "The expected egress IP, without prefix length: IPv4 in dotted decimal, IPv6 in RFC 5952 form (lowercase, compressed)."}
             version: {type: integer, enum: [4, 6]}
-            country: {type: [string, "null"]}
+            country: {type: [string, "null"], description: null when the stored value is empty (likewise region, city, isp).}
             region: {type: [string, "null"]}
             city: {type: [string, "null"]}
             asn: {type: [integer, "null"]}
@@ -663,7 +723,7 @@ components:
     BundleTransport:
       type: object
       additionalProperties: false
-      description: The admin API's `Transport`, field for field.
+      description: "The node's stored transport object, field for field as the admin API's `Transport`. An absent field takes the admin API's default: `network` tcp; `security` none, or tls for Trojan; `allow_insecure` false. The client applies these defaults; the server sends the stored object unchanged."
       properties:
         network: {type: string, enum: [tcp, ws, grpc]}
         security: {type: string, enum: [none, tls, reality]}
@@ -683,8 +743,10 @@ components:
       additionalProperties: false
       description: |
         Exactly the secret fields the protocol needs: `uuid` for VLESS and
-        VMess; `password` for Trojan and Shadowsocks; `username` and
-        `password` for SOCKS5 and HTTP.
+        VMess; `password` for Trojan and Shadowsocks; for SOCKS5 and HTTP,
+        `password`, and `username` when a non-empty username is stored
+        (absent otherwise). Each value is the decrypted secret exactly as
+        stored (for Shadowsocks 2022, `<server key>:<user key>`).
       properties:
         uuid: {type: string, maxLength: 64}
         username: {type: string, maxLength: 256}
@@ -692,7 +754,7 @@ components:
     BundlePolicy:
       type: object
       required: [version, mode, ipv6, dns, rules, reconnect, diagnostics]
-      description: The default policy's fields as the admin API stores them, without `sync`, which the payload carries on its own.
+      description: "Exactly the default policy's `version` and its stored fields mode, ipv6, dns, rules, reconnect and diagnostics; not `sync` (the payload carries it on its own), `updated_at` or `updated_by`."
       properties:
         version: {type: integer}
         mode: {type: string, enum: [rule, global, direct]}
@@ -732,8 +794,8 @@ components:
       properties:
         version: {type: integer, minimum: 1}
         status: {type: string, enum: [applied, rejected, failed]}
-        measured_egress_ip: {type: [string, "null"], maxLength: 45}
-        error_code: {type: [string, "null"], maxLength: 64}
+        measured_egress_ip: {type: [string, "null"], maxLength: 45, description: "null or an IPv4 or IPv6 address; anything else answers 400. Stored in the form of `BundleAllocation.ip.address`."}
+        error_code: {type: [string, "null"], pattern: "^[A-Za-z0-9_.-]{1,64}$"}
 
     Heartbeat:
       type: object
@@ -758,7 +820,7 @@ components:
       required: [ip]
       description: What the probe service answers at `egress_url`.
       properties:
-        ip: {type: string, description: The address the request came from.}
+        ip: {type: string, description: "The client's address, in the form of `BundleAllocation.ip.address`: no port or zone; IPv4-mapped IPv6 given as IPv4."}
 
     SseEvent:
       description: |
@@ -769,22 +831,22 @@ components:
           required: [event, data]
           properties:
             event: {const: config.changed}
-            data: {type: object, required: [version, reason], properties: {version: {type: integer}, reason: {type: string, maxLength: 64, description: "Informational: the server's internal cause. Clients must not depend on its value."}}}
+            data: {type: object, required: [version, reason], properties: {version: {type: integer, description: The version after the change.}, reason: {type: string, maxLength: 64, description: "Informational: the server's internal cause. Clients must not depend on its value."}}}
         - type: object
           required: [event, data]
           properties:
             event: {const: allocation.revoked}
-            data: {type: object, required: [allocation_id, reason], properties: {allocation_id: {type: string, format: uuid}, reason: {type: string, enum: [admin, expired, user_retention], description: "admin: an admin reclaimed it; expired: it reached its expires_at; user_retention: the user was disabled or expired and the retention period passed. Never the admin's own text."}}}
+            data: {type: object, required: [allocation_id, reason], properties: {allocation_id: {type: string, format: uuid}, reason: {type: string, enum: [admin, expired, user_retention], description: "Producers: admin revokeAllocation → admin; the expiry task: an allocation past its expires_at → expired, the user's retention period passed → user_retention; disableUser when the retention period is 0 days → user_retention. Replacing an allocation, confirming an upstream disable and synchronisation releases send no allocation.revoked. Never the admin's own text."}}}
         - type: object
           required: [event, data]
           properties:
             event: {const: account.disabled}
-            data: {type: object, required: [reason], properties: {reason: {type: [string, "null"], maxLength: 500}}}
+            data: {type: object, required: [reason], properties: {reason: {type: [string, "null"], maxLength: 500, description: "The admin's disable reason as entered (shown to the user); null only for accounts disabled before a reason was required."}}}
         - type: object
           required: [event, data]
           properties:
             event: {const: account.expired}
-            data: {type: object, required: [expired_at], properties: {expired_at: {type: string, format: date-time}}}
+            data: {type: object, required: [expired_at], properties: {expired_at: {type: string, format: date-time, description: The account's expires_at that the expiry task processed.}}}
         - type: object
           required: [event, data]
           properties:
