@@ -83,6 +83,8 @@ func (s service) observe(ctx context.Context, p panel) observation {
 	return observation{started, snap, err}
 }
 
+var errOvertaken = errors.New("observation overtaken by another sync")
+
 func (s service) finish(ctx context.Context, tx pgx.Tx, p panel, o observation, requestID string) (result, error) {
 	r := result{Started: o.started, Details: []xui.SkippedInbound{}}
 	// Discard observations overtaken by configuration changes or another sync.
@@ -95,8 +97,11 @@ func (s service) finish(ctx context.Context, tx pgx.Tx, p panel, o observation, 
 	if e != nil {
 		return r, e
 	}
-	if version != p.Version || (attempt != nil && attempt.After(o.started)) {
+	if version != p.Version {
 		return r, auth.Problem(409, "VERSION_CONFLICT")
+	}
+	if attempt != nil && attempt.After(o.started) {
+		return r, errOvertaken
 	}
 	if o.err != nil {
 		code := panelError(o.err)

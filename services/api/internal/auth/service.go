@@ -235,7 +235,11 @@ func (s *Service) wrap(stage, permission string, fresh bool, status int, h Handl
 					return run(tx)
 				})
 			}
-			if work, ok := body.(BetweenTransactions); ok && err == nil && denied == nil {
+			for err == nil && denied == nil {
+				work, ok := body.(BetweenTransactions)
+				if !ok {
+					break
+				}
 				r.Tx = nil
 				handler = work()
 				err = db.Transaction(r, s.pool, run)

@@ -439,8 +439,12 @@ func testPanelSync(t *testing.T, release panelRelease) {
 		t.Fatal("delayed sync finished before proxy resumed")
 	default:
 	}
+	beforeConflict := api.allocationFingerprint(allocationID)
 	resume <- struct{}{}
 	<-syncDone
+	if api.allocationFingerprint(allocationID) != beforeConflict {
+		t.Fatal("configuration conflict changed node, credential, allocation or IP")
+	}
 	beforeFailure = api.allocationFingerprint(allocationID)
 	create["base_url"], create["token"] = f.base, token
 	docker(t, "stop", f.id)

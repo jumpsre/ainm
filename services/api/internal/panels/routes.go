@@ -3,8 +3,10 @@ package panels
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -34,21 +36,37 @@ func Register(router *gin.Engine, guard interface {
 		if !p.Enabled {
 			return nil, auth.Problem(409, "INVALID_STATE_TRANSITION")
 		}
-		return auth.BetweenTransactions(func() auth.Handler {
-			observation := s.observe(r, p)
-			return func(r *auth.Request) (any, error) {
-				out, e := s.finish(r, r.Tx, p, observation, r.C.GetString(httpx.RequestIDHeader))
-				if e != nil {
-					return nil, e
-				}
-				status := "success"
-				if !out.OK {
-					status = "failure"
-				}
-				return out, r.Audit("panel.sync", "panel", p.ID.String(), status, nil, nil)
-			}
-		}), nil
+		return s.manualObservation(r, p, true), nil
 	})))
+}
+
+func (s service) manualObservation(r *auth.Request, p panel, canRetry bool) auth.BetweenTransactions {
+	return func() auth.Handler {
+		o := s.observe(r, p)
+		return func(r *auth.Request) (any, error) {
+			out, err := s.finish(r, r.Tx, p, o, r.C.GetString(httpx.RequestIDHeader))
+			if errors.Is(err, errOvertaken) {
+				if canRetry {
+					// Give the second 20-second panel read and its commit the
+					// same response window as the initial attempt.
+					controller := http.NewResponseController(r.C.Writer)
+					if err := controller.SetWriteDeadline(time.Now().Add(30 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+						return nil, err
+					}
+					return s.manualObservation(r, p, false), nil
+				}
+				return nil, auth.Problem(409, "VERSION_CONFLICT")
+			}
+			if err != nil {
+				return nil, err
+			}
+			status := "success"
+			if !out.OK {
+				status = "failure"
+			}
+			return out, r.Audit("panel.sync", "panel", p.ID.String(), status, nil, nil)
+		}
+	}
 }
 
 const projection = `SELECT p.id,p.name,p.base_url,p.server_address,p.enabled,p.xui_version,p.last_sync_at,p.last_sync_ok,p.last_sync_error,p.last_sync_skipped,
