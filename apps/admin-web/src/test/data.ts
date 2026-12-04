@@ -168,6 +168,7 @@ export function panel(over: Partial<Schemas["Panel"]> = {}): Schemas["Panel"] {
     last_sync_ok: true,
     last_sync_error: null,
     last_sync_skipped: [],
+    token_full_access: false,
     node_count: 2,
     credential_count: 5,
     note: "",

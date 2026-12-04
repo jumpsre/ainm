@@ -692,11 +692,15 @@ export interface paths {
         /**
          * @description Registers a panel. Before anything is stored the panel is asked for its
          *     version and its inbounds with the given token: a panel that cannot be
-         *     reached answers 502 `PANEL_UNREACHABLE`, one that refuses the token 502
-         *     `PANEL_REJECTED`, one that answers with something that is not a 3x-ui
-         *     API response (for example a wrong secret path) 502
-         *     `PANEL_BAD_RESPONSE`, one whose version is not 3.12.x 409
-         *     `PANEL_UNSUPPORTED`. The token is stored encrypted and never returned.
+         *     reached answers 502 `PANEL_UNREACHABLE`; one that refuses the token,
+         *     or answers 404 (3x-ui answers 404 both to a wrong secret path and,
+         *     in 3.4.x, to a wrong token, so the two cannot be told apart) 502
+         *     `PANEL_REJECTED`; one that answers with something that is not a 3x-ui
+         *     API response (for example a web page) 502 `PANEL_BAD_RESPONSE`; one
+         *     whose version is neither 3.4.x nor 3.12.x 409 `PANEL_UNSUPPORTED`.
+         *     The token is stored encrypted and never returned. A 3.4.x panel has a
+         *     single token with full admin rights (`token_full_access`); the
+         *     platform still only reads.
          *     Requires a recent `reauth`. The first synchronisation runs at once.
          */
         post: operations["createPanel"];
@@ -780,9 +784,10 @@ export interface paths {
          *
          *     When the panel cannot be read, nothing is changed: 200 with
          *     `ok: false` and the reason in `error`: `PANEL_UNREACHABLE` (no
-         *     connection or timed out), `PANEL_REJECTED` (token refused),
+         *     connection or timed out), `PANEL_REJECTED` (token refused, or a 404:
+         *     a wrong token on 3.4.x or a wrong secret path),
          *     `PANEL_BAD_RESPONSE` (an answer that is not a 3x-ui API response),
-         *     `PANEL_UNSUPPORTED` (version not 3.12.x) or `PANEL_TOKEN_UNREADABLE`
+         *     `PANEL_UNSUPPORTED` (version neither 3.4.x nor 3.12.x) or `PANEL_TOKEN_UNREADABLE`
          *     (the platform cannot decrypt the stored token, for example after its
          *     key changed; enter the token again).
          */
@@ -1595,6 +1600,8 @@ export interface components {
             last_sync_ok: boolean | null;
             /** @enum {string|null} */
             last_sync_error: "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "PANEL_BAD_RESPONSE" | "PANEL_TOKEN_UNREADABLE" | null;
+            /** @description Whether the panel's token can do everything on the panel. True for 3.4.x, which has a single token with full admin rights; false for 3.12.x, whose token is the scoped one entered (node-sync). Follows `xui_version`; false before the version is known. */
+            token_full_access: boolean;
             /** @description Inbounds skipped by the last successful synchronisation. Empty before the first. */
             last_sync_skipped: components["schemas"]["SkippedInbound"][];
             node_count: number;

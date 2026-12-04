@@ -53,7 +53,7 @@ describe("the contract", () => {
   });
 
   it("is the revision these pages are written for", () => {
-    expect(contract.info.version).toBe("1.2.0-m2b");
+    expect(contract.info.version).toBe("1.3.0-m2c");
   });
 
   it("every reason an inbound is skipped has a message in every language", () => {

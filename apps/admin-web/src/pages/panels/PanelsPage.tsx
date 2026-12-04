@@ -152,7 +152,7 @@ function PanelFormDialog({
         type="password"
         value={form.token}
         onChange={text("token")}
-        hint={t(panel ? "panels.token.keep" : "panels.token.hint")}
+        hint={`${t(panel ? "panels.token.keep" : "panels.token.hint")} ${t("panels.token.versions")}`}
         error={panel && tokenMissing ? t(otherHost ? "panels.token.hostChanged" : (tokenWanted ?? "panels.token.hostChanged")) : undefined}
         autoComplete="new-password"
         maxLength={512}
@@ -233,6 +233,14 @@ export function PanelsPage() {
         <span className="flex flex-col gap-1">
           <span className="font-semibold">{p.name}</span>
           <span className="font-mono text-xs break-all text-(--color-fg-muted)">{p.server_address}</span>
+          {p.token_full_access ? (
+            <span className="flex flex-col gap-1">
+              <span>
+                <Badge tone="warning">{t("panels.fullAccess")}</Badge>
+              </span>
+              <span className="text-xs">{t("panels.fullAccess.body")}</span>
+            </span>
+          ) : null}
         </span>
       ),
     },

@@ -118,7 +118,7 @@ describe("3x-ui panels", () => {
     expect(within(row("new-panel")).getByText("Not yet synchronised")).toBeInTheDocument();
     // One that never succeeded says so, rather than showing an empty date.
     expect(row("kyoto-panel")).toHaveTextContent("Never synchronised successfully");
-    expect(row("kyoto-panel")).toHaveTextContent("The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.");
+    expect(row("kyoto-panel")).toHaveTextContent("The panel's answer is not in the format of the 3x-ui API. Check that the address is that of a 3x-ui panel.");
     expect(row("kyoto-panel")).not.toHaveTextContent("—");
     // A panel that is switched off is not synchronised by hand either, and the button says why.
     const syncOff = within(row("old-panel")).getByRole("button", { name: "Sync now: old-panel" });
@@ -127,6 +127,32 @@ describe("3x-ui panels", () => {
     expect(within(row("tokyo-panel")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeEnabled();
     // No token is anywhere on the page.
     expect(document.body.textContent).not.toMatch(/token/i);
+  });
+
+  it("warns where the panel's token can do everything on it, and only there", async () => {
+    const old = panel({ name: "legacy-panel", xui_version: "3.4.2", token_full_access: true });
+    fakeServer({ "GET /panels": () => list([tokyo, old]) });
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    expect(within(row("legacy-panel")).getByText("Full-access token")).toBeInTheDocument();
+    expect(row("legacy-panel")).toHaveTextContent("The token of this 3x-ui version can do everything on the panel. The platform only reads, but keep the token safe; upgrading to 3.12 allows a token that can do less.");
+    expect(within(row("tokyo-panel")).queryByText("Full-access token")).not.toBeInTheDocument();
+    expect(row("tokyo-panel")).not.toHaveTextContent("can do everything");
+  });
+
+  it("says which token to use on each version, when registering and when editing", async () => {
+    fakeServer(routes);
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    const VERSIONS = "On 3x-ui 3.12, use a token of the node-sync scope. 3x-ui 3.4 has a single token with full admin rights.";
+    await ue.click(screen.getByRole("button", { name: "Register panel" }));
+    expect(within(screen.getByRole("dialog", { name: "Register panel" })).getByLabelText("API token")).toHaveAccessibleDescription(expect.stringContaining(VERSIONS));
+    await ue.click(within(screen.getByRole("dialog", { name: "Register panel" })).getByRole("button", { name: "Cancel" }));
+    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    const token = within(screen.getByRole("dialog", { name: "Edit panel" })).getByLabelText("New API token");
+    expect(token).toHaveAccessibleDescription(expect.stringContaining("Leave empty to keep the current token."));
+    expect(token).toHaveAccessibleDescription(expect.stringContaining(VERSIONS));
   });
 
   it("lists the inbounds the last synchronisation skipped, and why", async () => {
@@ -190,7 +216,7 @@ describe("3x-ui panels", () => {
     await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test/x");
     await ue.type(within(form).getByLabelText("API token"), "tok");
     await ue.type(within(form).getByLabelText("Address clients connect to"), "kr.example.test");
-    for (const message of ["The panel cannot be reached. Check the address and that the panel is running.", "The panel refused the token.", "The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.", "This version of 3x-ui is not supported. Version 3.12 is."]) {
+    for (const message of ["The panel cannot be reached. Check the address and that the panel is running.", "The panel refused the token, or the secret path of the address is wrong.", "The panel's answer is not in the format of the 3x-ui API. Check that the address is that of a 3x-ui panel.", "This version of 3x-ui is not supported. Versions 3.4 and 3.12 are."]) {
       await ue.click(within(form).getByRole("button", { name: "Save" }));
       expect(await within(form).findByText(message)).toBeInTheDocument();
       expect(within(form).getByLabelText("Name")).toHaveValue("seoul-panel");
@@ -282,7 +308,7 @@ describe("3x-ui panels", () => {
     await ue.clear(within(form).getByLabelText("Panel address"));
     await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test:2053/other");
     await ue.click(within(form).getByRole("button", { name: "Save" }));
-    const BAD = "The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.";
+    const BAD = "The panel's answer is not in the format of the 3x-ui API. Check that the address is that of a 3x-ui panel.";
     expect(await within(form).findByRole("alert")).toHaveTextContent(BAD);
     expect(within(form).getByLabelText("Panel address")).toHaveValue("https://panel.example.test:2053/other");
     // A bad answer is about the address: the token is not asked for.
@@ -326,11 +352,11 @@ describe("3x-ui panels", () => {
     await ue.click(within(dialog).getByRole("button", { name: "Done" }));
     await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
     dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel refused the token.");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel refused the token, or the secret path of the address is wrong.");
     await ue.click(within(dialog).getByRole("button", { name: "Done" }));
     await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
     dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel answered with something that is not the 3x-ui API. Check the address, including its secret path.");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel's answer is not in the format of the 3x-ui API. Check that the address is that of a 3x-ui panel.");
     // The list is asked for again each time, so the state shown is current.
     expect(server.keys().filter((k) => k === "GET /panels").length).toBeGreaterThanOrEqual(3);
   });
