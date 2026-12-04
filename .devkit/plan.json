@@ -1,9 +1,9 @@
 {
-  "feature": "M3a5",
-  "requirements": "M3a5（M3a～M3a4 因契约问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP；契约中 BE2 涉及的部分经独立审查后整体修正，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
+  "feature": "M3a6",
+  "requirements": "M3a6（M3a～M3a5 因契约与计划问题先后废弃；M3a2-BE1 已完成并集成；本 feature 只含 BE2、E2E、RP；契约中 BE2 涉及的部分经独立审查后整体修正，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
   "tasks": [
     {
-      "id": "M3a5-BE2",
+      "id": "M3a6-BE2",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -28,19 +28,19 @@
         "docs/architecture/05-proxy-node-management.md",
         "docs/architecture/06-ip-pool-allocation.md"
       ],
-      "objective": "实现 docs/plan/M3a-plan.md 第 2.2 节：GET /config（按 ConfigPayload 生成，配置签名密钥对传输的 payload 字节签名，ETag 为弱标签 W/\"<配置版本>\"，304 不延长租约，每次 200 的租约 = 现在 + 策略离线租约小时数；只含该用户 active 分配中启用且上游 ok 或 unknown 的节点与凭据；禁用与到期用户不出配置；凭据按协议只放必需字段）；POST /config/ack（记录到设备）；GET /probe/config；GET /events（outbox 表 + PostgreSQL LISTEN/NOTIFY，Last-Event-ID 续传保留 24 小时，至少每 30 秒 ping，会话吊销、设备禁用、账号禁用或到期时推送对应事件后关闭；他人事件不可见）；产生事件：配置版本递增 → config.changed，分配回收 → allocation.revoked，禁用 → account.disabled，到期任务 → account.expired，会话吊销（BE1 的统一入口）→ 按契约 streamEvents 中的对应关系推送 session.revoked 及原因（只发给被吊销会话的流），禁用用户只发 account.disabled、到期只发 account.expired；事件按契约的传输格式发送，关闭事件是该流的最后一个事件；后台修改用户到期时间或设备上限时递增配置版本（若既有测试断言此时版本不变，可按契约修改该断言并在结果中说明）；anm-api probe 子命令（返回请求来源地址的 ProbeEgress，无鉴权）与 deploy/compose 中的探测服务（与 API 不同的主机名）；迁移把仍为初始值 300 的诊断有效期改为 600，不覆盖管理员改过的值。契约有问题时停止并报告，不自行修改契约。 另须遵守 docs/plan/M3a-plan.md 第 2.2.1 节“BE2 实现要点”（服务端配置来源与启动校验、Caddy 路由、锁顺序、事件写入顺序与 config.changed 的唯一来源、迁移、事件保留、事件流的实现方式）；契约中 getConfig、streamEvents、ackConfig、getProbeConfig 的描述与模式为准。",
+      "objective": "实现 docs/plan/M3a-plan.md 第 2.2 节：GET /config（按 ConfigPayload 生成，签名覆盖 base64url 解码后的 payload JSON 字节，ETag 为弱标签 W/\"<配置版本>\"，304 不延长租约，每次 200 的租约 = min(现在 + 策略离线租约小时数, 账号到期时间)（账号无到期时间时为 现在 + 离线租约）；包含哪些分配以契约 getConfig 的谓词为准；禁用与到期用户不出配置；凭据按协议只放必需字段）；POST /config/ack（记录到设备）；GET /probe/config；GET /events（outbox 表 + PostgreSQL LISTEN/NOTIFY，Last-Event-ID 续传保留 24 小时，至少每 30 秒 ping，会话吊销、设备禁用、账号禁用或到期时推送对应事件后关闭；他人事件不可见）；产生事件：配置版本递增 → config.changed，分配回收 → allocation.revoked，禁用 → account.disabled，到期任务 → account.expired，会话吊销（BE1 的统一入口）→ 按契约 streamEvents 中的对应关系推送 session.revoked 及原因（只发给被吊销会话的流），禁用用户与到期不发 session.revoked（关闭事件分别为 account.disabled、account.expired，同一操作的 allocation.revoked、config.changed 照常在其之前推送）；事件按契约的传输格式发送，关闭事件是该流的最后一个事件；后台修改用户到期时间或设备上限且存储值变化时递增配置版本（若既有测试断言此时版本不变，可按契约修改该断言并在结果中说明）；anm-api probe 子命令（返回请求来源地址的 ProbeEgress，无鉴权）与 deploy/compose 中的探测服务（与 API 不同的主机名）；迁移把仍为初始值 300 的诊断有效期改为 600（同时递增策略版本与每个用户的配置版本，这些版本照常推送 config.changed），不覆盖管理员改过的值。契约有问题时停止并报告，不自行修改契约。 另须遵守 docs/plan/M3a-plan.md 第 2.2.1 节“BE2 实现要点”（服务端配置来源与启动校验、Caddy 路由、锁顺序、事件写入顺序与 config.changed 的唯一来源、迁移、事件保留、事件流的实现方式）；契约中 getConfig、streamEvents、ackConfig、getProbeConfig 的描述与模式为准。",
       "acceptance": [
         "实现与 client-v1.yaml 1.0.0-m3a 的全部接口一致（路由与契约一致的测试覆盖全部客户端接口）",
-        "配置包：用 GET /signing-keys 的公钥按 kid 验签成功，篡改一个字节验签失败；user_id、device_id 为令牌所属；version 等于用户当前配置版本且单调；租约按策略计算，304 不延长租约；内容符合 ConfigPayload 模式（有测试）",
-        "配置包只含该用户 active 分配中启用且上游 ok 或 unknown 的节点与凭据；回收、禁用节点或凭据、上游 disabled/missing 后不再出现；他人的分配不出现；凭据只含协议所需字段；禁用与到期用户得到 403 而不是配置包（有测试，含同步来的凭据）",
+        "配置包：用 GET /signing-keys 的公钥按 kid 验签成功，篡改一个字节验签失败；user_id、device_id 为令牌所属；version 等于用户当前配置版本且单调；租约为 min(现在 + 策略离线租约, 账号到期时间)（无到期时间时为 现在 + 离线租约），304 不延长租约；内容符合 ConfigPayload 模式（有测试）",
+        "配置包只含契约 getConfig 谓词所选的分配（该用户 active 分配、IP 资源 allocated、节点启用且上游 ok/unknown、凭据未删除且上游 ok/unknown）；回收、禁用节点或凭据、上游 disabled/missing 后不再出现；他人的分配不出现；凭据只含协议所需字段；禁用与到期用户得到 403 而不是配置包（有测试，含同步来的凭据）",
         "事件：配置变化、分配回收、禁用、到期、会话吊销（各原因）、设备禁用各推送正确的事件且符合 SseEvent 模式；Last-Event-ID 续传；ping 至少每 30 秒；吊销与禁用后连接被关闭；用户 A 收不到用户 B 的事件（有测试，与时间有关的部分用注入时钟或缩短的间隔配置）",
         "探测：anm-api probe 返回请求来源地址；GET /probe/config 返回的地址可访问且主机名与 API 不同；deploy/compose 中有探测服务（有测试）",
         "诊断有效期迁移只改初始值 300 的记录，管理员改过的值保留（有测试）",
         "需要数据库的测试使用锁定摘要的真实 PostgreSQL 容器（需要 3x-ui 的使用锁定摘要的真实容器），Docker 不可用时失败而不是跳过；不使用 Mock 数据库",
-        "与时间有关的断言使用注入时钟，不依赖主机时钟",
-        "M1、M2、M2b、M2c、M2d 的全部后端测试仍然通过，不修改既有测试的预期；admin-v1.yaml 不变",
+        "与时间有关的断言使用注入时钟，不依赖主机时钟（HTTP 写期限与 ping 间隔可用缩短的真实间隔，但断言不依赖墙钟读数）",
+        "M1、M2、M2b、M2c、M2d 的全部后端测试仍然通过，不修改既有测试的预期；例外：新增迁移使迁移测试的表清单与回滚步数、默认策略的初始版本、或配置版本计数发生变化的断言，可按契约更新，并在结果中逐条说明；admin-v1.yaml 不变",
         "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP",
-        "后台修改用户的到期时间或设备上限后配置版本递增，ETag 随之变化；ETag 为 W/\"<版本>\"，If-None-Match 按契约弱比较（含带与不带 W/、列表）（有测试）",
+        "后台修改用户的到期时间或设备上限且存储值变化后配置版本递增，ETag 随之变化；ETag 为 W/\"<版本>\"，If-None-Match 按契约弱比较（含带与不带 W/、列表）（有测试）",
         "配置包内容谓词与契约 getConfig 一致（含 IP 资源状态非 allocated 时暂不出现、恢复后回来且只推送 config.changed）；租约不超过账号到期时间；新用户与迁移后的已有用户版本至少为 1；诊断有效期迁移同时递增策略版本与用户配置版本（有测试）",
         "事件流符合契约的传输格式与响应头；同一事务的事件按 allocation.revoked、config.changed、关闭事件的顺序写入；补发只含 config.changed 与 allocation.revoked；畸形或未知的 Last-Event-ID 不补发；事件保留 24 小时后被到期任务删除；推送期间不持有数据库锁且不受 30 秒写超时影响（有测试）",
         "探测：在可信代理之后答复 X-Forwarded-For 的最后一项，其他来源忽略转发头；服务端缺少或配置错误的 ANM_CLIENT_API_HOSTS、ANM_PROBE_URL 拒绝启动；deploy/compose 的 Caddy 路由客户端 API 与探测主机（有测试或配置校验）"
@@ -81,10 +81,10 @@
       ]
     },
     {
-      "id": "M3a5-E2E",
+      "id": "M3a6-E2E",
       "owner": "claude",
       "depends": [
-        "M3a5-BE2"
+        "M3a6-BE2"
       ],
       "paths": [
         "tests/e2e"
@@ -104,7 +104,7 @@
         "client-v1.yaml 中的每个 operationId 都被端到端测试覆盖并取得成功响应，响应按 JSON Schema 校验；事件按 SseEvent 校验；契约版本断言为 1.0.0-m3a；后台契约测试与权限矩阵照旧通过",
         "越权矩阵：用户 A 的令牌只得到 A 的数据与事件；后台会话不能调用客户端接口、客户端令牌不能调用后台接口；过期、篡改、他人设备的令牌与刷新被拒（有断言）",
         "全流程在真实 API、PostgreSQL 与 3x-ui 上通过：首次强制改密、配置包验签与内容、刷新轮换与重用吊销、设备上限、回收后事件与新配置、禁用后事件与关闭及拒绝（有断言）",
-        "哨兵扫描：密码、刷新与访问令牌、设备私钥不出现在审计、登录日志与服务日志中；凭据密钥只出现在该用户的配置包中（有断言）",
+        "哨兵扫描：密码、刷新与访问令牌、设备私钥不出现在审计、登录日志与服务日志中；令牌只出现在签发它的响应中；凭据密钥在客户端接口中只出现在该用户的配置包中，后台 revealCredentialSecret 照旧（有断言）",
         "run.py 启动探测服务并校验其返回请求来源地址；失败演练与清理照旧通过；平台发往 3x-ui 的请求仍只有读取"
       ],
       "checks": [
@@ -115,11 +115,11 @@
       ]
     },
     {
-      "id": "M3a5-RP",
+      "id": "M3a6-RP",
       "owner": "claude",
       "depends": [
-        "M3a5-BE2",
-        "M3a5-E2E"
+        "M3a6-BE2",
+        "M3a6-E2E"
       ],
       "paths": [
         "docs/m3a"

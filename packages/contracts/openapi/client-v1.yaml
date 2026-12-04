@@ -408,9 +408,11 @@ paths:
         - admin `unbindDevice` → `device_unbound`;
         - refresh-token reuse → `reuse_detected`.
 
-        Admin `disableUser` sends `account.disabled` only, and expiry sends
-        `account.expired` only; neither sends `session.revoked`, although
-        they also revoke the sessions. `account.expired` is sent when the
+        Admin `disableUser` closes the user's streams with
+        `account.disabled`, and expiry with `account.expired`; neither sends
+        `session.revoked`, although they also revoke the sessions. The same
+        action may also send `allocation.revoked` and `config.changed`
+        before the closing event (see **Closing**). `account.expired` is sent when the
         expiry task processes the account, within about a minute of
         `expires_at`. Every new configuration version sends exactly one
         `config.changed` carrying that version, whatever produced it.
@@ -425,6 +427,8 @@ paths:
         end of its 30 days of inactivity is closed without an event. After
         a closing event the client does not reconnect; a reconnect would be
         refused with 401 or 403.
+        A session keeps at most 5 open streams; opening another closes the
+        oldest of them without an event.
 
         **Resuming.** With `Last-Event-ID`, the retained `config.changed`
         and `allocation.revoked` events of this user after that id are sent
