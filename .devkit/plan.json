@@ -327,8 +327,7 @@
         "tests/e2e/client/stackfix/admin.go",
         "tests/e2e/client/stackfix/stack_test.go",
         "docs/plan/14-cicd.md",
-        ".devkit/ci.json",
-        "ci/README.md"
+        ".devkit/ci.json"
       ],
       "objective": "在 tests/e2e/client/chain（属于 tests/e2e/client 模块，stack 标签）中只通过 port.Core（clientcore.New）在测试机上验证 docs/plan/M3b-plan.md 第 3.4 节的无界面全链路：登录（首次强制改密）→ 确认服务端指纹 → 同步 → 连接 → 经 LocalProxy 实测出口与期望一致、诊断总评为 safe → 切换到 b 后出口随之改变 → 后台回收当前分配后停止使用、进入 config_invalid、经原端口不再能出网 → 后台禁用账号后停止并进入 SessionBlocked（原因为禁用）；另经测试内位于核心与 API 之间的真实反向代理验证篡改、回滚（重放旧版本）被拒且不断线，离线时按租约继续、租约到期（注入时钟）后停止使用。CI：把 apps/desktop/port、packages/clientcore、packages/diagnostics、packages/mihomo 加入 ci/devkit_checks.py 在各目标运行的模块清单与 ci/gochecks.py 的必需模块，使默认测试（含真实内核）在六个 Runner 上运行；更新 ci 的单元测试。不修改测试平台文件。",
       "acceptance": [
