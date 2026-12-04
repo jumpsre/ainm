@@ -52,7 +52,8 @@ export function loadContract(file = process.env.E2E_CONTRACT) {
 
   /** What is wrong with a response for an operation, or null when it is as the contract says. */
   function mismatch(operation, status, body, type = "application/json") {
-    const declared = operation.responses[String(status)];
+    // `default` stands only for server errors; any other status must be declared on its own.
+    const declared = operation.responses[String(status)] ?? (status >= 500 ? operation.responses.default : undefined);
     if (!declared) return `status ${status} is not among the contract's responses (${Object.keys(operation.responses).join(", ")})`;
     if (declared.types.length === 0) return body === undefined ? null : "the contract declares no body for this response";
     if (!declared.json) return declared.types.some((t) => type.includes(t)) ? null : `content type ${type}, the contract says ${declared.types.join(", ")}`;
@@ -65,8 +66,9 @@ export function loadContract(file = process.env.E2E_CONTRACT) {
     doc,
     operations,
     byId: new Map(operations.map((o) => [o.id, o])),
-    roles: doc["x-permissions"].roles,
-    grants: doc["x-permissions"].grants,
+    // The client contract has no permission table: its owner is always the token's user.
+    roles: doc["x-permissions"]?.roles ?? [],
+    grants: doc["x-permissions"]?.grants ?? {},
     errorCodes: doc.components.schemas.ErrorCode.enum,
     mismatch,
   };

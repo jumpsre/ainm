@@ -59,6 +59,10 @@ XUI_IMAGES = {
 }
 # What the platform may ask the panel for: its version and its inbounds. Reads only.
 READ_PATHS = {"/panel/api/server/status", "/panel/api/inbounds/list"}
+# The lifetime of client access tokens in this run (the server allows 1 to 600 seconds). Short enough for a
+# suite to see one expire, and longer than the jumps of an unsteady host clock (up to about 95 seconds were
+# seen on the development machine), which would otherwise expire tokens early.
+ACCESS_TOKEN_SECONDS = 240
 # The wrong secret path the API suite gives on purpose (lib/xui.mjs): the platform reads the status there, and is refused.
 WRONG_SECRET_PATH = "/not-the-secret-path"
 LABEL = "anm-e2e-run"
@@ -110,6 +114,7 @@ class Run:
         self.steps: list[subprocess.Popen] = []
         self.container = ""
         self.panels: list[str] = []
+        self.api_log = self.tmp / "api.log"
 
     # -- running things -------------------------------------------------
 
@@ -147,9 +152,15 @@ class Run:
             except subprocess.TimeoutExpired:
                 continue
 
-    def start(self, step: str, argv: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.Popen:
+    def start(self, step: str, argv: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None, output: Path | None = None) -> subprocess.Popen:
         log(f"{step}: starting {' '.join(argv[:4])}")
-        process = subprocess.Popen(argv, cwd=cwd, env={**os.environ, **(env or {})}, start_new_session=True)
+        # With `output`, everything the process writes goes to that file (it is scanned for secrets afterwards).
+        sink = open(output, "ab") if output else None
+        try:
+            process = subprocess.Popen(argv, cwd=cwd, env={**os.environ, **(env or {})}, start_new_session=True, stdout=sink, stderr=subprocess.STDOUT if sink else None)
+        finally:
+            if sink:
+                sink.close()
         self.processes.append(process)
         return process
 
@@ -281,6 +292,24 @@ exec /app/DockerEntrypoint.sh"""
             log(f"{step} ({version}) {direct}, recorded at {proxy}")
         return panel
 
+    def check_service_log(self) -> None:
+        """No password, token or key the client suite handled appears in the API's own output."""
+        listed = self.tmp / "secrets.json"
+        if not listed.exists():
+            raise StepFailed("service log: the client suite wrote no list of secrets to look for")
+        values = [v for v in json.loads(listed.read_text()) if isinstance(v, str) and len(v) >= 8]
+        if not values:
+            raise StepFailed("service log: the list of secrets is empty; nothing was checked")
+        if not self.api_log.exists():
+            raise StepFailed("service log: the API's output was not captured")
+        text = self.api_log.read_text(errors="replace")
+        if not text:
+            raise StepFailed("service log: the API wrote nothing; nothing was checked")
+        found = [v[:6] + "…" for v in values if v in text]
+        if found:
+            raise StepFailed(f"service log: {len(found)} secrets appear in the API's output: {found[:5]}")
+        log(f"service log: none of {len(values)} passwords, tokens, keys and credential secrets appear in {len(text)} bytes of API output")
+
     def check_read_only(self, details: Path) -> None:
         """The platform's requests to each panel, all of them: there are some, and every one is a read."""
         total = 0
@@ -315,10 +344,25 @@ exec /app/DockerEntrypoint.sh"""
         password = self.run("first admin", [str(binary), "admin", "create-superadmin", "--username", username], env=env, capture=True, timeout=60)
         if not password:
             raise StepFailed("first admin: no initial password was printed")
+        # The egress probe, on another loopback address than the API: to the platform, another host name.
+        probe_port = free_port()
+        probe_url = f"http://127.0.0.2:{probe_port}/"
+        probe = self.start("probe", [str(binary), "probe"], env={"ANM_PROBE_LISTEN": f"127.0.0.2:{probe_port}"})
+        self.wait_http("probe", probe_url, probe)
+        with urllib.request.urlopen(probe_url, timeout=5) as response:
+            if json.load(response).get("ip") != "127.0.0.1":
+                raise StepFailed("probe: it did not answer the caller's address")
         port = int(os.environ.get("E2E_API_PORT") or free_port())
         api = f"http://127.0.0.1:{port}"
+        client = {
+            "ANM_CLIENT_API_HOSTS": "127.0.0.1",
+            "ANM_PROBE_URL": probe_url,
+            # Short-lived client access tokens, so that the suites can see one expire.
+            "ANM_ACCESS_TOKEN_TTL_SECONDS": str(ACCESS_TOKEN_SECONDS),
+        }
         # Plain HTTP on the loopback address: the session cookie must not be marked Secure here.
-        process = self.start("api", [str(binary), "serve"], env={**env, "ANM_LISTEN": f"127.0.0.1:{port}", "ANM_COOKIE_SECURE": "false", "GIN_MODE": "release"})
+        # Debug mode, as the backend tests run it: the API then writes its routes and messages, which are scanned for secrets.
+        process = self.start("api", [str(binary), "serve"], env={**env, **client, "ANM_LISTEN": f"127.0.0.1:{port}", "ANM_COOKIE_SECURE": "false", "GIN_MODE": "debug"}, output=self.api_log)
         self.wait_http("api", f"{api}/healthz", process)
         # Something answered. It must be our own server: when the port was
         # already taken, the answer came from whatever holds it.
@@ -388,6 +432,10 @@ exec /app/DockerEntrypoint.sh"""
             "E2E_DB_CONTAINER": self.container,
             "E2E_OUTPUT": str(self.tmp / "playwright"),
             "E2E_XUI": str(panel),
+            "E2E_CLIENT_CONTRACT": str(REPO / "packages" / "contracts" / "openapi" / "client-v1.yaml"),
+            "E2E_ACCESS_TOKEN_SECONDS": str(ACCESS_TOKEN_SECONDS),
+            # The client suite writes the passwords, tokens and keys it saw here, for the service log scan.
+            "E2E_SECRETS": str(self.tmp / "secrets.json"),
         }
         self.run("accounts", ["node", "lib/bootstrap.mjs"], cwd=HERE, env=env, timeout=300)
         suites = sorted(str(f.relative_to(HERE)) for f in (HERE / "api").glob("*.test.mjs"))
@@ -396,6 +444,7 @@ exec /app/DockerEntrypoint.sh"""
         self.run("contract and permissions", ["node", "--test", "--test-concurrency=1", "--test-reporter=spec", *suites], cwd=HERE, env=env, timeout=1200)
         self.run("browser flows", ["npx", "playwright", "test"], cwd=HERE, env=env, timeout=1800)
         self.check_read_only(panel)
+        self.check_service_log()
 
     def drills(self, binary: Path, api: str) -> None:
         """Rehearses failures: each must exit non-zero and leave nothing running."""
