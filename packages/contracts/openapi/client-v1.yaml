@@ -285,10 +285,12 @@ paths:
         rules come first: a disabled or expired account gets 403 even when
         its ETag matches.
 
-        `ETag` is `"<version>"` (the decimal version, a strong validator).
-        When `If-None-Match` (a comma-separated list) contains
-        `"<current version>"` or `W/"<current version>"`, the answer is 304
-        with the ETag, and the lease is not extended; otherwise 200. Every
+        `ETag` is `W/"<version>"` (the decimal version). It is a weak
+        validator because two 200 answers for the same version differ in
+        `issued_at` and `lease_expires_at`. When `If-None-Match` (a
+        comma-separated list) contains `W/"<current version>"` or
+        `"<current version>"` (weak comparison), the answer is 304 with the
+        ETag, and the lease is not extended; otherwise 200. Every
         200 carries a new `lease_expires_at`: now plus the policy's offline
         lease. A client should request without `If-None-Match` when its
         lease is within one poll interval of expiring.
