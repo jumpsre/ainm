@@ -1,8 +1,8 @@
 # 当前研发上下文
-当前功能：M2c3 修复手动同步与其他同步重叠时失败，并完成 3x-ui 3.4.x 支持（`M2c`、`M2c2` 已废弃；M2c-FE 与 M2c2-BE 已集成）。计划 `docs/plan/M2c-plan.md`、`M2c2-plan.md`、`M2c3-plan.md`，契约 1.3.0-m2c。
-当前计划/基线：`.devkit/plan.json`，3 个任务：M2c3-BE（Codex）、M2c3-E2E（Claude，以 `docs/plan/M2c3-e2e-reference.patch` 为起点）、M2c3-RP（Claude）。提交前先 `git diff --cached --check`。
+当前功能：无进行中的功能。M2c（支持 3x-ui 3.4.x，经 M2c/M2c2/M2c3 三个 feature 完成）已交付：DONE 于 `c9cec6d`，GitHub CI 47287018282 六目标成功、产物已核对；报告 `docs/m2c/report.md`。
+下一步（待产品经理确认）：M3 桌面客户端（设计 v3）；或先处理遗留：同步先后改用序号而非墙上时钟（P2）、手机宽度显示凭据上游状态（P2）、显示客户端已用流量（M2 推迟项）。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
-已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）。自动化测试使用锁定摘要的本机 3x-ui 容器；产品经理的已部署面板只做只读补充验证，地址与令牌不入库。
+已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
 审核口径：`docs/plan/REVIEW-STANDARD.md`。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。
