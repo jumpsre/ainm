@@ -27,10 +27,26 @@ const upstreamTones: Record<Credential["upstream_state"], Tone> = {
   missing: "danger",
 };
 
+/** A credential's state on the proxy server, with its expiry there and when it was last checked. */
+function Upstream({ credential: c }: { credential: Credential }) {
+  const t = useT();
+  const lang = useLang();
+  return (
+    <span className="flex flex-col gap-1">
+      <span>
+        <Badge tone={upstreamTones[c.upstream_state]}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>
+      </span>
+      {c.upstream_expires_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.expires", { time: formatDateTime(lang, c.upstream_expires_at) })}</span> : null}
+      {c.upstream_checked_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.checked", { time: formatDateTime(lang, c.upstream_checked_at) })}</span> : null}
+      {/* 3x-ui stops such a client by itself but leaves it enabled, and the platform releases only on a disabled or deleted client. */}
+      {c.source === "xui" && (c.upstream_state === "expired" || c.upstream_state === "depleted") ? <span className="text-xs">{t("credentials.upstream.notReleased")}</span> : null}
+    </span>
+  );
+}
+
 /** The accounts on the proxy servers that can be given to users. */
 export function CredentialsPage() {
   const t = useT();
-  const lang = useLang();
   const queryClient = useQueryClient();
   const guard = useWriteGuard(useCan("credential:write"));
   const canReveal = useCan("credential:reveal");
@@ -59,6 +75,13 @@ export function CredentialsPage() {
         <span className="flex flex-col gap-1">
           <span className="font-semibold">{c.label || "—"}</span>
           {c.username ? <span className="font-mono text-xs text-(--color-fg-muted)">{c.username}</span> : null}
+          {/* Where the source and state columns are left out (narrow screens), they are shown here instead. */}
+          <span className="lg:hidden" data-narrow="source">
+            <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>
+          </span>
+          <span className="md:hidden" data-narrow="upstream">
+            <Upstream credential={c} />
+          </span>
         </span>
       ),
     },
@@ -73,17 +96,7 @@ export function CredentialsPage() {
     {
       key: "upstream",
       header: t("credentials.upstream"),
-      cell: (c) => (
-        <span className="flex flex-col gap-1">
-          <span>
-            <Badge tone={upstreamTones[c.upstream_state]}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>
-          </span>
-          {c.upstream_expires_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.expires", { time: formatDateTime(lang, c.upstream_expires_at) })}</span> : null}
-          {c.upstream_checked_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.checked", { time: formatDateTime(lang, c.upstream_checked_at) })}</span> : null}
-          {/* 3x-ui stops such a client by itself but leaves it enabled, and the platform releases only on a disabled or deleted client. */}
-          {c.source === "xui" && (c.upstream_state === "expired" || c.upstream_state === "depleted") ? <span className="text-xs">{t("credentials.upstream.notReleased")}</span> : null}
-        </span>
-      ),
+      cell: (c) => <Upstream credential={c} />,
       from: "md",
     },
     {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SECRET_VISIBLE_MS, useToastStore } from "../components/ui";
 import { useLangStore } from "../i18n";
 import { allocation, credential, ip, node, user } from "../test/data";
+import { shownInColumnAndNarrow } from "../test/narrow";
 import { renderPage } from "../test/render";
 import { apiError, fakeServer, session } from "../test/server";
 import { AllocationsPage } from "./allocations/AllocationsPage";
@@ -532,7 +533,7 @@ describe("credentials", () => {
     renderPage(<CredentialsPage />, { session: admin, path: "/credentials" });
     await screen.findByRole("table", { name: "Credentials" });
     expect(within(row("ada-1")).getByLabelText("Hidden")).toBeInTheDocument();
-    expect(within(row("ada-1")).getByText("Not known")).toBeInTheDocument();
+    shownInColumnAndNarrow(row("ada-1"), "Not known");
     expect(within(row("ada-1")).getByRole("link", { name: "ada" })).toHaveAttribute("href", "/users/u-1");
     expect(within(row("pool-2")).getByText("proxyuser")).toBeInTheDocument();
   });

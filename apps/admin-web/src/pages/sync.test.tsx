@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useToastStore } from "../components/ui";
 import { useLangStore } from "../i18n";
 import { allocation, credential, ip, node, panel, summary, user } from "../test/data";
+import { shownInColumnAndNarrow } from "../test/narrow";
 import { renderPage } from "../test/render";
 import { apiError, fakeServer, session } from "../test/server";
 import { AllocationsPage } from "./allocations/AllocationsPage";
@@ -35,13 +36,13 @@ describe("nodes from a panel", () => {
     renderPage(<NodesPage />, { session: admin });
     const table = await screen.findByRole("table", { name: "Nodes" });
     const row = (name: string) => within(table).getByText(name).closest("tr")!;
-    expect(within(row("jp-vless")).getByText("3x-ui")).toBeInTheDocument();
-    expect(within(row("jp-vless")).getByText("tokyo-panel")).toBeInTheDocument();
-    expect(within(row("jp-old")).getByText("No longer on the panel")).toBeInTheDocument();
-    expect(within(row("jp-off")).getByText("Disabled on the panel")).toBeInTheDocument();
+    shownInColumnAndNarrow(row("jp-vless"), "3x-ui");
+    shownInColumnAndNarrow(row("jp-vless"), "tokyo-panel");
+    shownInColumnAndNarrow(row("jp-old"), "No longer on the panel");
+    shownInColumnAndNarrow(row("jp-off"), "Disabled on the panel");
     // A node that works says nothing more than where it comes from.
     expect(row("jp-vless")).not.toHaveTextContent("on the panel");
-    expect(within(row("by-hand")).getByText("Manual")).toBeInTheDocument();
+    shownInColumnAndNarrow(row("by-hand"), "Manual");
     for (const name of ["Edit jp-vless", "Disable jp-vless", "Delete jp-vless"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
       expect(screen.getByRole("button", { name }), name).toHaveAccessibleDescription(SYNCED_NODE);
@@ -59,12 +60,12 @@ describe("credentials from a panel", () => {
     renderPage(<CredentialsPage />, { session: admin });
     const table = await screen.findByRole("table", { name: "Credentials" });
     const row = (label: string) => within(table).getByText(label).closest("tr")!;
-    expect(within(row("alice@panel")).getByText("Working")).toBeInTheDocument();
+    shownInColumnAndNarrow(row("alice@panel"), "Working");
     expect(row("alice@panel")).toHaveTextContent(/Expires on the panel .*2027/);
     expect(row("alice@panel")).toHaveTextContent(/Checked .*2026/);
-    expect(within(row("bob@panel")).getByText("Disabled")).toBeInTheDocument();
+    shownInColumnAndNarrow(row("bob@panel"), "Disabled");
     expect(row("bob@panel")).not.toHaveTextContent("Expires on the panel");
-    expect(within(row("by-hand")).getByText("Not known")).toBeInTheDocument();
+    shownInColumnAndNarrow(row("by-hand"), "Not known");
     expect(row("by-hand")).not.toHaveTextContent("Checked");
     for (const name of ["Edit alice@panel", "Delete alice@panel"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
@@ -89,6 +90,52 @@ describe("credentials from a panel", () => {
     expect(row("eve@panel")).toHaveTextContent(NOTE);
     expect(row("alice@panel")).not.toHaveTextContent(NOTE);
     expect(row("bob@panel")).not.toHaveTextContent(NOTE);
+  });
+});
+
+describe("on a narrow screen", () => {
+  // jsdom applies no CSS: what shows at which width is read from the classes.
+  const narrowCopy = (row: HTMLElement, kind: string) => row.querySelector<HTMLElement>(`[data-narrow="${kind}"]`)!;
+  const columnCell = (el: HTMLElement) => el.closest("td")!;
+
+  it("a credential's state on the panel, its expiry, check time and release note show in its name cell, and only there", async () => {
+    const synced = credential({ label: "dan@panel", source: "xui", upstream_state: "depleted", upstream_checked_at: "2026-12-03T02:00:00Z", upstream_expires_at: "2027-01-31T00:00:00Z" });
+    fakeServer({ "GET /credentials": () => page([synced]), "GET /nodes": () => page([]) });
+    renderPage(<CredentialsPage />, { session: admin });
+    const table = await screen.findByRole("table", { name: "Credentials" });
+    const row = within(table).getByText("dan@panel").closest("tr")!;
+    const upstream = narrowCopy(row, "upstream");
+    // In the name cell, which is always shown; hidden from medium width up, where the state column appears.
+    expect(columnCell(upstream)).toBe(columnCell(within(row).getByText("dan@panel")));
+    expect(upstream).toHaveClass("md:hidden");
+    expect(upstream).toHaveTextContent("Out of traffic");
+    expect(upstream).toHaveTextContent(/Expires on the panel .*2027/);
+    expect(upstream).toHaveTextContent(/Checked .*2026/);
+    expect(upstream).toHaveTextContent("Running out of traffic or expiring does not.");
+    // The state column itself is left out below medium width.
+    const column = within(row).getAllByText("Out of traffic").find((e) => !e.closest("[data-narrow]"))!;
+    expect(columnCell(column)).toHaveClass("hidden", "md:table-cell");
+    // The source likewise: in the name cell below large width, where its column appears.
+    const source = narrowCopy(row, "source");
+    expect(source).toHaveClass("lg:hidden");
+    expect(source).toHaveTextContent("3x-ui");
+    expect(columnCell(within(row).getAllByText("3x-ui").find((e) => !e.closest("[data-narrow]"))!)).toHaveClass("hidden", "lg:table-cell");
+  });
+
+  it("a node's source, panel and state on the panel show in its name cell, and only there", async () => {
+    const tokyo = panel({ name: "tokyo-panel" });
+    const off = node({ name: "jp-off", source: "xui", panel_id: tokyo.id, panel_name: tokyo.name, upstream_state: "disabled" });
+    fakeServer({ "GET /nodes": () => page([off]) });
+    renderPage(<NodesPage />, { session: admin });
+    const table = await screen.findByRole("table", { name: "Nodes" });
+    const row = within(table).getByText("jp-off").closest("tr")!;
+    const source = narrowCopy(row, "source");
+    expect(columnCell(source)).toBe(columnCell(within(row).getByText("jp-off")));
+    expect(source).toHaveClass("md:hidden");
+    expect(source).toHaveTextContent("3x-ui");
+    expect(source).toHaveTextContent("tokyo-panel");
+    expect(source).toHaveTextContent("Disabled on the panel");
+    expect(columnCell(within(row).getAllByText("Disabled on the panel").find((e) => !e.closest("[data-narrow]"))!)).toHaveClass("hidden", "md:table-cell");
   });
 });
 

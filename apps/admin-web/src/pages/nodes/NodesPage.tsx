@@ -13,6 +13,24 @@ import { LinkImportDialog } from "./LinkImportDialog";
 import { NodeFormDialog } from "./NodeForm";
 import type { Node } from "./protocols";
 
+/** Where a node comes from: by hand, or a 3x-ui panel and the inbound's state there. */
+function Source({ node: n }: { node: Node }) {
+  const t = useT();
+  return (
+    <span className="flex flex-col gap-1">
+      <span>
+        <Badge>{t(`credentials.source.${n.source}` as MessageKey)}</Badge>
+      </span>
+      {n.panel_name ? <span className="text-xs text-(--color-fg-muted)">{n.panel_name}</span> : null}
+      {n.source === "xui" && (n.upstream_state === "disabled" || n.upstream_state === "missing") ? (
+        <span>
+          <Badge tone={n.upstream_state === "missing" ? "danger" : "warning"}>{t(n.upstream_state === "missing" ? "nodes.upstream.missing" : "nodes.upstream.disabled")}</Badge>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** The proxy servers users connect through. */
 export function NodesPage() {
   const t = useT();
@@ -39,25 +57,17 @@ export function NodesPage() {
         <span className="flex flex-col gap-1">
           <span className="font-semibold">{n.name}</span>
           {n.group_name ? <span className="text-xs text-(--color-fg-muted)">{n.group_name}</span> : null}
+          {/* Where the source column is left out (narrow screens), it is shown here instead. */}
+          <span className="md:hidden" data-narrow="source">
+            <Source node={n} />
+          </span>
         </span>
       ),
     },
     {
       key: "source",
       header: t("credentials.source"),
-      cell: (n) => (
-        <span className="flex flex-col gap-1">
-          <span>
-            <Badge>{t(`credentials.source.${n.source}` as MessageKey)}</Badge>
-          </span>
-          {n.panel_name ? <span className="text-xs text-(--color-fg-muted)">{n.panel_name}</span> : null}
-          {n.source === "xui" && (n.upstream_state === "disabled" || n.upstream_state === "missing") ? (
-            <span>
-              <Badge tone={n.upstream_state === "missing" ? "danger" : "warning"}>{t(n.upstream_state === "missing" ? "nodes.upstream.missing" : "nodes.upstream.disabled")}</Badge>
-            </span>
-          ) : null}
-        </span>
-      ),
+      cell: (n) => <Source node={n} />,
       from: "md",
     },
     { key: "protocol", header: t("nodes.protocol"), cell: (n) => <Badge>{t(`nodes.protocol.${n.protocol}` as MessageKey)}</Badge> },
