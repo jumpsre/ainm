@@ -1,9 +1,9 @@
 {
-  "feature": "M2c",
-  "requirements": "M2c：支持 3x-ui 3.4.x（产品经理 2026-12-04 批准方案与 404 的报法，并授权本机测试）。范围、任务、验收条件与契约修订见 docs/plan/M2c-plan.md；接口契约为 packages/contracts/openapi/admin-v1.yaml（1.3.0-m2c）；审核口径见 docs/plan/REVIEW-STANDARD.md。只支持 3.4.x 与 3.12.x。平台对 3x-ui 只读：不创建、不修改、不禁用、不删除。所有功能必须真实实现：使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器（3.4.2 与 3.12.0），不使用 Mock；测试不得以跳过或空断言代替验证。M2 与 M2b 的全部验收条件在 3.12.0 上必须继续成立。契约由 Claude 维护，实现方发现契约问题或 3.4.2 与 3.12 的行为差异无法按计划处理时停止并报告，不自行修改契约。",
+  "feature": "M2c2",
+  "requirements": "M2c2：支持 3x-ui 3.4.x，缩小范围继续（M2c-BE 用尽尝试被阻塞后，产品经理 2026-12-04 选择缩小范围继续；差异见 docs/plan/M2c2-plan.md）。M2c 的方案、404 报法与本机测试授权（2026-12-04）继续有效。范围、任务、验收条件与契约修订见 docs/plan/M2c-plan.md；接口契约为 packages/contracts/openapi/admin-v1.yaml（1.3.0-m2c）；审核口径见 docs/plan/REVIEW-STANDARD.md。只支持 3.4.x 与 3.12.x。平台对 3x-ui 只读：不创建、不修改、不禁用、不删除。所有功能必须真实实现：使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器（3.4.2 与 3.12.0），不使用 Mock；测试不得以跳过或空断言代替验证。M2 与 M2b 的全部验收条件在 3.12.0 上必须继续成立。契约由 Claude 维护，实现方发现契约问题或 3.4.2 与 3.12 的行为差异无法按计划处理时停止并报告，不自行修改契约。",
   "tasks": [
     {
-      "id": "M2c-BE",
+      "id": "M2c2-BE",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -22,20 +22,23 @@
         "docs/architecture/08-database.md",
         "docs/architecture/17-m1-implementation-notes.md",
         "docs/security/11-security.md",
-        "docs/m0/capability-matrix.md"
+        "docs/m0/capability-matrix.md",
+        "docs/plan/M2c2-plan.md",
+        "docs/plan/M2c2-be-reference.patch"
       ],
-      "objective": "实现 docs/plan/M2c-plan.md 第 2 节第 1–6 项的后端部分与契约 1.3.0-m2c：(1) 版本规则接受 3.4.x 与 3.12.x（panelVersion 可带 v 前缀），其他版本 409 PANEL_UNSUPPORTED；(2) 面板接口返回 HTTP 404 时，登记、修改与同步都报 PANEL_REJECTED（两个版本都如此；这改变了 M2b 中错误秘密路径报 PANEL_BAD_RESPONSE 的行为，相应测试的预期随契约改为 PANEL_REJECTED）；PANEL_BAD_RESPONSE 只用于有响应但不是 3x-ui 接口格式（如 200 的网页、无法解析的 JSON）；(3) Panel.token_full_access：xui_version 为 3.4.x 时为 true，3.12.x 或版本未知时为 false；(4) 测试矩阵：tests/backend 中与 3x-ui 相关的测试（登记、同步、只读请求记录、令牌不外送、错误区分、跳过隔离、Mihomo 连通、回收闭环、机密哨兵、流量用尽与到期）对 3.4.2（ghcr.io/mhsanaei/3x-ui@sha256:329688a8b48a3979044db4162425935642137ecfba325e83bb811ae4b2800beb）与 3.12.0（现有摘要）两个真实容器各跑一遍；3.4.2 只有一个无范围的令牌（容器内 /app/x-ui setting -getApiToken，没有 -tokenName/-tokenScope），监控范围等 3.12 专有的测试只对 3.12 运行；(5) 本机已有镜像时测试夹具不重复拉取（docker image inspect 成功则跳过 pull），减少对镜像仓库网络的依赖；(6) services/api/internal/xui/README.md 写明两个版本的差异与 3.4.x 令牌的风险。若 3.4.2 某项同步或回收行为与 3.12 不同而无法按计划处理，停止并报告，不自行修改契约。",
+      "objective": "以 docs/plan/M2c2-be-reference.patch（M2c-BE 最后一次候选的改动，先应用它）为起点，完成 M2c 的后端任务，原目标如下；与原目标不同的只有 docs/plan/M2c2-plan.md 第 2 节第 2、3 项：3.4.2 的测试夹具不再导入为 3.12 准备的 testdata/panel.sql，改为启动后经面板接口按运维方式建入站（inbounds/add）与需要计流量的客户端（clients/add）；若这样修改后 3.4.2 容器仍不按客户端计流量，不再继续尝试，只在 3.4.2 上跳过依赖计量的断言（流量计量与 depleted），用 t.Log 写明原因，测试其余部分照常断言；3.12.0 的断言不变。原目标：实现 docs/plan/M2c-plan.md 第 2 节第 1–6 项的后端部分与契约 1.3.0-m2c：(1) 版本规则接受 3.4.x 与 3.12.x（panelVersion 可带 v 前缀），其他版本 409 PANEL_UNSUPPORTED；(2) 面板接口返回 HTTP 404 时，登记、修改与同步都报 PANEL_REJECTED（两个版本都如此；这改变了 M2b 中错误秘密路径报 PANEL_BAD_RESPONSE 的行为，相应测试的预期随契约改为 PANEL_REJECTED）；PANEL_BAD_RESPONSE 只用于有响应但不是 3x-ui 接口格式（如 200 的网页、无法解析的 JSON）；(3) Panel.token_full_access：xui_version 为 3.4.x 时为 true，3.12.x 或版本未知时为 false；(4) 测试矩阵：tests/backend 中与 3x-ui 相关的测试（登记、同步、只读请求记录、令牌不外送、错误区分、跳过隔离、Mihomo 连通、回收闭环、机密哨兵、流量用尽与到期）对 3.4.2（ghcr.io/mhsanaei/3x-ui@sha256:329688a8b48a3979044db4162425935642137ecfba325e83bb811ae4b2800beb）与 3.12.0（现有摘要）两个真实容器各跑一遍；3.4.2 只有一个无范围的令牌（容器内 /app/x-ui setting -getApiToken，没有 -tokenName/-tokenScope），监控范围等 3.12 专有的测试只对 3.12 运行；(5) 本机已有镜像时测试夹具不重复拉取（docker image inspect 成功则跳过 pull），减少对镜像仓库网络的依赖；(6) services/api/internal/xui/README.md 写明两个版本的差异与 3.4.x 令牌的风险。若 3.4.2 某项同步或回收行为与 3.12 不同而无法按计划处理，停止并报告，不自行修改契约。",
       "acceptance": [
         "实现与契约 1.3.0-m2c 一致：路由与契约一致的测试断言版本 1.3.0-m2c；Panel 响应包含 token_full_access，3.4.x 为 true、3.12.x 为 false（有测试）",
         "3.4.2 与 3.12.0 的真实容器都可以登记与同步；版本不在 3.4.x、3.12.x 的面板返回 409 PANEL_UNSUPPORTED 且不留记录（有测试）",
-        "在 3.4.2 真实容器上：同步只发出读取版本与读取入站列表两种 GET；新建、修改密钥、禁用、到期、删除客户端后同步结果正确，重复同步无变化；同步来的凭据经 Mihomo 实际连通，禁用后断开；回收后运维禁用客户端，同步自动释放并写系统审计；令牌与密钥哨兵不出现在响应、审计、日志中（有测试）",
+        "在 3.4.2 真实容器上：同步只发出读取版本与读取入站列表两种 GET；新建、修改密钥、禁用、到期、删除客户端后同步结果正确，重复同步无变化；同步来的凭据经 Mihomo 实际连通，禁用后断开；回收后运维禁用客户端，同步自动释放并写系统审计；令牌与密钥哨兵不出现在响应、审计、日志中（有测试）。流量计量与 depleted 在 3.4.2 上按 docs/plan/M2c2-plan.md 第 2 节第 3 项处理：能计量则断言，否则跳过这几步并在日志中写明原因",
         "在 3.4.2 真实容器上：换主机不带令牌返回 400 且不向新主机发请求；连不上、令牌被拒、版本不支持、非接口响应、令牌无法解密各得其码且数据不变；不合法客户端的入站被跳过并保持原状态（有测试）",
         "两个版本上，面板接口返回 404（3.4.x 的错误令牌、错误的秘密路径）都得到 PANEL_REJECTED；3.12.x 的错误令牌（401）仍得到 PANEL_REJECTED；200 的非接口响应得到 PANEL_BAD_RESPONSE（有测试）",
         "3.12.0 上 M2 与 M2b 的全部后端回归测试仍然通过；除契约改变的 404 报法外，不修改既有测试的预期",
         "本机已有锁定摘要的镜像时，测试夹具不再拉取镜像（有测试或日志可证）",
         "services/api/internal/xui/README.md 写明两个版本在令牌、错误码与字段上的差异及 3.4.x 令牌的风险",
         "需要数据库或 3x-ui 的测试使用锁定摘要的真实容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库或假的面板",
-        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
+        "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP",
+        "3.4.2 的测试夹具不导入为 3.12 准备的数据库，入站与客户端经面板接口建立（有测试代码可证）"
       ],
       "checks": [
         [
@@ -73,74 +76,10 @@
       ]
     },
     {
-      "id": "M2c-FE",
-      "owner": "claude",
-      "depends": [],
-      "paths": [
-        "apps/admin-web"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M2c-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2/report.md",
-        "docs/m2b/report.md",
-        "docs/architecture/05-proxy-node-management.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/design/10-ui-ux.md"
-      ],
-      "objective": "后台前端适配契约 1.3.0-m2c：重新生成接口类型；token_full_access 为 true 的面板在面板列表中显示醒目的权限提示（该版本的令牌具有完整管理权限；平台只读取，但请妥善保管；建议升级到 3.12.x）；登记与修改表单的令牌说明提示 3.4.x 令牌具有完整权限、3.12.x 应使用 node-sync 范围的令牌；PANEL_REJECTED 文案改为“面板拒绝了令牌，或地址的秘密路径不对”；PANEL_BAD_RESPONSE 文案改为“面板的响应不是 3x-ui 接口的格式”；PANEL_UNSUPPORTED 文案说明支持 3.4.x 与 3.12.x。",
-      "acceptance": [
-        "由契约生成的类型文件与契约 1.3.0-m2c 无漂移；契约版本断言为 1.3.0-m2c（有测试）",
-        "token_full_access 为 true 的面板显示权限提示，为 false 的不显示（有测试）",
-        "登记与修改表单的令牌说明包含两个版本的令牌提示（有测试）",
-        "PANEL_REJECTED、PANEL_BAD_RESPONSE、PANEL_UNSUPPORTED 的中英文文案按目标更新，并在登记与同步结果中显示（有测试）",
-        "调整的页面保留加载、空、错误、无权限与只读角色的测试；文案全部来自国际化资源且中英文键一致，没有未使用的键；颜色与尺寸来自设计令牌",
-        "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
-      ],
-      "checks": [
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "ci"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "typecheck"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "lint"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "test"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "build"
-        ]
-      ]
-    },
-    {
-      "id": "M2c-E2E",
+      "id": "M2c2-E2E",
       "owner": "claude",
       "depends": [
-        "M2c-BE",
-        "M2c-FE"
+        "M2c2-BE"
       ],
       "paths": [
         "tests/e2e",
@@ -156,7 +95,8 @@
         "packages/contracts/openapi/admin-v1.yaml",
         "docs/design/10-ui-ux.md",
         "docs/plan/16-testing-acceptance.md",
-        "docs/m0/capability-matrix.md"
+        "docs/m0/capability-matrix.md",
+        "docs/plan/M2c2-plan.md"
       ],
       "objective": "端到端验收覆盖两个版本：run.py 同时启动锁定摘要的 3.12.0 与 3.4.2 面板，各配记录型代理（3.12 另保留代表“另一台主机”的代理）；契约测试的面板部分与全链路 sync.test.mjs 对两个版本各跑一遍，断言 token_full_access 与 404 报 PANEL_REJECTED；浏览器流程在 3.12 上走完整流程，并在三种布局下登记一个 3.4 面板、看到权限提示（并做无障碍扫描）；只读检查覆盖全部代理的记录；packages/contracts/xui/README.md 写明两个版本的差异与令牌风险。",
       "acceptance": [
@@ -175,12 +115,11 @@
       ]
     },
     {
-      "id": "M2c-RP",
+      "id": "M2c2-RP",
       "owner": "claude",
       "depends": [
-        "M2c-BE",
-        "M2c-FE",
-        "M2c-E2E"
+        "M2c2-BE",
+        "M2c2-E2E"
       ],
       "paths": [
         "docs/m2c"
@@ -190,9 +129,10 @@
         ".ai/DECISIONS.md",
         "docs/plan/M2c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2b/report.md"
+        "docs/m2b/report.md",
+        "docs/plan/M2c2-plan.md"
       ],
-      "objective": "撰写 M2c 交付报告 docs/m2c/report.md：逐条对照 docs/plan/M2c-plan.md 第 5 节验收条件写明结果与依据的测试；写明两个版本的差异与 3.4.x 令牌风险；写明主控对产品经理面板的远程只读实测结果（标注为主控自述，说明做了什么、没做什么）；列出遗留项与未验证项（与审核口径第 2 节类别对应）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
+      "objective": "撰写 M2c 交付报告 docs/m2c/report.md（覆盖 feature M2c 与 M2c2：M2c-FE 已在 M2c 中完成并集成；M2c-BE 被阻塞的经过与 M2c2 的缩小范围）：逐条对照 docs/plan/M2c-plan.md 第 5 节验收条件写明结果与依据的测试；写明两个版本的差异与 3.4.x 令牌风险；写明主控对产品经理面板的远程只读实测结果（标注为主控自述，说明做了什么、没做什么）；列出遗留项与未验证项（与审核口径第 2 节类别对应）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。；写明 3.4.2 的流量用尽是否在测试容器中得到验证；远程实测还要核对平台显示的凭据信息与面板 clientStats 一致。",
       "acceptance": [
         "报告对 M2c 计划的 7 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
         "远程实测的内容、范围与结论如实记录并标注为主控自述，不含令牌或其他机密",
@@ -377,6 +317,8 @@
     "docs/plan/M2-plan.md",
     "docs/plan/M2b-plan.md",
     "docs/plan/M2c-plan.md",
+    "docs/plan/M2c2-be-reference.patch",
+    "docs/plan/M2c2-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
