@@ -1,9 +1,9 @@
 {
-  "feature": "M2b",
-  "requirements": "M2b：M2 遗留修复与令牌契约修订（产品经理 2026-12-03 批准方案）。范围、任务、验收条件与契约修订见 docs/plan/M2b-plan.md；遗留项来源见 docs/m2/report.md 第 5 节；接口契约为 packages/contracts/openapi/admin-v1.yaml（1.2.0-m2b）；审核口径见 docs/plan/REVIEW-STANDARD.md。平台对 3x-ui 只读：不创建、不修改、不禁用、不删除。所有功能必须真实实现：使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证；生产构建不得包含 Mock 数据。契约由 Claude 维护，实现方发现契约问题时停止并报告，不自行修改。M2 的全部验收条件必须继续成立。",
+  "feature": "M2c",
+  "requirements": "M2c：支持 3x-ui 3.4.x（产品经理 2026-12-04 批准方案与 404 的报法，并授权本机测试）。范围、任务、验收条件与契约修订见 docs/plan/M2c-plan.md；接口契约为 packages/contracts/openapi/admin-v1.yaml（1.3.0-m2c）；审核口径见 docs/plan/REVIEW-STANDARD.md。只支持 3.4.x 与 3.12.x。平台对 3x-ui 只读：不创建、不修改、不禁用、不删除。所有功能必须真实实现：使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器（3.4.2 与 3.12.0），不使用 Mock；测试不得以跳过或空断言代替验证。M2 与 M2b 的全部验收条件在 3.12.0 上必须继续成立。契约由 Claude 维护，实现方发现契约问题或 3.4.2 与 3.12 的行为差异无法按计划处理时停止并报告，不自行修改契约。",
   "tasks": [
     {
-      "id": "M2b-BE",
+      "id": "M2c-BE",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -12,30 +12,28 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2b-plan.md",
+        "docs/plan/M2c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/m2/report.md",
+        "docs/m2b/report.md",
         "docs/architecture/05-proxy-node-management.md",
+        "packages/contracts/openapi/admin-v1.yaml",
         "docs/architecture/06-ip-pool-allocation.md",
         "docs/architecture/08-database.md",
         "docs/architecture/17-m1-implementation-notes.md",
         "docs/security/11-security.md",
-        "docs/m0/capability-matrix.md",
-        "packages/contracts/openapi/admin-v1.yaml"
+        "docs/m0/capability-matrix.md"
       ],
-      "objective": "实现 docs/plan/M2b-plan.md 第 2.1–2.4 节与契约 1.2.0-m2b：(1) updatePanel 修改 base_url 且协议、主机或端口变化时必须同时给出 token，否则 400 VALIDATION_FAILED（details.field=token）且不向新地址发任何请求；同主机改路径沿用原令牌。(2) 新错误码 PANEL_BAD_RESPONSE（面板有响应但不是可识别的 3x-ui 接口响应）与 PANEL_TOKEN_UNREADABLE（已保存令牌无法解密），PANEL_UNREACHABLE 只用于连接失败与超时；登记、修改（502）与同步结果、Panel.last_sync_error 一致使用。(3) 无法读取的入站（客户端设置不一致 clients_inconsistent、客户端数据不合法 clients_malformed，含字符串长度超限与 NUL 字符）单独跳过，其余入站照常同步；以前同步过的该入站的节点、凭据、分配保持原状态（不标记 missing、不释放、不刷新 upstream_checked_at）；不支持的传输方式仍按 M2 规则标记 missing；SyncResult.skipped 与 Panel.last_sync_skipped 列出跳过的入站及原因（迁移保存最近一次成功同步的列表）。(4) 定时与手动同步都先在事务外读取面板，再以短事务写库，不在持有面板行锁或分配行锁时访问网络；节点与凭据的 upstream_checked_at 每次成功同步刷新；删除连接器中同步用不到、需要 admin 范围的读取方法及其测试；自动分配竞争失败时正确区分 CREDENTIAL_NOT_AVAILABLE 与 IP_NOT_AVAILABLE；手动同步触发的释放审计带该请求的 request_id；契约版本断言更新为 1.2.0-m2b。(5) 补测试：revoking_overdue 在提醒时限内计为 0；定时同步触发的自动释放；令牌哨兵扫描包含 monitor 范围令牌。契约有问题时停止并报告，不自行修改契约。",
+      "objective": "实现 docs/plan/M2c-plan.md 第 2 节第 1–6 项的后端部分与契约 1.3.0-m2c：(1) 版本规则接受 3.4.x 与 3.12.x（panelVersion 可带 v 前缀），其他版本 409 PANEL_UNSUPPORTED；(2) 面板接口返回 HTTP 404 时，登记、修改与同步都报 PANEL_REJECTED（两个版本都如此；这改变了 M2b 中错误秘密路径报 PANEL_BAD_RESPONSE 的行为，相应测试的预期随契约改为 PANEL_REJECTED）；PANEL_BAD_RESPONSE 只用于有响应但不是 3x-ui 接口格式（如 200 的网页、无法解析的 JSON）；(3) Panel.token_full_access：xui_version 为 3.4.x 时为 true，3.12.x 或版本未知时为 false；(4) 测试矩阵：tests/backend 中与 3x-ui 相关的测试（登记、同步、只读请求记录、令牌不外送、错误区分、跳过隔离、Mihomo 连通、回收闭环、机密哨兵、流量用尽与到期）对 3.4.2（ghcr.io/mhsanaei/3x-ui@sha256:329688a8b48a3979044db4162425935642137ecfba325e83bb811ae4b2800beb）与 3.12.0（现有摘要）两个真实容器各跑一遍；3.4.2 只有一个无范围的令牌（容器内 /app/x-ui setting -getApiToken，没有 -tokenName/-tokenScope），监控范围等 3.12 专有的测试只对 3.12 运行；(5) 本机已有镜像时测试夹具不重复拉取（docker image inspect 成功则跳过 pull），减少对镜像仓库网络的依赖；(6) services/api/internal/xui/README.md 写明两个版本的差异与 3.4.x 令牌的风险。若 3.4.2 某项同步或回收行为与 3.12 不同而无法按计划处理，停止并报告，不自行修改契约。",
       "acceptance": [
-        "实现与契约 1.2.0-m2b 一致：新增错误码、SkippedInbound、SyncResult.skipped、Panel.last_sync_skipped 的结构与取值与契约相同，路由与契约一致的测试断言版本 1.2.0-m2b",
-        "updatePanel 换主机（协议、主机或端口任一变化）不带 token 返回 400 VALIDATION_FAILED 且 details.field 为 token，面板记录不变，测试通过记录型代理或传输层钩子证明没有任何请求发往新地址；带新 token 时按登记规则验证；同主机只改路径时沿用原令牌并验证成功（有测试，使用真实 3x-ui 容器）",
-        "连接失败或超时得到 PANEL_UNREACHABLE；令牌被拒得到 PANEL_REJECTED；面板地址路径错误等返回非 3x-ui 接口响应时得到 PANEL_BAD_RESPONSE；版本不支持得到 PANEL_UNSUPPORTED；已保存令牌无法解密时得到 PANEL_TOKEN_UNREADABLE；登记与修改返回对应 HTTP 状态，同步返回 ok=false 与对应 error；以上情形已有节点、凭据与分配均不变（有测试）",
-        "含不合法客户端或客户端设置不一致的入站被跳过并在 skipped 中给出 inbound_id、remark、protocol 与正确 reason，同一面板其他入站正常同步且 ok=true；该入站以前同步过时，其节点、凭据、upstream_checked_at 与处于 revoking 的分配均保持不变、不被释放；不支持的传输方式仍标记 missing；Panel.last_sync_skipped 与最近一次成功同步的 skipped 一致（有测试；畸形数据无法通过真实 3x-ui 写入时，以解析层测试覆盖并在交付说明中写明）",
-        "同步访问面板期间不持有面板行锁或分配行锁：在一次被延迟的同步进行中，对同一面板上的分配执行声明、回收或修改面板等操作能在同步结束前完成（有测试）",
-        "节点与凭据的 upstream_checked_at 在每次成功同步后刷新，失败的同步不刷新（有测试）",
-        "连接器中不再有需要 admin 范围的方法；同步仅发出读取版本与读取入站列表两种 GET 请求（有测试）",
-        "自动分配在凭据被并发占用时返回 CREDENTIAL_NOT_AVAILABLE、在 IP 被并发占用时返回 IP_NOT_AVAILABLE（有测试）",
-        "手动同步触发的释放，其审计记录的 request_id 等于该同步请求的 request_id；定时同步触发的释放同样释放 IP 并写系统审计（有测试）",
-        "revoking_overdue 对未超过提醒时限的 revoking 分配计为 0，超过后计入（有测试）；令牌与密钥哨兵扫描覆盖 node-sync 与 monitor 两种令牌，响应、审计、日志中无明文（有测试）",
-        "M2 的回归测试（只读请求、同步正确、回收闭环、Mihomo 连通、机密、权限）全部仍然通过",
+        "实现与契约 1.3.0-m2c 一致：路由与契约一致的测试断言版本 1.3.0-m2c；Panel 响应包含 token_full_access，3.4.x 为 true、3.12.x 为 false（有测试）",
+        "3.4.2 与 3.12.0 的真实容器都可以登记与同步；版本不在 3.4.x、3.12.x 的面板返回 409 PANEL_UNSUPPORTED 且不留记录（有测试）",
+        "在 3.4.2 真实容器上：同步只发出读取版本与读取入站列表两种 GET；新建、修改密钥、禁用、到期、删除客户端后同步结果正确，重复同步无变化；同步来的凭据经 Mihomo 实际连通，禁用后断开；回收后运维禁用客户端，同步自动释放并写系统审计；令牌与密钥哨兵不出现在响应、审计、日志中（有测试）",
+        "在 3.4.2 真实容器上：换主机不带令牌返回 400 且不向新主机发请求；连不上、令牌被拒、版本不支持、非接口响应、令牌无法解密各得其码且数据不变；不合法客户端的入站被跳过并保持原状态（有测试）",
+        "两个版本上，面板接口返回 404（3.4.x 的错误令牌、错误的秘密路径）都得到 PANEL_REJECTED；3.12.x 的错误令牌（401）仍得到 PANEL_REJECTED；200 的非接口响应得到 PANEL_BAD_RESPONSE（有测试）",
+        "3.12.0 上 M2 与 M2b 的全部后端回归测试仍然通过；除契约改变的 404 报法外，不修改既有测试的预期",
+        "本机已有锁定摘要的镜像时，测试夹具不再拉取镜像（有测试或日志可证）",
+        "services/api/internal/xui/README.md 写明两个版本在令牌、错误码与字段上的差异及 3.4.x 令牌的风险",
         "需要数据库或 3x-ui 的测试使用锁定摘要的真实容器，Docker 不可用时失败而不是跳过；不使用 Mock 数据库或假的面板",
         "go vet 与全部测试通过；检查日志中验收所依赖的测试为 PASS 而不是 SKIP"
       ],
@@ -75,7 +73,7 @@
       ]
     },
     {
-      "id": "M2b-FE",
+      "id": "M2c-FE",
       "owner": "claude",
       "depends": [],
       "paths": [
@@ -83,24 +81,21 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2b-plan.md",
+        "docs/plan/M2c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/m2/report.md",
+        "docs/m2b/report.md",
         "docs/architecture/05-proxy-node-management.md",
-        "docs/design/10-ui-ux.md",
-        "packages/contracts/openapi/admin-v1.yaml"
+        "packages/contracts/openapi/admin-v1.yaml",
+        "docs/design/10-ui-ux.md"
       ],
-      "objective": "后台前端适配契约 1.2.0-m2b 并修复 docs/plan/M2b-plan.md 第 2.5 节所列问题：重新生成接口类型；新错误码 PANEL_BAD_RESPONSE、PANEL_TOKEN_UNREADABLE 与四种跳过原因的中英文文案；面板修改对话框在地址的协议、主机或端口变化时要求填写令牌并说明原因；面板显示最近一次成功同步跳过的入站及原因、立即同步结果展示 skipped；已停用面板显示上次同步时间，从未成功同步显示“尚未同步”，“立即同步”不可用时说明原因；在凭据与待上游禁用的分配旁说明仅因流量用尽而停用的客户端不会自动释放；面板或节点列表查询失败时待上游禁用的分配仍有可用操作或明确提示；关闭面板对话框时清除内存中的令牌；删除未使用的文案。",
+      "objective": "后台前端适配契约 1.3.0-m2c：重新生成接口类型；token_full_access 为 true 的面板在面板列表中显示醒目的权限提示（该版本的令牌具有完整管理权限；平台只读取，但请妥善保管；建议升级到 3.12.x）；登记与修改表单的令牌说明提示 3.4.x 令牌具有完整权限、3.12.x 应使用 node-sync 范围的令牌；PANEL_REJECTED 文案改为“面板拒绝了令牌，或地址的秘密路径不对”；PANEL_BAD_RESPONSE 文案改为“面板的响应不是 3x-ui 接口的格式”；PANEL_UNSUPPORTED 文案说明支持 3.4.x 与 3.12.x。",
       "acceptance": [
-        "由契约生成的类型文件与契约 1.2.0-m2b 无漂移；每个错误码（含新增两个）与每种跳过原因都有中英文文案（有测试）",
-        "面板修改对话框：地址的协议、主机或端口变化且未填令牌时不提交并在令牌字段说明原因；只改路径时不要求令牌；服务端返回 VALIDATION_FAILED 且 details.field 为 token 时在令牌字段显示错误并保留表单（有测试）",
-        "PANEL_BAD_RESPONSE 与 PANEL_TOKEN_UNREADABLE 在登记、修改与同步结果中各有明确提示，后者提示重新填写令牌（有测试）",
-        "面板列表或详情显示 last_sync_skipped 的入站、协议与原因；立即同步结果展示 skipped（有测试）",
-        "已停用面板显示上次同步时间；从未成功同步的面板显示“尚未同步”；“立即同步”不可用时说明原因（有测试）",
-        "凭据页与分配页对同步凭据给出“仅因流量用尽而停用的客户端不会自动释放，需在 3x-ui 中禁用或删除”的说明（有测试）",
-        "面板或节点列表查询失败时，待上游禁用的分配显示明确提示并提供重试（有测试）",
-        "关闭面板对话框后令牌不再保留在组件状态中，再次打开时令牌字段为空（有测试）；国际化资源中没有未使用的键（有测试）",
-        "各调整的页面有加载、空、错误、无权限状态与只读角色的测试；界面文案全部来自国际化资源，中英文键一致；颜色与尺寸来自设计令牌",
+        "由契约生成的类型文件与契约 1.3.0-m2c 无漂移；契约版本断言为 1.3.0-m2c（有测试）",
+        "token_full_access 为 true 的面板显示权限提示，为 false 的不显示（有测试）",
+        "登记与修改表单的令牌说明包含两个版本的令牌提示（有测试）",
+        "PANEL_REJECTED、PANEL_BAD_RESPONSE、PANEL_UNSUPPORTED 的中英文文案按目标更新，并在登记与同步结果中显示（有测试）",
+        "调整的页面保留加载、空、错误、无权限与只读角色的测试；文案全部来自国际化资源且中英文键一致，没有未使用的键；颜色与尺寸来自设计令牌",
         "typecheck、lint、test、build 全部通过；生产构建产物中不含 Mock 标记（有测试）"
       ],
       "checks": [
@@ -141,31 +136,36 @@
       ]
     },
     {
-      "id": "M2b-E2E",
+      "id": "M2c-E2E",
       "owner": "claude",
       "depends": [
-        "M2b-BE",
-        "M2b-FE"
+        "M2c-BE",
+        "M2c-FE"
       ],
       "paths": [
-        "tests/e2e"
+        "tests/e2e",
+        "packages/contracts/xui"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M2b-plan.md",
+        "docs/plan/M2c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/m2/report.md",
-        "docs/design/10-ui-ux.md",
+        "docs/m2b/report.md",
+        "docs/architecture/05-proxy-node-management.md",
         "packages/contracts/openapi/admin-v1.yaml",
-        "docs/plan/16-testing-acceptance.md"
+        "docs/design/10-ui-ux.md",
+        "docs/plan/16-testing-acceptance.md",
+        "docs/m0/capability-matrix.md"
       ],
-      "objective": "端到端验收覆盖 docs/plan/M2b-plan.md 第 2.6 节：契约测试断言契约版本 1.2.0-m2b 并覆盖新错误码与字段；换主机不带令牌返回 400，且记录代理中没有发往新主机的请求（新主机由测试启动的第二个记录监听端承担，断言其记录为空）；带令牌换主机与同主机改路径的行为；浏览器流程加入换主机必须填写令牌、已停用面板显示上次同步时间、面板跳过信息的展示；重新验证对话框做无障碍扫描；手机宽度下断言隐藏列的信息可通过其他方式看到；run.py 的意外异常打印 FAILED 行并清理；查询空闲端口时先检查 HTTP 状态。",
+      "objective": "端到端验收覆盖两个版本：run.py 同时启动锁定摘要的 3.12.0 与 3.4.2 面板，各配记录型代理（3.12 另保留代表“另一台主机”的代理）；契约测试的面板部分与全链路 sync.test.mjs 对两个版本各跑一遍，断言 token_full_access 与 404 报 PANEL_REJECTED；浏览器流程在 3.12 上走完整流程，并在三种布局下登记一个 3.4 面板、看到权限提示（并做无障碍扫描）；只读检查覆盖全部代理的记录；packages/contracts/xui/README.md 写明两个版本的差异与令牌风险。",
       "acceptance": [
-        "契约测试断言契约版本 1.2.0-m2b；每个 operationId 都被覆盖并取得成功响应；权限矩阵覆盖全部接口与五种角色",
-        "真实 API 与真实 3x-ui：换主机不带令牌返回 400 VALIDATION_FAILED（details.field=token），新主机上的记录监听端没有收到任何请求，面板记录不变；同主机改路径沿用令牌成功（有断言）",
-        "M2 的全链路仍通过：运维建客户端 → 同步 → 分配 → 回收 → 运维禁用 → 同步后自动释放，全程无声明；平台发往 3x-ui 的全部请求只有读取类且记录非空",
-        "浏览器流程在浅色、深色、手机宽度下经过：换主机必须填写令牌的提示、已停用面板显示上次同步时间、M2 原有流程；面板管理页及其对话框（含重新验证对话框）通过无障碍扫描，没有严重与关键级别的问题",
-        "run.py 在 Docker 不可用、端口冲突、任一步失败或意外异常时打印 FAILED 行、非零退出并清理全部进程与容器；原有失败演练仍然通过"
+        "契约测试断言契约版本 1.3.0-m2c；每个 operationId 都被覆盖并取得成功响应；权限矩阵覆盖全部接口与五种角色",
+        "两个版本各自通过：登记、同步、只读守护、错误令牌或错误秘密路径得到 PANEL_REJECTED、全链路（运维建客户端 → 同步 → 分配 → 回收 → 运维禁用 → 同步后自动释放，无声明）；3.4 面板 token_full_access 为 true，3.12 为 false（有断言）",
+        "平台发往两个面板的全部请求由记录代理记录，每个面板的记录都非空且只有读取类请求",
+        "浏览器流程在浅色、深色、手机宽度下通过，并在每种布局中看到 3.4 面板的权限提示；相关页面与对话框通过无障碍扫描，没有严重与关键级别的问题",
+        "run.py 在 Docker 不可用、端口冲突、任一步失败或意外异常时打印 FAILED 行、非零退出并清理全部进程与容器（含两个面板）；原有失败演练仍然通过",
+        "packages/contracts/xui/README.md 写明两个版本在令牌、错误码与字段上的差异及 3.4.x 令牌的风险，与 services/api/internal/xui/README.md 一致"
       ],
       "checks": [
         [
@@ -175,28 +175,28 @@
       ]
     },
     {
-      "id": "M2b-RP",
+      "id": "M2c-RP",
       "owner": "claude",
       "depends": [
-        "M2b-BE",
-        "M2b-FE",
-        "M2b-E2E"
+        "M2c-BE",
+        "M2c-FE",
+        "M2c-E2E"
       ],
       "paths": [
-        "docs/m2b"
+        "docs/m2c"
       ],
       "context": [
         ".ai/PROJECT.md",
         ".ai/DECISIONS.md",
-        "docs/plan/M2b-plan.md",
+        "docs/plan/M2c-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m2/report.md"
+        "docs/m2b/report.md"
       ],
-      "objective": "撰写 M2b 交付报告 docs/m2b/report.md：逐条对照 docs/plan/M2b-plan.md 第 5 节验收条件写明结果与依据的测试；列出审核遗留项与未验证项（与审核口径第 2 节类别对应）；逐项列出 docs/m2/report.md 第 5 节遗留项在 M2b 中的处理结果（已修复、不做及原因）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
+      "objective": "撰写 M2c 交付报告 docs/m2c/report.md：逐条对照 docs/plan/M2c-plan.md 第 5 节验收条件写明结果与依据的测试；写明两个版本的差异与 3.4.x 令牌风险；写明主控对产品经理面板的远程只读实测结果（标注为主控自述，说明做了什么、没做什么）；列出遗留项与未验证项（与审核口径第 2 节类别对应）。结论必须来自真实测试输出与代码；最终提交上的 DevKit CI 在撰写时尚未产生，须如实写明。",
       "acceptance": [
-        "报告对 M2b 计划的 8 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
-        "报告逐项列出 docs/m2/report.md 第 5 节的每个遗留项及其处理结果，与代码和测试一致",
-        "没有把未运行或未通过的内容写成已通过；未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应；无存证的陈述标注为实现者自述"
+        "报告对 M2c 计划的 7 条验收条件逐条给出结果与依据；尚未取得证据的（最终提交上的 DevKit CI）写明未验证",
+        "远程实测的内容、范围与结论如实记录并标注为主控自述，不含令牌或其他机密",
+        "没有把未运行或未通过的内容写成已通过；未验证项与 docs/plan/REVIEW-STANDARD.md 第 2 节的类别对应"
       ],
       "checks": [
         [
@@ -364,6 +364,8 @@
     "docs/contracts/09-api-contract.md",
     "docs/design/10-ui-ux.md",
     "docs/m0/capability-matrix.md",
+    "docs/m2/report.md",
+    "docs/m2b/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -374,6 +376,7 @@
     "docs/plan/M1c-plan.md",
     "docs/plan/M2-plan.md",
     "docs/plan/M2b-plan.md",
+    "docs/plan/M2c-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
