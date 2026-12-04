@@ -10,27 +10,47 @@ info:
     taken from the token: no path or parameter names a user. A token
     belongs to one user and one device.
 
-    Access tokens are EdDSA-signed JWTs valid for 10 minutes. Refresh
-    tokens are opaque, valid for 30 days of inactivity (sliding), rotate on
-    every use, and are bound to the device: a refresh needs a one-time
-    challenge signed with the device's private key. Presenting a refresh
-    token that was already used revokes the whole session (every token
-    descended from the same login) and answers 401 `SESSION_REVOKED`.
+    Access tokens are EdDSA-signed JWTs. `access_expires_at` is the issue
+    time plus the server's access-token lifetime: 10 minutes, or less if
+    the server is configured with a shorter one (tests do). A token is
+    refused when now >= its expiry; there is no leeway. Refresh tokens are
+    opaque, valid for 30 days of inactivity (sliding), rotate on every use,
+    and are bound to the device: a refresh needs a one-time challenge
+    signed with the device's private key.
 
-    While the user's password must be changed (`must_change_password`),
-    every operation except `changePassword`, `logout`, `getMe`,
-    `refreshChallenge` and `refresh` answers 403
-    `PASSWORD_CHANGE_REQUIRED`.
+    A session is what one login creates; each refresh continues it. A
+    session ends when it is revoked (see `streamEvents` for every cause).
+    The server looks the session up on every request, so an access token
+    stops working as soon as its session is revoked.
 
-    A disabled or expired account, or a disabled or unbound device, is
-    refused by every authenticated operation (403 `ACCOUNT_DISABLED`,
-    `SERVICE_EXPIRED`, `DEVICE_DISABLED`), including refresh, except
-    `logout`, which always ends the session it is called with. Open event
-    streams receive the matching event and are closed.
+    An account is disabled when an admin disabled it, and expired when its
+    `expires_at` is at or before the time of the request, whether or not
+    the expiry task has run yet. A device is refused when it is disabled
+    or unbound.
+
+    Every request with an access token is checked in this order; the first
+    failing check answers:
+      1. no token, a malformed one, one with a wrong signature, or one not
+         issued for this API: 401 `UNAUTHENTICATED`;
+      2. the token has expired: 401 `TOKEN_EXPIRED`;
+      3. the account is disabled: 403 `ACCOUNT_DISABLED`; else the account
+         has expired: 403 `SERVICE_EXPIRED`; else the device is disabled
+         or unbound: 403 `DEVICE_DISABLED`;
+      4. the session has been revoked: 401 `SESSION_REVOKED`;
+      5. the user must change the password (`must_change_password`) and the
+         operation is not `changePassword` or `getMe`: 403
+         `PASSWORD_CHANGE_REQUIRED`.
+    `logout` performs only checks 1 and 2. Checks 3 come before 4 because
+    disabling an account also revokes its sessions: the client is told the
+    real reason. Operations without an access token (`login`,
+    `refreshChallenge`, `refresh`, `getSigningKeys`) describe their own
+    checks.
 
     Errors use the shape `ErrorResponse`; `code` is stable and the client
-    maps it to its own text. Responses carry `X-Request-Id`. Limits answer
-    429 `RATE_LIMITED` with `Retry-After`.
+    maps it to its own text. Responses carry `X-Request-Id`. Only the
+    operations that declare 429 are rate-limited; they answer 429
+    `RATE_LIMITED` with `Retry-After` (seconds). Any operation may answer
+    500 `INTERNAL` or 503 `SERVICE_UNAVAILABLE` (declared as `default`).
 servers:
   - url: /client/v1
 security:
@@ -55,6 +75,7 @@ paths:
         the user to confirm it before trusting it. A key that is no longer
         listed is not trusted for new bundles.
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: Keys
           content:
@@ -67,12 +88,32 @@ paths:
       operationId: login
       security: []
       description: |
-        Signs a user in and registers the device. The same `install_id`
-        signing in again is the same device; if it presents a different
-        public key, the device's earlier sessions are revoked. A new
-        `install_id` beyond the user's device limit answers 403
-        `DEVICE_LIMIT_REACHED` with `details.device_limit` and
-        `details.device_count`.
+        Signs a user in and registers the device. A device is identified by
+        (user, `install_id`).
+
+        Checks, in order; the first failing one answers:
+          1. the body does not match the schema, or `device.public_key` is
+             not a valid Ed25519 public key: 400 `VALIDATION_FAILED`;
+          2. unknown login or wrong password: 401 `INVALID_CREDENTIALS`
+             (the answer does not reveal whether the user exists; the
+             attempt is recorded in the sign-in log and counts towards the
+             sign-in limits);
+          3. account disabled: 403 `ACCOUNT_DISABLED`; else expired: 403
+             `SERVICE_EXPIRED`;
+          4. the `install_id` is a device of this user that is disabled or
+             unbound: 403 `DEVICE_DISABLED` (an unbound device cannot sign
+             in again; a new installation gets a new `install_id`);
+          5. the `install_id` is new and the user's `device_count` (devices
+             that are not unbound, whether active or disabled) is already at
+             `device_limit`: 403 `DEVICE_LIMIT_REACHED` with
+             `details.device_limit` and `details.device_count`.
+        `must_change_password` does not prevent login: the answer is 200
+        with `user.must_change_password: true`.
+
+        Signing in again with a known `install_id` updates the device's
+        name, os, arch and client version. With the same public key, the
+        device's earlier sessions stay valid; with a different one, they
+        are revoked (`session.revoked`, reason `device_rebound`).
 
         `remember` only tells the server how the client keeps the refresh
         token; the token is returned either way.
@@ -82,6 +123,7 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/LoginRequest"}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: Signed in
           content:
@@ -99,8 +141,9 @@ paths:
       security: []
       description: |
         A one-time challenge for refreshing the session of a device. It
-        expires after 60 seconds and can be used once. An unknown device
-        gets a challenge too, so that devices cannot be enumerated; the
+        expires after 60 seconds and can be presented once. It answers 200
+        for any well-formed `device_id`, whatever the device's state and
+        whether or not it exists, so that devices cannot be enumerated; the
         refresh then fails.
       requestBody:
         required: true
@@ -113,6 +156,7 @@ paths:
               properties:
                 device_id: {type: string, format: uuid}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: Challenge
           content:
@@ -129,16 +173,36 @@ paths:
       description: |
         Exchanges a refresh token for a new pair. `signature` is the
         device's Ed25519 signature over the UTF-8 bytes of
-        `ainm-refresh-v1\n<challenge>\n<device_id>`. A wrong, expired or
-        reused challenge, or a wrong signature, answers 401
-        `PROOF_INVALID`. A refresh token already used answers 401
-        `SESSION_REVOKED` and revokes the session.
+        `ainm-refresh-v1\n<challenge>\n<device_id>`, where `<challenge>` is
+        exactly as returned and `<device_id>` is the lowercase canonical
+        UUID.
+
+        Checks, in order; the first failing one answers:
+          1. the body does not match the schema: 400 `VALIDATION_FAILED`;
+          2. the challenge was not issued for this `device_id`, has expired
+             or was presented before, the device is unknown, or the
+             signature does not decode or does not verify against the
+             device's public key: 401 `PROOF_INVALID`. A challenge is used
+             up by the first refresh request that presents it, whatever
+             the outcome;
+          3. the refresh token is unknown, past its 30 days of inactivity,
+             or belongs to a device other than `device_id`: 401
+             `UNAUTHENTICATED`;
+          4. the account or device is refused, as in check 3 of the general
+             rules: 403;
+          5. the refresh token was already rotated: the whole session is
+             revoked (`session.revoked`, reason `reuse_detected`) and the
+             answer is 401 `SESSION_REVOKED`; the session was revoked for
+             any other reason: 401 `SESSION_REVOKED`.
+        Of two concurrent refreshes with the same token, only one succeeds;
+        the other counts as reuse.
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/RefreshRequest"}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: New tokens
           content:
@@ -154,10 +218,16 @@ paths:
       tags: [auth]
       operationId: logout
       description: |
-        Revokes the current session. Open event streams of this session are
-        closed. It works whatever the state of the account or device, and
-        while the password must be changed: it only ends the session.
+        Revokes the session of the access token. It performs only checks 1
+        and 2 of the general rules: any token the server signed and that has
+        not expired answers 204, whether its session is active or already
+        revoked, and whatever the state of the account or device (logout is
+        idempotent). Otherwise 401 `UNAUTHENTICATED` or `TOKEN_EXPIRED`; a
+        client that gets 401 discards its tokens locally. Open streams of
+        this session receive `session.revoked` (reason `logout`) and are
+        closed.
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "204": {description: Signed out}
         "401": {$ref: "#/components/responses/Error"}
 
@@ -166,10 +236,13 @@ paths:
       tags: [auth]
       operationId: changePassword
       description: |
-        Changes the password. Wrong `current_password` answers 401
-        `INVALID_CREDENTIALS`. Afterwards `must_change_password` is false,
-        the user's other sessions are revoked (their streams receive
-        `session.revoked`), and this session stays valid.
+        Changes the password. A `new_password` that is too common, or equal
+        to `current_password`, answers 400 `VALIDATION_FAILED`. A wrong
+        `current_password` answers 401 `INVALID_CREDENTIALS`. Afterwards
+        `must_change_password` is false, the user's other sessions are
+        revoked (their streams receive `session.revoked`, reason
+        `password_changed`), and this session stays valid. The minimum
+        length of 12 is the client API's rule.
       requestBody:
         required: true
         content:
@@ -182,6 +255,7 @@ paths:
                 current_password: {type: string, minLength: 1, maxLength: 256}
                 new_password: {type: string, minLength: 12, maxLength: 256}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "204": {description: Changed}
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
@@ -193,6 +267,7 @@ paths:
       tags: [account]
       operationId: getMe
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: The signed-in user and this device
           content:
@@ -206,10 +281,17 @@ paths:
       tags: [config]
       operationId: getConfig
       description: |
-        The signed configuration bundle of this user and device. `ETag` is
-        `"<version>"`; with a matching `If-None-Match` the answer is 304 and
-        the lease is not extended. Every 200 carries a new
-        `lease_expires_at` (now plus the policy's offline lease).
+        The signed configuration bundle of this user and device. The general
+        rules come first: a disabled or expired account gets 403 even when
+        its ETag matches.
+
+        `ETag` is `"<version>"` (the decimal version, a strong validator).
+        When `If-None-Match` (a comma-separated list) contains
+        `"<current version>"` or `W/"<current version>"`, the answer is 304
+        with the ETag, and the lease is not extended; otherwise 200. Every
+        200 carries a new `lease_expires_at`: now plus the policy's offline
+        lease. A client should request without `If-None-Match` when its
+        lease is within one poll interval of expiring.
 
         The bundle never contains the allocations of other users, a
         credential that is not allocated to this user, a node or credential
@@ -219,6 +301,7 @@ paths:
       parameters:
         - {name: If-None-Match, in: header, required: false, schema: {type: string}}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: Bundle
           headers:
@@ -234,13 +317,18 @@ paths:
     post:
       tags: [config]
       operationId: ackConfig
-      description: What the client did with a bundle. Recorded with the device for diagnosis; it changes nothing else. The admin console does not show it yet.
+      description: |
+        What the client did with a bundle. Recorded with the device for
+        diagnosis; it changes nothing else, and the admin console does not
+        show it yet. A `version` greater than the user's current version
+        answers 400 `VALIDATION_FAILED`.
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/ConfigAck"}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "204": {description: Recorded}
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
@@ -251,17 +339,53 @@ paths:
       tags: [events]
       operationId: streamEvents
       description: |
-        Server-sent events for this user and device (`text/event-stream`).
-        Each event has an `id`; reconnecting with `Last-Event-ID` resumes
-        after it, for events of the last 24 hours. A `ping` comes at least
-        every 30 seconds. The stream is closed after `session.revoked`,
-        `account.disabled` and `account.expired`, and when the session is
-        revoked or the device disabled. Events say what happened and never
-        carry credentials; the client then calls the matching operation.
-        The data of each event is described by `SseEvent`.
+        Server-sent events (`text/event-stream`) for the session of the
+        access token. Events say what happened and never carry credentials;
+        the client then calls the matching operation.
+
+        **Format.** Each event is sent as `id: <id>`, `event: <name>` and
+        `data: <JSON>` lines. `{event: <name>, data: <parsed JSON>}` matches
+        `SseEvent`. Ids are decimal integers that grow over the user's
+        events. `ping` is sent as `event: ping` and `data: {}`, without an
+        id, at least every 30 seconds.
+
+        **Recipients.** `config.changed`, `allocation.revoked`,
+        `account.disabled` and `account.expired` go to every open stream
+        of the user. `session.revoked` goes only to the streams of the
+        revoked sessions. A user never receives another user's events.
+
+        **Causes of `session.revoked` and its reason.**
+        - `logout` → `logout`;
+        - `changePassword` → `password_changed`, sent to the user's other
+          sessions;
+        - admin `forceLogoutUser` or `resetUserPassword` → `admin`;
+        - `login` with a different public key for the `install_id` →
+          `device_rebound`;
+        - admin `disableDevice` → `device_disabled`;
+        - admin `unbindDevice` → `device_unbound`;
+        - refresh-token reuse → `reuse_detected`.
+
+        Admin `disableUser` sends `account.disabled` only, and expiry sends
+        `account.expired` only; neither sends `session.revoked`, although
+        they also revoke the sessions.
+
+        **Closing.** The stream is closed right after `session.revoked`,
+        `account.disabled` and `account.expired`, which are the last events
+        it carries. One action can cause several events (disabling a user
+        also changes the configuration version): `config.changed` may come
+        first, and the closing event is always last. The stream stays open
+        past the expiry of the access token that opened it, for as long as
+        the session is valid.
+
+        **Resuming.** With `Last-Event-ID`, the events after that id from
+        the last 24 hours that this stream would have received are sent
+        first. An unknown, malformed or too old id replays nothing, and the
+        stream goes on with new events; the client then fetches `/config`.
+        Without `Last-Event-ID` nothing is replayed.
       parameters:
         - {name: Last-Event-ID, in: header, required: false, schema: {type: string}}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: Event stream
           content:
@@ -274,13 +398,20 @@ paths:
     post:
       tags: [account]
       operationId: heartbeat
-      description: Marks the device online and records its state. Admins see it as the device's last seen time.
+      description: |
+        Sets the device's last seen time, last address and client version.
+        Admins see a device online for 5 minutes after its last heartbeat,
+        whatever `state` says; the client sends one at least every 60
+        seconds while it runs. `allocation_id` is null or one of this
+        user's allocations; anything else answers 400 `VALIDATION_FAILED`
+        and records nothing.
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/Heartbeat"}
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "204": {description: Recorded}
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
@@ -290,8 +421,13 @@ paths:
     get:
       tags: [diagnostics]
       operationId: getProbeConfig
-      description: Where the client checks its egress. The probe host is a different host name from the API.
+      description: |
+        Where the client checks its egress. The host of `egress_url` is
+        `probe_host`, which equals `control_plane.probe_host` in the bundle
+        and differs from the API's host names. The probe answers the TCP
+        peer address and ignores forwarding headers.
       responses:
+        default: {$ref: "#/components/responses/Error"}
         "200":
           description: Probe settings
           content:
@@ -356,7 +492,7 @@ components:
             properties:
               kid: {type: string, maxLength: 64}
               alg: {type: string, enum: [Ed25519]}
-              public_key: {type: string, description: Raw 32-byte public key, base64url without padding.}
+              public_key: {type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: Raw 32-byte public key, base64url without padding.}
               fingerprint: {type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256 of the raw public key, lowercase hex.}
 
     DeviceInfo:
@@ -365,7 +501,7 @@ components:
       additionalProperties: false
       properties:
         install_id: {type: string, format: uuid, description: Generated once per installation.}
-        public_key: {type: string, minLength: 43, maxLength: 43, description: Raw 32-byte Ed25519 public key, base64url without padding. The private key never leaves the device.}
+        public_key: {type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: Raw 32-byte Ed25519 public key, base64url without padding. The private key never leaves the device.}
         name: {type: string, minLength: 1, maxLength: 100}
         os: {type: string, enum: [linux, darwin, windows]}
         arch: {type: string, enum: [amd64, arm64]}
@@ -416,7 +552,7 @@ components:
         refresh_token: {type: string, minLength: 1, maxLength: 512}
         device_id: {type: string, format: uuid}
         challenge: {type: string, minLength: 1, maxLength: 128}
-        signature: {type: string, minLength: 86, maxLength: 86, description: 64-byte Ed25519 signature, base64url without padding.}
+        signature: {type: string, pattern: "^[A-Za-z0-9_-]{86}$", description: 64-byte Ed25519 signature, base64url without padding.}
     Me:
       type: object
       required: [id, username, display_name, email, status, expires_at, must_change_password, device_limit, device_count, device]
@@ -425,11 +561,11 @@ components:
         username: {type: string}
         display_name: {type: string}
         email: {type: [string, "null"]}
-        status: {type: string, enum: [active, disabled]}
+        status: {type: string, const: active, description: getMe answers only for an account that is neither disabled nor expired.}
         expires_at: {type: [string, "null"], format: date-time}
         must_change_password: {type: boolean}
         device_limit: {type: integer}
-        device_count: {type: integer}
+        device_count: {type: integer, description: The user's devices that are not unbound (active and disabled).}
         device:
           type: object
           required: [id, name]
@@ -443,12 +579,13 @@ components:
       additionalProperties: false
       description: |
         `payload` is the base64url (no padding) of the UTF-8 JSON bytes of a
-        `ConfigPayload`. `signature` is the Ed25519 signature over exactly
-        those bytes, base64url without padding. The client verifies the
-        signature before parsing, and parses the same bytes it verified.
+        `ConfigPayload`. `signature` = Ed25519-Sign(config signing key,
+        base64url_decode(payload)): it covers the decoded JSON bytes, not
+        the base64url text. The client decodes, verifies the signature
+        before parsing, and parses the same bytes it verified.
       properties:
         payload: {type: string}
-        signature: {type: string, minLength: 86, maxLength: 86}
+        signature: {type: string, pattern: "^[A-Za-z0-9_-]{86}$"}
         kid: {type: string, maxLength: 64}
     ConfigPayload:
       type: object
@@ -465,7 +602,7 @@ components:
         schema: {type: integer, const: 1}
         user_id: {type: string, format: uuid}
         device_id: {type: string, format: uuid}
-        version: {type: integer, minimum: 1, description: The user's configuration version; it only grows.}
+        version: {type: integer, minimum: 1, description: "The user's configuration version. It only grows, and it grows whenever anything in the payload other than `issued_at` and `lease_expires_at` would change, including `account.expires_at` and `account.device_limit` (an admin's `updateUser` of those fields increases it)."}
         issued_at: {type: string, format: date-time}
         lease_expires_at: {type: string, format: date-time}
         account:
@@ -497,7 +634,7 @@ components:
         allocation_id: {type: string, format: uuid}
         is_default: {type: boolean}
         expires_at: {type: [string, "null"], format: date-time}
-        label: {type: string, description: The name the client shows for this IP.}
+        label: {type: string, description: "The name the client shows for this IP: the IP's label (admin `Ip.label`), or the IP address when that label is empty."}
         ip:
           type: object
           required: [address, version, country, region, city, asn, isp, type]
@@ -612,7 +749,7 @@ components:
       type: object
       required: [egress_url, probe_host]
       properties:
-        egress_url: {type: string, format: uri, description: "GET answers `ProbeEgress`. HTTPS, except for a loopback host in tests."}
+        egress_url: {type: string, format: uri, description: "GET answers `ProbeEgress`. HTTPS; plain HTTP only when the host is 127.0.0.0/8, ::1 or localhost (tests)."}
         probe_host: {type: string, maxLength: 253}
     ProbeEgress:
       type: object
@@ -623,18 +760,19 @@ components:
 
     SseEvent:
       description: |
-        The `data` of each event, by its `event` name. `ping` has no data.
+        An event as `{event: <name>, data: <parsed data line>}`; see
+        `streamEvents` for the wire format.
       oneOf:
         - type: object
           required: [event, data]
           properties:
             event: {const: config.changed}
-            data: {type: object, required: [version, reason], properties: {version: {type: integer}, reason: {type: string, maxLength: 64}}}
+            data: {type: object, required: [version, reason], properties: {version: {type: integer}, reason: {type: string, maxLength: 64, description: "Informational: the server's internal cause. Clients must not depend on its value."}}}
         - type: object
           required: [event, data]
           properties:
             event: {const: allocation.revoked}
-            data: {type: object, required: [allocation_id, reason], properties: {allocation_id: {type: string, format: uuid}, reason: {type: string, maxLength: 64}}}
+            data: {type: object, required: [allocation_id, reason], properties: {allocation_id: {type: string, format: uuid}, reason: {type: string, enum: [admin, expired, user_retention], description: "admin: an admin reclaimed it; expired: it reached its expires_at; user_retention: the user was disabled or expired and the retention period passed. Never the admin's own text."}}}
         - type: object
           required: [event, data]
           properties:
@@ -649,8 +787,9 @@ components:
           required: [event, data]
           properties:
             event: {const: session.revoked}
-            data: {type: object, required: [reason], properties: {reason: {type: string, enum: [logout, password_changed, admin, device_rebound, device_disabled, reuse_detected]}}}
+            data: {type: object, required: [reason], properties: {reason: {type: string, enum: [logout, password_changed, admin, device_rebound, device_disabled, device_unbound, reuse_detected]}}}
         - type: object
-          required: [event]
+          required: [event, data]
           properties:
             event: {const: ping}
+            data: {type: object, maxProperties: 0}
