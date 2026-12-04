@@ -1,9 +1,9 @@
 {
-  "feature": "M3a",
-  "requirements": "M3a：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
+  "feature": "M3a1",
+  "requirements": "M3a1（M3a 因契约中登出接口的矛盾而废弃后重新批准，范围不变）：客户端接口（产品经理 2026-12-04 批准 M3 分阶段计划、12 条建议与测试环境）。范围、任务与验收条件见 docs/plan/M3a-plan.md；总体安排见 docs/plan/M3-plan.md；接口契约为 packages/contracts/openapi/client-v1.yaml（1.0.0-m3a，新增），admin-v1.yaml 不变；审核口径 docs/plan/REVIEW-STANDARD.md。所有功能真实实现，使用真实 PostgreSQL 与锁定摘要的真实 3x-ui 容器，不使用 Mock；测试不得以跳过或空断言代替验证。本阶段测试只涉及服务端与 Docker，在本机运行，不改本机网络设置。契约由 Claude 维护，实现方发现契约问题时停止并报告。",
   "tasks": [
     {
-      "id": "M3a-BE1",
+      "id": "M3a1-BE1",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -24,7 +24,7 @@
         "docs/architecture/17-m1-implementation-notes.md",
         "docs/security/11-security.md"
       ],
-      "objective": "实现 docs/plan/M3a-plan.md 第 2.1 节与 client-v1.yaml 中的身份、设备与令牌部分：两把 Ed25519 密钥（访问令牌 JWT/EdDSA 与配置签名，各带 kid，主密钥信封加密存库，首次启动或迁移时生成）及 GET /signing-keys；POST /auth/login（用户名或邮箱，设备注册与复用，同 install_id 换公钥吊销旧会话，设备上限，禁用/到期/设备禁用与解绑的错误码，登录日志与限流）；访问令牌 10 分钟；刷新令牌不透明、只存哈希、30 天滑动、每次轮换；POST /auth/refresh/challenge（一次性、60 秒）与 POST /auth/refresh（设备签名 ainm-refresh-v1\\n<challenge>\\n<device_id>，错误为 PROOF_INVALID；重用已用刷新令牌吊销整族并返回 SESSION_REVOKED）；POST /auth/logout；POST /auth/password（吊销其他会话、清除须改密）；GET /me；POST /heartbeat（更新设备在线与最近出现时间）；须改密门禁；禁用、到期、设备禁用与解绑后所有鉴权接口（含刷新）拒绝；后台的强制下线、禁用用户、禁用或解绑设备同时吊销对应的客户端会话。为 M3a-BE2 的事件推送留出吊销会话的统一入口（例如一个函数，吊销时带上原因 logout/password_changed/admin/device_rebound/device_disabled/reuse_detected）。客户端路由挂在 /client/v1，与后台 /admin/v1 的会话与 CSRF 机制完全分开。契约有问题时停止并报告，不自行修改契约。",
+      "objective": "实现 docs/plan/M3a-plan.md 第 2.1 节与 client-v1.yaml 中的身份、设备与令牌部分：两把 Ed25519 密钥（访问令牌 JWT/EdDSA 与配置签名，各带 kid，主密钥信封加密存库，首次启动或迁移时生成）及 GET /signing-keys；POST /auth/login（用户名或邮箱，设备注册与复用，同 install_id 换公钥吊销旧会话，设备上限，禁用/到期/设备禁用与解绑的错误码，登录日志与限流）；访问令牌 10 分钟；刷新令牌不透明、只存哈希、30 天滑动、每次轮换；POST /auth/refresh/challenge（一次性、60 秒）与 POST /auth/refresh（设备签名 ainm-refresh-v1\\n<challenge>\\n<device_id>，错误为 PROOF_INVALID；重用已用刷新令牌吊销整族并返回 SESSION_REVOKED）；POST /auth/logout（任何账号与设备状态下都可用，只结束会话）；POST /auth/password（吊销其他会话、清除须改密）；GET /me；POST /heartbeat（更新设备在线与最近出现时间）；须改密门禁；禁用、到期、设备禁用与解绑后所有鉴权接口（含刷新）拒绝；后台的强制下线、禁用用户、禁用或解绑设备同时吊销对应的客户端会话。为 M3a-BE2 的事件推送留出吊销会话的统一入口（例如一个函数，吊销时带上原因 logout/password_changed/admin/device_rebound/device_disabled/reuse_detected）。客户端路由挂在 /client/v1，与后台 /admin/v1 的会话与 CSRF 机制完全分开。契约有问题时停止并报告，不自行修改契约。",
       "acceptance": [
         "已实现的客户端接口与 client-v1.yaml 中对应部分的路径、方法、请求体、响应结构与错误码一致（有路由与契约一致的测试，覆盖本任务的接口；M3a-BE2 的接口可在本任务中暂缺）",
         "登录：用户名或邮箱均可；新 install_id 注册设备，同 install_id 复用；同 install_id 换公钥时旧会话被吊销；超出设备上限返回 403 DEVICE_LIMIT_REACHED 且附上限与已用数；禁用、到期用户与禁用、解绑设备返回对应错误码；失败计入登录日志与限流（有测试）",
@@ -75,10 +75,10 @@
       ]
     },
     {
-      "id": "M3a-BE2",
+      "id": "M3a1-BE2",
       "owner": "codex",
       "depends": [
-        "M3a-BE1"
+        "M3a1-BE1"
       ],
       "paths": [
         "services/api",
@@ -151,10 +151,10 @@
       ]
     },
     {
-      "id": "M3a-E2E",
+      "id": "M3a1-E2E",
       "owner": "claude",
       "depends": [
-        "M3a-BE2"
+        "M3a1-BE2"
       ],
       "paths": [
         "tests/e2e"
@@ -185,12 +185,12 @@
       ]
     },
     {
-      "id": "M3a-RP",
+      "id": "M3a1-RP",
       "owner": "claude",
       "depends": [
-        "M3a-BE1",
-        "M3a-BE2",
-        "M3a-E2E"
+        "M3a1-BE1",
+        "M3a1-BE2",
+        "M3a1-E2E"
       ],
       "paths": [
         "docs/m3a"

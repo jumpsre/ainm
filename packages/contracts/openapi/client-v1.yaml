@@ -24,7 +24,8 @@ info:
 
     A disabled or expired account, or a disabled or unbound device, is
     refused by every authenticated operation (403 `ACCOUNT_DISABLED`,
-    `SERVICE_EXPIRED`, `DEVICE_DISABLED`), including refresh. Open event
+    `SERVICE_EXPIRED`, `DEVICE_DISABLED`), including refresh, except
+    `logout`, which always ends the session it is called with. Open event
     streams receive the matching event and are closed.
 
     Errors use the shape `ErrorResponse`; `code` is stable and the client
@@ -152,7 +153,10 @@ paths:
     post:
       tags: [auth]
       operationId: logout
-      description: Revokes the current session. Open event streams of this session are closed.
+      description: |
+        Revokes the current session. Open event streams of this session are
+        closed. It works whatever the state of the account or device, and
+        while the password must be changed: it only ends the session.
       responses:
         "204": {description: Signed out}
         "401": {$ref: "#/components/responses/Error"}

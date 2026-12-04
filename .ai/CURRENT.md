@@ -1,6 +1,6 @@
 # 当前研发上下文
-当前功能：M3a 客户端接口（feature `M3a`，产品经理 2026-12-04 批准 M3 分阶段计划）。计划 `docs/plan/M3a-plan.md`，契约 `client-v1.yaml` 1.0.0-m3a。
-当前计划/基线：`.devkit/plan.json`，4 个任务：M3a-BE1、M3a-BE2（Codex）、M3a-E2E、M3a-RP（Claude）。客户端测试在测试机 global-proxy@192.168.0.108（M3b 起），见 M3-plan 第 4 节。提交前先 `git diff --cached --check`。
+当前功能：M3a 客户端接口（feature `M3a1`（M3a 因登出接口的契约矛盾废弃后重新批准），产品经理 2026-12-04 批准 M3 分阶段计划）。计划 `docs/plan/M3a-plan.md`，契约 `client-v1.yaml` 1.0.0-m3a。
+当前计划/基线：`.devkit/plan.json`，4 个任务：M3a1-BE1、M3a1-BE2（Codex）、M3a1-E2E、M3a1-RP（Claude）。客户端测试在测试机 global-proxy@192.168.0.108（M3b 起），见 M3-plan 第 4 节。提交前先 `git diff --cached --check`。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
 已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
