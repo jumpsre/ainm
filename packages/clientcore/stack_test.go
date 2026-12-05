@@ -513,6 +513,12 @@ func TestStackTerminalSessions(t *testing.T) {
 					t.Fatal("missing account block")
 				}
 			}
+			if tc.action == "disabled" {
+				waitSnapshot(t, c, 5*time.Second, func(v port.Snapshot) bool {
+					b := v.Session.Blocked
+					return b != nil && b.Reason != nil && *b.Reason == "CC2 fixture disabled"
+				})
+			}
 			assertStopped(t, p, path)
 			var count int
 			must(t, c.store.QueryRow("SELECT COUNT(*) FROM config_cache").Scan(&count))
@@ -572,6 +578,10 @@ func exerciseRestarts(t *testing.T, s *stackClient) {
 	var pe *port.Error
 	if !errors.As(e, &pe) || pe.Problem == nil || pe.Problem.Code != port.ProblemKernelIntegrity {
 		t.Fatal("fresh connect bypassed integrity check")
+	}
+	failed := c.Snapshot().Connection
+	if failed.State != port.StateFailed || failed.Step != port.StepStartKernel || failed.Problem == nil || failed.Problem.Code != port.ProblemKernelIntegrity {
+		t.Fatalf("unexpected failed connection: %+v", failed)
 	}
 	must(t, os.Remove(path))
 	must(t, os.Rename(path+".good", path))

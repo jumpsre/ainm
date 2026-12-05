@@ -322,6 +322,9 @@ func (c *core) finish(a *attempt, p *port.Problem) {
 		c.setState(port.StateConfigInvalid, "", p)
 	} else {
 		c.setState(port.StateFailed, "", p)
+		if p.Code == port.ProblemKernelIntegrity {
+			c.s.Connection.Step = port.StepStartKernel
+		}
 	}
 	a.cancel()
 	c.active = nil

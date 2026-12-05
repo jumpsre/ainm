@@ -455,7 +455,9 @@ func (c *core) reconcile() {
 		}
 	}
 	if sessionChanged {
-		if c.syncCancel != nil {
+		// A blocked worker has stopped its requests and owns the remaining
+		// lifetime of its event stream, including the closing-event deadline.
+		if c.syncCancel != nil && st.Session.Status != port.SessionBlocked {
 			c.syncCancel()
 			c.syncCancel = nil
 		}

@@ -176,9 +176,9 @@ func (c *Client) handle(e error) error {
 	c.observe(e)
 	switch {
 	case errors.Is(e, port.ErrAccountDisabled):
-		c.end("", &port.AccountBlock{Kind: port.BlockDisabled})
+		c.blockFromResponse(&port.AccountBlock{Kind: port.BlockDisabled})
 	case errors.Is(e, port.ErrServiceExpired):
-		c.end("", &port.AccountBlock{Kind: port.BlockExpired, ExpiredAt: c.session.User.ExpiresAt})
+		c.blockFromResponse(&port.AccountBlock{Kind: port.BlockExpired, ExpiredAt: c.session.User.ExpiresAt})
 	case errors.Is(e, port.ErrDeviceDisabled):
 		c.end(port.ReasonDeviceDisabled, nil)
 	case errors.Is(e, port.ErrSessionRevoked):
@@ -193,6 +193,15 @@ func (c *Client) handle(e error) error {
 		c.saveSession()
 	}
 	return e
+}
+
+// A 403 leaves only the already-open event stream alive for its closing event.
+func (c *Client) blockFromResponse(block *port.AccountBlock) {
+	if w := c.worker; w != nil && c.syncState.Channel == port.ChannelEvents {
+		w.blockUntil = c.opts.Clock.Now().Add(2 * time.Second)
+		w.blockTimer = c.opts.Clock.NewTimer(2 * time.Second)
+	}
+	c.end("", block)
 }
 
 type rotation struct {
@@ -309,6 +318,9 @@ func (c *Client) saveSession() error {
 func (c *Client) Login(ctx context.Context, req port.LoginRequest) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.session.Status == port.SessionBlocked && c.worker != nil {
+		c.worker.stopStream()
+	}
 	if c.signed() || c.loggingIn {
 		return failure(port.ErrInvalidState)
 	}

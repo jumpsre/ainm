@@ -63,6 +63,7 @@ type Client struct {
 	trusted, written       time.Time
 	lastID                 string
 	generation             uint64
+	worker                 *syncWorker
 	rotation               *rotation
 	loggingIn              bool
 	fetchSeq, appliedFetch uint64
@@ -81,13 +82,13 @@ type State struct {
 }
 
 func New(s *Store, o port.Options) (*Client, error) {
+	if o.Clock == nil {
+		o.Clock = wallClock{}
+	}
 	c := &Client{opts: o, store: s, Clock: o.Clock, secrets: o.Secrets, changes: make(chan struct{}, 1), http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 10 * time.Second
 	c.http.Transport = transport
-	if c.Clock == nil {
-		c.Clock = wallClock{}
-	}
 	c.session.Status = port.SessionSignedOut
 	c.syncState.Channel = port.ChannelNone
 	if _, err := s.load("time", &c.trusted); err != nil {
@@ -190,6 +191,12 @@ func (c *Client) signed() bool {
 	return c.session.Status == port.SessionSignedIn || c.session.Status == port.SessionPasswordChangeRequired
 }
 func (c *Client) end(reason port.EndReason, block *port.AccountBlock) error {
+	if c.worker != nil {
+		c.worker.stopRequests()
+		if c.worker.blockTimer == nil || block == nil {
+			c.worker.stopStream()
+		}
+	}
 	if c.signed() {
 		c.record("logout", nil)
 	}

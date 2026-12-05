@@ -136,14 +136,42 @@ func (c *Client) openStream(ctx context.Context) (io.ReadCloser, error) {
 	}
 	return nil, failure(port.ErrInternal)
 }
+func accountEvent(e event) *port.AccountBlock {
+	var b port.AccountBlock
+	switch e.name {
+	case "account.disabled":
+		b.Kind = port.BlockDisabled
+	case "account.expired":
+		b.Kind = port.BlockExpired
+	default:
+		return nil
+	}
+	var data struct {
+		Reason    *string
+		ExpiredAt *time.Time `json:"expired_at"`
+	}
+	if json.Unmarshal([]byte(e.data), &data) != nil {
+		return nil
+	}
+	if b.Kind == port.BlockExpired {
+		b.ExpiredAt = data.ExpiredAt
+	} else {
+		b.Reason = data.Reason
+	}
+	return &b
+}
+
 func (c *Client) onEvent(ctx context.Context, e event, h Hooks) bool {
 	if n, err := strconv.ParseInt(e.id, 10, 64); err == nil && n > 0 {
 		c.lastID = e.id
 	}
+	if block := accountEvent(e); block != nil {
+		c.end("", block)
+		return true
+	}
 	var d struct {
 		Reason       *string
-		ExpiredAt    *time.Time `json:"expired_at"`
-		AllocationID string     `json:"allocation_id"`
+		AllocationID string `json:"allocation_id"`
 	}
 	if json.Unmarshal([]byte(e.data), &d) != nil {
 		return false
@@ -155,12 +183,6 @@ func (c *Client) onEvent(ctx context.Context, e event, h Hooks) bool {
 		if h.AllocationRevoked != nil {
 			h.AllocationRevoked(d.AllocationID)
 		}
-	case "account.disabled":
-		c.end("", &port.AccountBlock{Kind: port.BlockDisabled, Reason: d.Reason})
-		return true
-	case "account.expired":
-		c.end("", &port.AccountBlock{Kind: port.BlockExpired, ExpiredAt: d.ExpiredAt})
-		return true
 	case "session.revoked":
 		reason := port.ReasonRevoked
 		if d.Reason != nil {
@@ -186,15 +208,70 @@ func (c *Client) heartbeat(ctx context.Context, h Hooks) {
 	c.api(ctx, "POST", "/heartbeat", map[string]any{"state": state.State, "allocation_id": id, "client_version": c.opts.Device.ClientVersion}, nil, nil)
 }
 
+type syncWorker struct {
+	stopStream, stopRequests context.CancelFunc
+	blockUntil               time.Time // protected by Client.mu, set only on a terminal 403
+	blockTimer               port.Timer
+}
+
+// finishSync consumes only the matching closing event on the existing stream.
+// first is an event selected concurrently with the request that blocked us.
+func (c *Client) finishSync(ctx context.Context, w *syncWorker, gen uint64, events <-chan event, first event) {
+	c.mu.Lock()
+	defer func() {
+		if w.blockTimer != nil {
+			w.blockTimer.Stop()
+		}
+		if c.worker == w {
+			c.worker = nil
+		}
+		c.mu.Unlock()
+		w.stopStream()
+	}()
+	for events != nil && ctx.Err() == nil && c.worker == w && c.generation == gen+1 && c.session.Blocked != nil {
+		if w.blockTimer == nil || !c.opts.Clock.Now().Before(w.blockUntil) {
+			return
+		}
+		if block := accountEvent(first); block != nil && block.Kind == c.session.Blocked.Kind {
+			c.session.Blocked = block
+			c.changed()
+			return
+		}
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-w.blockTimer.C():
+			c.mu.Lock()
+			return
+		case e, ok := <-events:
+			first = e
+			if !ok {
+				events = nil
+			}
+		}
+		c.mu.Lock()
+	}
+}
+
 // RunSync services one signed-in session until cancellation or a terminal
 // event. The owner cancels and joins this worker at logout/close.
 func (c *Client) RunSync(ctx context.Context, h Hooks) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	streamCtx, stopStream := context.WithCancel(ctx)
+	ctx, stopRequests := context.WithCancel(streamCtx)
+	defer stopRequests()
 	c.mu.Lock()
+	if ctx.Err() != nil || c.session.Status != port.SessionSignedIn {
+		c.mu.Unlock()
+		stopStream()
+		return
+	}
+	w := &syncWorker{stopStream: stopStream, stopRequests: stopRequests}
+	c.worker = w
 	gen := c.generation
 	c.mu.Unlock()
 	var events chan event
+	var first event
+	defer func() { c.finishSync(streamCtx, w, gen, events, first) }()
 	probeRead := false
 	var pollAt, beatAt, reconnectAt, renewAfter, probeAt time.Time
 	for ctx.Err() == nil {
@@ -218,9 +295,9 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 			}
 		}
 		if events == nil && !now.Before(reconnectAt) {
-			body, e := c.openStream(ctx)
+			body, e := c.openStream(streamCtx)
 			if e == nil {
-				events = superviseStream(ctx, c.Clock, body)
+				events = superviseStream(streamCtx, c.Clock, body)
 				c.syncState.Channel = port.ChannelEvents
 				c.fetch(ctx, true, h.Apply)
 			} else if c.generation == gen && c.signed() {
@@ -301,6 +378,7 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 			wait.Stop()
 			c.mu.Lock()
 			if c.generation != gen {
+				first = e
 				c.mu.Unlock()
 				return
 			}
