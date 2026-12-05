@@ -16,6 +16,7 @@
     "packages/clientcore",
     "packages/mihomo",
     "packages/diagnostics",
+    "packages/sysproxy",
     "deploy",
     "tests/backend"
   ]

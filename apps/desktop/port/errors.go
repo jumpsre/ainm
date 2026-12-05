@@ -178,4 +178,10 @@ const (
 	ProblemIPv6Exposed      ProblemCode = "ipv6_exposed"      // IPv6 answers while the policy disables IPv6
 	ProblemUnexpectedDirect ProblemCode = "unexpected_direct" // a DIRECT connection no expected rule explains
 	ProblemDiagUnavailable  ProblemCode = "diag_unavailable"  // the check could not run (not connected, no probe)
+
+	// System proxy (SystemProxyState).
+	ProblemSystemProxyUnsupported ProblemCode = "system_proxy_unsupported" // platform or desktop not supported; Detail names it
+	ProblemSystemProxySet         ProblemCode = "system_proxy_set"         // the system proxy could not be set
+	ProblemSystemProxyRestore     ProblemCode = "system_proxy_restore"     // the recorded values could not be written back
+	ProblemSystemProxyChanged     ProblemCode = "system_proxy_changed"     // someone else changed a value the core had set
 )

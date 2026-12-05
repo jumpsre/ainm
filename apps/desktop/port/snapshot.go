@@ -34,6 +34,10 @@ type Snapshot struct {
 	// through the kernel's restarts and reloads until the state leaves
 	// connected and reconnecting.
 	LocalProxy *LocalProxy
+
+	// SystemProxy is the system proxy setting the core manages (M3c,
+	// docs/plan/M3c-plan.md).
+	SystemProxy SystemProxyState
 }
 
 // ServerState is the server in use and whether it is trusted.
@@ -432,6 +436,155 @@ type LocalProxy struct {
 	Host string // 127.0.0.1
 	Port int
 }
+
+// SystemProxyState is the system proxy setting (docs/plan/M3c-plan.md
+// sections 2 and 4, which also give each platform's exact values and
+// exception list).
+//
+// The core manages the system proxy only when Options.ManageSystemProxy
+// is true. Otherwise the core never sets the system proxy and Status is
+// SystemProxyOff, except that New still restores records an earlier run
+// left (below) and reports their outcome (SystemProxyFailed or
+// SystemProxyChanged until the next New); it then retries failed records
+// only in New, and never shows SystemProxyUnsupported.
+//
+// When: while the state is StateConnected or StateReconnecting and Enabled
+// is true, the system proxy points at LocalProxy: HTTP, HTTPS and SOCKS all
+// at 127.0.0.1:<port>, automatic configuration (PAC, auto-detection)
+// switched off, with the platform's fixed exceptions plus the
+// control_plane.api_hosts of the bundle in use when it was set (a later
+// bundle does not rewrite them; the kernel sends those hosts DIRECT
+// anyway). It is set when the state first becomes StateConnected, kept
+// while reconnecting (the port does not change) and through
+// SelectAllocation, and restored whenever the state leaves both connected
+// and reconnecting, whatever the cause (Disconnect, Close, Logout,
+// StateFailed, StateConfigInvalid, the session ending, being revoked or
+// blocked, and the like).
+//
+// Order: Connect returns, and a snapshot first shows StateConnected, only
+// after the system proxy has been set or has failed. An attempt cancelled
+// (ctx or Disconnect) while setting restores what it changed before
+// Connect returns. When the state leaves connected and reconnecting, the
+// system proxy is restored before the kernel stops; Disconnect and Close
+// return only after the restore has finished (Disconnect finishes it even
+// when its ctx is cancelled). For transitions the core makes on its own, a
+// snapshot shows the new Status only after the system was written. Every
+// set and restore reads back each value it wrote; a difference is a
+// failure. Each platform command has a time limit; a timeout is a failure.
+// Snapshot never waits for these commands.
+//
+// Where it is set (in the platform's terms):
+//   - Linux, decided once in New from XDG_CURRENT_DESKTOP: supported when
+//     one of its colon-separated elements equals GNOME or KDE (ignoring
+//     case); GNOME first when both. GNOME: the user's
+//     org.gnome.system.proxy settings. KDE: the user's kioslaverc proxy
+//     settings (KDE is told to read them again; a failure to tell it is
+//     logged, not a failure);
+//   - Windows: the current user's WinINet settings, and the system is told
+//     they changed;
+//   - macOS: every network service enabled at set time, with networksetup,
+//     without sudo (an administrator account; another account may be
+//     refused and gets SystemProxyFailed).
+//
+// Other Linux desktops are SystemProxyUnsupported from New on, whatever
+// Enabled and the connection state: the core changes nothing there. A
+// macOS service whose current proxy uses authentication is left alone and
+// logged (its credentials are not recorded, so it could not be restored);
+// if every enabled service is like that, it is SystemProxyFailed. On
+// GNOME a missing gsettings or schema, and on KDE a locked ([$i]) setting,
+// is SystemProxyFailed with ProblemSystemProxySet when setting.
+//
+// Records: before changing anything the core stores, in system_changes,
+// a record of exactly the settings it is about to write (never
+// authentication fields): their previous values (a value that was unset
+// is recorded as unset and restored by removing it) and the values the
+// core will write, one record per setting group (GNOME, KDE, WinINet) or
+// macOS network service, each naming its platform backend. Records and
+// their values are not written to logs.
+//
+// Ownership: a record is still the core's own when each of its values
+// equals either the value the core writes or the recorded previous value
+// (a write or restore interrupted part-way leaves such a mix). A value
+// equal to neither means someone else changed it.
+//
+// Restoring: a record the core still owns is restored by writing the
+// previous value of each key that holds the written value (one that
+// already holds its previous value is left); a record whose values all
+// hold their previous values is simply deleted. A record that is not the
+// core's own is left as it is, its row is deleted and the state becomes
+// SystemProxyChanged (decision 4). On macOS, where networksetup cannot
+// clear a proxy's host and port, a protocol that was disabled with no
+// host is restored by disabling it, and its host and port are compared
+// neither for ownership nor in the read-back. A recorded macOS service
+// that no longer exists is skipped and logged. A
+// record whose restore fails is kept: it is retried at the next restore
+// (Disconnect, Close, SetSystemProxyEnabled, the next New).
+// SystemProxyFailed with ProblemSystemProxyRestore lasts until a retry
+// succeeds. Close never deletes a record that was not restored. A later
+// set first reads the current values: if the kept record is still the
+// core's own, it reuses the record (its previous values are still the
+// ones to restore); otherwise the record is dropped as changed (logged)
+// and the current values are recorded.
+//
+// After an unclean exit New restores the records it finds, once it holds
+// the DataDir lock and has opened its store and before any other work
+// (kernel recovery included), with the backend each record names
+// (whatever the current desktop and ManageSystemProxy). A failure does not fail New: it is reported here
+// (SystemProxyFailed with ProblemSystemProxyRestore, or SystemProxyChanged)
+// and the record is kept. The records belong to the DataDir; another
+// DataDir of the same system user does not see them.
+//
+// Checking: while SystemProxyApplied the core reads its values back at
+// least every 30 seconds of real time (not Clock), and before every
+// restore. A read that fails is logged and is not a change. A record that
+// is no longer the core's own is handled as in Restoring; the records still owned keep being
+// checked and are restored as usual.
+//
+// Status, when records differ: SystemProxyFailed before
+// SystemProxyChanged before SystemProxyApplied; Address stays set while
+// any record is applied.
+//
+// A failure to set does not fail the connection: the kernel and LocalProxy
+// keep working, Enabled is unchanged and the state is SystemProxyFailed
+// with ProblemSystemProxySet, after the core has restored whatever part it
+// had changed (if that restore fails: ProblemSystemProxyRestore, record
+// kept). A failed set is not retried until the next Connect or
+// SetSystemProxyEnabled(true); it becomes SystemProxyOff when the state
+// leaves connected and reconnecting.
+type SystemProxyState struct {
+	// Enabled is the preference "set the system proxy when connected"
+	// (SetSystemProxyEnabled), one per installation (DataDir). It is true
+	// until set otherwise and kept across restarts.
+	Enabled bool
+	Status  SystemProxyStatus
+	// Address is "127.0.0.1:<port>" while SystemProxyApplied; "" otherwise.
+	Address string
+	// Problem is set with SystemProxyUnsupported, SystemProxyFailed and
+	// SystemProxyChanged; nil otherwise.
+	Problem *Problem
+}
+
+// SystemProxyStatus is the state of the system proxy setting.
+type SystemProxyStatus string
+
+const (
+	// SystemProxyOff: the core has nothing set (not connected, Enabled
+	// false, ManageSystemProxy false, or restored).
+	SystemProxyOff SystemProxyStatus = "off"
+	// SystemProxyApplied: the system proxy points at LocalProxy.
+	SystemProxyApplied SystemProxyStatus = "applied"
+	// SystemProxyUnsupported: this platform or desktop is not supported
+	// (ProblemSystemProxyUnsupported, Detail names the desktop).
+	SystemProxyUnsupported SystemProxyStatus = "unsupported"
+	// SystemProxyFailed: setting (ProblemSystemProxySet) or restoring
+	// (ProblemSystemProxyRestore) failed.
+	SystemProxyFailed SystemProxyStatus = "failed"
+	// SystemProxyChanged: someone else changed a value the core had set
+	// (ProblemSystemProxyChanged). The core does not take it back on its
+	// own and does not restore that record. It lasts until the next set
+	// (the next Connect or SetSystemProxyEnabled(true)).
+	SystemProxyChanged SystemProxyStatus = "changed"
+)
 
 // TrafficSample is one reading of the kernel's rates, in bytes per second.
 type TrafficSample struct {

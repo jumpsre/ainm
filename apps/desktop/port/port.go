@@ -4,7 +4,9 @@
 //
 //	core, err := clientcore.New(port.Options{...})
 //
-// This package is frozen for M3b (docs/plan/M3b-plan.md). It depends on the
+// This package was frozen for M3b (docs/plan/M3b-plan.md); M3c added the
+// system proxy (SystemProxyState, SetSystemProxyEnabled and the
+// system_proxy problems, docs/plan/M3c-plan.md). It depends on the
 // standard library only: not on MyGo and not on the core. Later stages
 // extend it by adding methods, fields and constants, not by changing what
 // is here.
@@ -237,6 +239,24 @@ type Core interface {
 	// (ErrValidationFailed otherwise).
 	SetPreference(key, value string) error
 
+	// SetSystemProxyEnabled stores the preference "set the system proxy
+	// when connected" (Snapshot().SystemProxy.Enabled; true until set
+	// otherwise; one per installation) and applies it as SystemProxyState
+	// describes. It is allowed in every session state.
+	//   - Connected or reconnecting: true sets the system proxy now, also
+	//     when it is SystemProxyFailed or SystemProxyChanged (the user's
+	//     explicit choice takes it back; records as SystemProxyState
+	//     says); false restores it now.
+	//   - Connecting: the value stored when the state becomes connected
+	//     applies. Disconnecting or not connected: it is only stored, and
+	//     false also retries restoring records whose restore failed (with
+	//     ManageSystemProxy true).
+	// It returns once stored and applied; a failure to set or restore is
+	// reported in Snapshot().SystemProxy, not as an error. On an
+	// unsupported platform, or with Options.ManageSystemProxy false, the
+	// preference is only stored. ErrClosed after Close.
+	SetSystemProxyEnabled(ctx context.Context, enabled bool) error
+
 	// Close disconnects, stops background work and releases the data
 	// directory. A remembered session is kept for the next start; the
 	// tokens and cached configuration of a session that was not
@@ -288,6 +308,13 @@ type Options struct {
 
 	// Clock is the source of time; nil uses the system clock.
 	Clock Clock
+
+	// ManageSystemProxy lets the core set and restore the system proxy
+	// (SystemProxyState). The desktop application sets it; false (the
+	// zero value, for tests and embedders that must not change system
+	// settings) leaves the system proxy alone, though New still restores
+	// what an earlier run recorded.
+	ManageSystemProxy bool
 }
 
 // ServerDefaults are built into the client at build time.

@@ -18,10 +18,13 @@ section 4, docs/plan/M3b-plan.md section 4). This script:
      and the fixture to a private directory on the test machine and, with
      --stack, opens SSH reverse tunnels so that the API and the panels'
      inbound ports answer on the test machine's 127.0.0.1;
-  5. on the test machine, records the GNOME proxy setting and Clash Verge's
-     TUN state, pauses both, runs every test binary in its package
-     directory, and restores both whatever happens (a shell trap there and
-     a second check from here), reading them back;
+  5. on the test machine, records every GNOME proxy setting
+     (org.gnome.system.proxy and its children) and Clash Verge's TUN state,
+     pauses both, runs every test binary in its package directory with the
+     GNOME session's D-Bus address and XDG_CURRENT_DESKTOP (tests may change
+     the GNOME proxy, as the client does), and restores both whatever
+     happens (a shell trap there and a second check from here), reading
+     every setting back;
   6. removes everything it started, here and there.
 
 It fails, and never skips, when Docker or the test machine is not available,
@@ -106,14 +109,20 @@ CLASH_FUNCTIONS = r"""
 state_dir="$HOME/.cache/ainm-test"; mkdir -p "$state_dir"; chmod 700 "$state_dir"
 exec 9>"$state_dir/lock"; flock -n 9 || { echo '@@BUSY another stack.py run is using the test machine'; exit 3; }
 sock=""" + CLASH_SOCKET + r"""
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
 tun_state() { [ -S "$sock" ] && curl -s --max-time 5 --unix-socket "$sock" http://x/configs | python3 -c 'import json,sys;print(str(json.load(sys.stdin)["tun"]["enable"]).lower())' 2>/dev/null || echo absent; }
 proxy_mode() { gsettings get org.gnome.system.proxy mode 2>/dev/null || echo absent; }
+gnome_proxy() { gsettings list-recursively org.gnome.system.proxy 2>/dev/null | LC_ALL=C sort; }
 pause_network() {
   state="$state_dir/clash-state-$1.json"
+  # dconf keeps which keys were left at their defaults; the listing is what is compared
+  (umask 077; dconf dump /system/proxy/ > "$state_dir/gnome-proxy-$1.dconf"; gnome_proxy > "$state_dir/gnome-proxy-$1.txt")
   printf '{"tun":"%s","proxy":"%s"}\n' "$(tun_state)" "$(proxy_mode)" > "$state"
   if [ -S "$sock" ]; then curl -s --max-time 5 --unix-socket "$sock" -X PATCH http://x/configs -d '{"tun":{"enable":false}}' -o /dev/null -w '' || true; fi
   gsettings set org.gnome.system.proxy mode none 2>/dev/null || true
-  echo "@@PAUSED tun=$(tun_state) proxy=$(proxy_mode) rules=$(ip rule | grep -c 2022)"
+  now_proxy=$(proxy_mode)
+  if [ "$now_proxy" != "'none'" ] && [ "$now_proxy" != absent ]; then echo "@@PAUSE-FAILED GNOME proxy mode is still $now_proxy"; return 1; fi
+  echo "@@PAUSED tun=$(tun_state) proxy=$now_proxy rules=$(ip rule | grep -c 2022)"
 }
 restore_network() {
   for state in "$state_dir"/clash-state-*.json; do
@@ -121,13 +130,18 @@ restore_network() {
     tun=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["tun"])' "$state")
     proxy=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["proxy"])' "$state")
     if [ "$tun" = true ] || [ "$tun" = false ]; then curl -s --max-time 5 --unix-socket "$sock" -X PATCH http://x/configs -d "{\"tun\":{\"enable\":$tun}}" -o /dev/null || true; fi
-    if [ "$proxy" != absent ]; then gsettings set org.gnome.system.proxy mode "$proxy" 2>/dev/null || true; fi
+    saved="${state%.json}.txt"; saved="${saved/clash-state-/gnome-proxy-}"
+    dump="${saved%.txt}.dconf"
+    if [ -f "$dump" ]; then
+      dconf reset -f /system/proxy/ 2>/dev/null; dconf load /system/proxy/ < "$dump" 2>/dev/null || true
+    elif [ "$proxy" != absent ]; then gsettings set org.gnome.system.proxy mode "$proxy" 2>/dev/null || true; fi
     sleep 2
     now_tun=$(tun_state); now_proxy=$(proxy_mode)
-    if { [ "$tun" = absent ] || [ "$now_tun" = "$tun" ]; } && [ "$now_proxy" = "$proxy" ]; then
-      echo "@@RESTORED tun=$now_tun proxy=$now_proxy rules=$(ip rule | grep -c 2022)"; rm -f "$state"
+    gnome_same=yes; if [ -s "$saved" ] && ! gnome_proxy | cmp -s - "$saved"; then gnome_same=no; fi
+    if { [ "$tun" = absent ] || [ "$now_tun" = "$tun" ]; } && [ "$now_proxy" = "$proxy" ] && [ $gnome_same = yes ]; then
+      echo "@@RESTORED tun=$now_tun proxy=$now_proxy gnome=$(grep -c . "$saved" 2>/dev/null || echo 0)keys rules=$(ip rule | grep -c 2022)"; rm -f "$state" "$saved" "$dump"
     else
-      echo "@@RESTORE-FAILED want tun=$tun proxy=$proxy, have tun=$now_tun proxy=$now_proxy"
+      echo "@@RESTORE-FAILED want tun=$tun proxy=$proxy, have tun=$now_tun proxy=$now_proxy; GNOME settings as recorded: $gnome_same $(gnome_proxy | diff "$saved" - 2>/dev/null | grep '^[<>]' | grep -v password | head -6 | tr '\n' ';')"
     fi
   done
 }
@@ -163,14 +177,18 @@ class Stack(e2e.Run):
 
     # -- here ----------------------------------------------------------------
 
+    def tags(self) -> list[str]:
+        tags = (["stack"] if self.args.stack else []) + [t for t in self.args.tags.split(",") if t]
+        return ["-tags", ",".join(tags)] if tags else []
+
     def vet(self) -> None:
-        tags = ["-tags", "stack"] if self.args.stack else []
+        tags = self.tags()
         for goos, goarch in TARGETS:
             self.run(f"vet {goos}/{goarch}", ["go", "-C", str(self.module), "vet", *tags, "./..."], env={"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"}, timeout=600)
 
     def build_tests(self) -> list[tuple[str, str]]:
         """Compiles one test binary per package that has tests. Returns (package dir, binary name)."""
-        tags = ["-tags", "stack"] if self.args.stack else []
+        tags = self.tags()
         listed = self.run("list packages", ["go", "-C", str(self.module), "list", *tags, "-f", "{{.Dir}}\t{{len .TestGoFiles}}\t{{len .XTestGoFiles}}", "./..."], env={"GOOS": "linux", "GOARCH": "amd64"}, capture=True, timeout=300)
         out = self.tmp / "bin"
         out.mkdir()
@@ -402,18 +420,25 @@ exec /app/DockerEntrypoint.sh"""
 
     def run_tests(self, binaries: list[tuple[str, str]]) -> None:
         r = shlex.quote(self.remote)
-        env = [f"AINM_MIHOMO_CACHE={r}/cache", f"AINM_KERNEL={r}/kernel/mihomo", f"TMPDIR={r}/tmp"]
+        # AINM_SYSPROXY_TEST: tests that change the system proxy run only where it is set (here and in CI)
+        env = [f"AINM_MIHOMO_CACHE={r}/cache", f"AINM_KERNEL={r}/kernel/mihomo", f"TMPDIR={r}/tmp", "AINM_SYSPROXY_TEST=1"]
         if self.args.stack:
             env += [f"AINM_STACK_FIXTURE={r}/fixture.json", f"SSL_CERT_FILE={r}/certs.pem"]
         run_filter = f" -test.run {shlex.quote(self.args.run)}" if self.args.run else ""
         remaining = int(self.deadline - time.monotonic()) - 120
         if remaining < 60:
             raise Failed(f"no time left for the tests within {BUDGET_SECONDS}s")
-        lines = [CLASH_FUNCTIONS, f"trap 'restore_network' EXIT HUP INT TERM", f"mkdir -p {r}/tmp", f"end=$(( $(date +%s) + {remaining} ))"]
+        # a signal ends the script (bash would otherwise go on with the next binary after the handler)
+        lines = [CLASH_FUNCTIONS, "trap 'restore_network' EXIT", "trap 'exit 129' HUP INT TERM", f"mkdir -p {r}/tmp", f"end=$(( $(date +%s) + {remaining} ))"]
         if self.args.stack:
             lines.append(f"cat {r}/ca.pem /etc/ssl/certs/ca-certificates.crt > {r}/certs.pem")
             lines.append(f"python3 - {r}/fixture.json {r} <<'EOF'\nimport json,sys\np,r=sys.argv[1],sys.argv[2]\nf=json.load(open(p))\nf['ca_file']=r+'/ca.pem'\nf['kernel']={{'path':r+'/kernel/mihomo','sha256':'{self.kernel_sha}','version':'{MIHOMO_VERSION}'}}\njson.dump(f,open(p,'w'))\nEOF")
-        lines.append(f"pause_network {self.id}")
+        # the GNOME session's bus and desktop, which an SSH login lacks
+        lines.append("shell_pid=$(pgrep -u $(id -u) -x gnome-shell | head -1); session() { tr '\\0' '\\n' < /proc/$shell_pid/environ 2>/dev/null | sed -n \"s/^$1=//p\"; }")
+        lines.append("desktop=$(session XDG_CURRENT_DESKTOP); bus=$(session DBUS_SESSION_BUS_ADDRESS)")
+        lines.append("{ [ -n \"$desktop\" ] && [ -n \"$bus\" ]; } || { echo '@@NOSESSION'; exit 3; }; export DBUS_SESSION_BUS_ADDRESS=\"$bus\"")
+        env += ["XDG_CURRENT_DESKTOP=\"$desktop\"", "DBUS_SESSION_BUS_ADDRESS=\"$bus\""]
+        lines.append(f"pause_network {self.id} || exit 4")
         for rel, name in binaries:
             lines.append(f"left=$(( end - $(date +%s) )); [ $left -gt {self.args.timeout} ] && left={self.args.timeout}; if [ $left -lt 60 ]; then echo '@@END {name} 124 no time left'; else "
                          f"echo '@@BEGIN {name}'; (cd {r}/src/{shlex.quote(rel)} && env {' '.join(env)} timeout $left {r}/bin/{name} -test.v -test.count=1 -test.timeout=$(( left - 20 ))s{run_filter} 2>&1); echo \"@@END {name} $?\"; fi")
@@ -432,6 +457,8 @@ exec /app/DockerEntrypoint.sh"""
             print(f"    | {line}", flush=True)
             if line.startswith("@@BUSY"):
                 raise Failed("test machine: another stack.py run is using it")
+            if line.startswith("@@NOSESSION"):
+                raise Failed("test machine: no GNOME session (gnome-shell) is running; nobody is signed in to the desktop")
             if line.startswith("@@END "):
                 _, name, code = line.split()[:3]
                 results[name] = int(code)
@@ -439,6 +466,9 @@ exec /app/DockerEntrypoint.sh"""
                 runs += 1
             elif line.lstrip().startswith("--- SKIP"):
                 skips += 1
+            elif line.startswith("@@PAUSE-FAILED"):
+                paused = ""
+                log(f"test machine: {line[2:]}")
             elif line.startswith("@@PAUSED"):
                 paused = line
             elif line.startswith("@@RESTORE"):
@@ -516,6 +546,7 @@ def main() -> int:
     parser.add_argument("module", help="the Go module, relative to the repository (for example packages/clientcore)")
     parser.add_argument("--stack", action="store_true", help="start the server stack and build with -tags stack")
     parser.add_argument("--users", type=int, default=4, help="users to prepare (each gets two egress hosts)")
+    parser.add_argument("--tags", default="", help="more build tags, comma-separated (for example sysproxy)")
     parser.add_argument("--run", default="", help="only tests matching this regular expression")
     parser.add_argument("--timeout", type=int, default=1200, help="seconds for each test binary")
     args = parser.parse_args()
