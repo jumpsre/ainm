@@ -4,11 +4,13 @@
 // test machine, with the real API, PostgreSQL, 3x-ui and probe that
 // stack.py started. The client core is driven only through port.Core
 // (clientcore.New): what the desktop interface will do in M3d. Traffic goes
-// through the kernel's local mixed port; no system setting is changed.
+// through the kernel's local mixed port; these cores leave
+// ManageSystemProxy false and change no system setting (TestChain checks
+// it). The system proxy's chain is in sysproxy_test.go.
 //
 // Users of this package: u2 (the main chain; ends disabled) and u3 (the
-// server between core and API misbehaves; ends with an expired lease).
-// stackfix's own TestStack uses u1.
+// server between core and API misbehaves; ends with an expired lease);
+// sysproxy_test.go uses u4, u5 and u6. stackfix's own TestStack uses u1.
 package chain
 
 import (
@@ -42,6 +44,8 @@ func TestChain(t *testing.T) {
 	// Built like a CI or test build: the built-in server is the unresolvable placeholder (M3 decision 12).
 	core := newCore(t, f, "https://ainm.invalid", nil, nil)
 	ctx := context.Background()
+	desktop := newGNOME(t)
+	before := desktop.state(t)
 	if s := core.Snapshot(); s.Server.Trust != port.TrustTrusted || !s.Server.BuiltIn || s.RememberAvailable {
 		t.Fatalf("server %+v, remember %v", s.Server, s.RememberAvailable)
 	}
@@ -75,6 +79,11 @@ func TestChain(t *testing.T) {
 	if got := egressVia(t, s.LocalProxy, f.ProbeURL); got != a.ExpectedEgress {
 		t.Fatalf("egress through the local port %s, expected %s", got, a.ExpectedEgress)
 	}
+	// Without ManageSystemProxy the core leaves the system proxy alone.
+	if s.SystemProxy.Status != port.SystemProxyOff || s.SystemProxy.Address != "" {
+		t.Fatalf("system proxy without ManageSystemProxy: %+v", s.SystemProxy)
+	}
+	desktop.expectState(t, "connected without ManageSystemProxy", before)
 	// Connect ran the diagnostics: the critical checks (egress, DNS) pass.
 	s = waitFor(t, core, time.Minute, "diagnostics", func(s port.Snapshot) bool { return !s.Diagnostics.CheckedAt.IsZero() && !s.Diagnostics.Running })
 	must(t, core.RunDiagnostics(ctx))
@@ -228,16 +237,7 @@ func TestMisbehavingServer(t *testing.T) {
 
 func newCore(t *testing.T, f *stackfix.Fixture, server string, clock port.Clock, secrets port.SecretStore) port.Core {
 	t.Helper()
-	keys := make([]port.ServerKey, 0, len(f.SigningKeys))
-	for _, k := range f.SigningKeys {
-		keys = append(keys, port.ServerKey{KID: k.KID, PublicKey: k.PublicKey, Fingerprint: k.Fingerprint})
-	}
-	o := port.Options{
-		DataDir: t.TempDir(),
-		Server:  port.ServerDefaults{BaseURL: server, Keys: keys},
-		Kernel:  port.Kernel{Path: f.Kernel.Path, SHA256: f.Kernel.SHA256},
-		Device:  port.Device{Name: "chain test", OS: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: "m3b-chain"},
-	}
+	o := coreOptions(f, server, t.TempDir())
 	if clock != nil {
 		o.Clock = clock
 	}
@@ -250,6 +250,22 @@ func newCore(t *testing.T, f *stackfix.Fixture, server string, clock port.Clock,
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	return core
+}
+
+// coreOptions are the options of a chain test's core: the fixture's kernel,
+// the given server trusted with the fixture's keys, and ManageSystemProxy
+// false.
+func coreOptions(f *stackfix.Fixture, server, dataDir string) port.Options {
+	keys := make([]port.ServerKey, 0, len(f.SigningKeys))
+	for _, k := range f.SigningKeys {
+		keys = append(keys, port.ServerKey{KID: k.KID, PublicKey: k.PublicKey, Fingerprint: k.Fingerprint})
+	}
+	return port.Options{
+		DataDir: dataDir,
+		Server:  port.ServerDefaults{BaseURL: server, Keys: keys},
+		Kernel:  port.Kernel{Path: f.Kernel.Path, SHA256: f.Kernel.SHA256},
+		Device:  port.Device{Name: "chain test", OS: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: "m3b-chain"},
+	}
 }
 
 // signIn signs a fixture user in; the first sign-in must change the password.

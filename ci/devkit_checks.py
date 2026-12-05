@@ -39,8 +39,10 @@ FULL_TARGET = "linux-amd64"
 
 # Modules vetted and tested on every target: the desktop client and what it
 # is built from. The client modules' tests start the real Mihomo kernel of the
-# runner's platform (downloaded and checked against its pinned SHA-256).
-PORTABLE = ("apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo")
+# runner's platform (downloaded and checked against its pinned SHA-256); the
+# system proxy's tests set and restore the runner's own system proxy
+# (gochecks: tag `sysproxy`, hosted runners only).
+PORTABLE = ("apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo", "packages/sysproxy")
 # Modules whose tests start containers: tested where Docker runs Linux
 # containers (the Linux targets), only vetted elsewhere.
 NEEDS_DOCKER = ("services/api",)
@@ -78,11 +80,12 @@ def console_commands():
     return [["npm", "--prefix", CONSOLE, *arguments] for arguments in CONSOLE_CHECKS]
 
 
-def commands_for(target, found, python=None, system=None, have_xvfb=None):
+def commands_for(target, found, python=None, system=None, have_xvfb=None, hosted=None, have_dbus=None):
     """Every check of a target, in the order it runs, as argv lists."""
-    commands = [argv for module in modules_for(target, found) for argv in gochecks.commands(module, system=system, have_xvfb=have_xvfb)]
+    host = {"system": system, "have_xvfb": have_xvfb, "hosted": hosted, "have_dbus": have_dbus}
+    commands = [argv for module in modules_for(target, found) for argv in gochecks.commands(module, **host)]
     # The first command of a module's checks is its `go vet`.
-    commands += [gochecks.commands(module, system=system, have_xvfb=have_xvfb)[0] for module in vet_only_for(target, found)]
+    commands += [gochecks.commands(module, **host)[0] for module in vet_only_for(target, found)]
     if target == FULL_TARGET:
         commands += console_commands()
         commands.append([python or sys.executable, END_TO_END])
@@ -93,7 +96,7 @@ def run_step(argv, timeout):
     """Runs one step in its own process group. Returns its exit code, or
     None when it had to be stopped because the time ran out."""
     options = {"start_new_session": True} if os.name == "posix" else {}
-    process = subprocess.Popen(argv, cwd=ROOT, env=dict(os.environ), **options)
+    process = subprocess.Popen(argv, cwd=ROOT, env=dict(os.environ, **gochecks.environment(argv)), **options)
     try:
         return process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:

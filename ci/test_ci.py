@@ -317,19 +317,27 @@ class ReleaseDependencies(unittest.TestCase):
 
     ROOT = Path(__file__).resolve().parent.parent
 
-    def deps(self, module):
-        out = subprocess.run(["go", "-C", module, "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}} {{.ImportPath}}", "./..."], cwd=self.ROOT, capture_output=True, text=True, check=True).stdout
+    def deps(self, module, goos=None):
+        env = dict(os.environ, GOOS=goos, CGO_ENABLED="0") if goos else None
+        out = subprocess.run(["go", "-C", module, "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}} {{.ImportPath}}", "./..."], cwd=self.ROOT, env=env, capture_output=True, text=True, check=True).stdout
         return [line.split() for line in out.splitlines() if line.strip()]
 
     def test_no_test_packages_in_release_builds(self):
-        for module in ("packages/clientcore", "packages/diagnostics", "packages/mihomo"):
-            with self.subTest(module=module):
-                listed = self.deps(module)
+        # The system proxy has one implementation per platform: each is checked.
+        cases = [(m, None) for m in ("packages/clientcore", "packages/diagnostics", "packages/mihomo")]
+        cases += [("packages/sysproxy", goos) for goos in ("linux", "darwin", "windows")]
+        for module, goos in cases:
+            with self.subTest(module=module, goos=goos):
+                listed = self.deps(module, goos)
                 self.assertTrue(listed, module)
                 paths = [parts[-1] for parts in listed]
                 self.assertFalse([p for p in paths if p.startswith("github.com/jumpsre/ainm/tests/")], module)
                 self.assertNotIn("testing", paths, module)
                 self.assertFalse([p for p in paths if "mock" in p.lower()], module)
+
+    def test_the_client_core_links_the_system_proxy(self):
+        paths = [parts[-1] for parts in self.deps("packages/clientcore")]
+        self.assertIn("github.com/jumpsre/ainm/packages/sysproxy", paths)
 
     def test_port_uses_the_standard_library_only(self):
         outside = [parts[0] for parts in self.deps("apps/desktop/port") if len(parts) == 2 and parts[0] != "github.com/jumpsre/ainm/apps/desktop/port"]
@@ -355,6 +363,61 @@ class GoChecks(TempDir):
         self.assertEqual(test[:2], ["xvfb-run", "-a"])
         _, test = gochecks.commands("apps/desktop", system="Darwin", have_xvfb=False)
         self.assertEqual(test[0], "go")
+
+    def test_system_proxy_tests_change_the_system_only_on_a_hosted_runner(self):
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            os.environ.pop("RUNNER_ENVIRONMENT", None)
+            self.assertFalse(gochecks.on_hosted_runner())
+            tagged_vet = ["go", "-C", "packages/sysproxy", "vet", "-tags", "sysproxy", "./..."]
+            tagged = ["go", "-C", "packages/sysproxy", "test", "-tags", "sysproxy", "-count=1", "-v", "./..."]
+            # On a hosted runner: the tagged tests, on Linux in a session bus of their own.
+            for system in ("Linux", "Darwin", "Windows"):
+                with self.subTest(system):
+                    vet, test = gochecks.commands("packages/sysproxy", system=system, have_xvfb=False, hosted=True, have_dbus=True)
+                    self.assertEqual(vet, tagged_vet)
+                    self.assertEqual(test, ["dbus-run-session", "--", *tagged] if system == "Linux" else tagged)
+                    self.assertEqual(gochecks.environment(test), {"AINM_SYSPROXY_TEST": "1"})
+                    self.assertEqual(gochecks.environment(vet), {})
+            with self.assertRaisesRegex(CIError, "dbus-run-session"):
+                gochecks.commands("packages/sysproxy", system="Linux", hosted=True, have_dbus=False)
+            # Anywhere else (this machine): vetted with the tag, which only compiles; the
+            # tests that change nothing run, without the tag and without the variable.
+            for system in ("Linux", "Darwin", "Windows"):
+                vet, test = gochecks.commands("packages/sysproxy", system=system, hosted=False, have_dbus=True)
+                self.assertEqual(vet, tagged_vet)
+                self.assertEqual(test, ["go", "-C", "packages/sysproxy", "test", "-count=1", "-v", "./..."])
+                self.assertNotIn("sysproxy", test[3:])
+                self.assertEqual(gochecks.environment(test), {})
+            self.assertEqual(gochecks.commands("packages/sysproxy", system="Linux")[1], test)
+            # Other modules never get the variable.
+            for module in ("packages/clientcore", "apps/desktop"):
+                for argv in gochecks.commands(module, system="Linux", have_xvfb=True, hosted=True, have_dbus=True):
+                    self.assertEqual(gochecks.environment(argv), {}, module)
+            # A runner that is not GitHub-hosted is refused rather than quietly left untested.
+            os.environ.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")
+            self.assertFalse(gochecks.on_hosted_runner())
+            with self.assertRaisesRegex(CIError, "GitHub-hosted runner"):
+                gochecks.commands("packages/sysproxy", system="Linux")
+            os.environ["RUNNER_ENVIRONMENT"] = "github-hosted"
+            self.assertTrue(gochecks.on_hosted_runner())
+            self.assertEqual(gochecks.commands("packages/sysproxy", system="Darwin")[1], tagged)
+
+    def test_runner_setup_installs_what_the_gnome_tests_use(self):
+        import devkit_setup
+
+        for package in ("dbus", "dconf-cli", "dconf-gsettings-backend", "libglib2.0-bin", "gsettings-desktop-schemas"):
+            self.assertIn(package, devkit_setup.SYSPROXY_PACKAGES)
+        calls = []
+        with unittest.mock.patch.object(devkit_setup.platform, "system", return_value="Linux"), unittest.mock.patch.object(devkit_setup, "run", calls.append), contextlib.redirect_stdout(io.StringIO()):
+            devkit_setup.main()
+        self.assertEqual(calls[-1], ["sudo", "apt-get", "install", "-y", *devkit_setup.LINUX_PACKAGES, *devkit_setup.SYSPROXY_PACKAGES])
+        for system in ("Darwin", "Windows"):
+            calls.clear()
+            with unittest.mock.patch.object(devkit_setup.platform, "system", return_value=system), unittest.mock.patch.object(devkit_setup, "run", calls.append), \
+                    unittest.mock.patch.object(devkit_setup, "find_makensis", return_value=Path("makensis")), contextlib.redirect_stdout(io.StringIO()):
+                devkit_setup.main()
+            self.assertFalse([c for c in calls if c[0] == "sudo"], system)
 
 
 class Workflow(unittest.TestCase):
@@ -430,8 +493,10 @@ class DevKitAdapters(unittest.TestCase):
     def test_modules_per_target(self):
         import devkit_checks
 
-        client = ["apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo"]
+        client = ["apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo", "packages/sysproxy"]
         found = [*client, "services/api", "tests/backend", "tests/e2e/client"]
+        self.assertEqual(list(gochecks.REQUIRED), client)
+        self.assertEqual(list(devkit_checks.PORTABLE), client)
         self.assertEqual(devkit_checks.modules_for("linux-amd64", found), found)
         self.assertEqual(devkit_checks.modules_for("linux-arm64", found), [*client, "services/api"])
         self.assertEqual(devkit_checks.vet_only_for("linux-arm64", found), [])
@@ -488,6 +553,34 @@ class DevKitAdapters(unittest.TestCase):
                 self.assertFalse(any("tests/e2e" in a or "admin-web" in a for a in argv), (target, argv))
                 # The backend's tests need Docker and the full stack; the client modules (packages/mihomo among them) run everywhere.
                 self.assertFalse(any("tests/backend" in a for a in argv), (target, argv))
+
+    def test_every_target_runs_the_system_proxy_tests_with_their_tag(self):
+        import devkit_checks
+
+        found = [*gochecks.REQUIRED, "services/api", "tests/backend", "tests/e2e/client"]
+        systems = {"linux": "Linux", "macos": "Darwin", "windows": "Windows"}
+        tagged = ["go", "-C", "packages/sysproxy", "test", "-tags", "sysproxy", "-count=1", "-v", "./..."]
+        for target in lib.TARGETS:
+            system = systems[target.split("-")[0]]
+            with self.subTest(target):
+                commands = devkit_checks.commands_for(target, found, python="python3", system=system, have_xvfb=True, hosted=True, have_dbus=True)
+                ours = [argv for argv in commands if "packages/sysproxy" in argv]
+                self.assertEqual(ours[0], ["go", "-C", "packages/sysproxy", "vet", "-tags", "sysproxy", "./..."])
+                self.assertEqual(ours[1], ["dbus-run-session", "--", *tagged] if system == "Linux" else tagged)
+                self.assertEqual(len(ours), 2)
+                # Only that step gets the variable the tagged tests require.
+                self.assertEqual([argv for argv in commands if gochecks.environment(argv)], [ours[1]])
+
+    def test_a_step_gets_the_environment_its_tests_need(self):
+        import devkit_checks
+
+        script = "import os, sys; sys.exit(0 if os.environ.get('AINM_SYSPROXY_TEST', 'unset') == sys.argv[1] else 9)"
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("AINM_SYSPROXY_TEST", None)
+            # The argv looks like a check to gochecks.environment; the script ignores the rest.
+            self.assertEqual(devkit_checks.run_step([sys.executable, "-c", script, "1", "test", "-tags", "sysproxy"], timeout=60), 0)
+            self.assertEqual(devkit_checks.run_step([sys.executable, "-c", script, "unset", "test", "-tags", "stack"], timeout=60), 0)
+            self.assertNotIn("AINM_SYSPROXY_TEST", os.environ)
 
     def test_the_first_failing_step_ends_the_run(self):
         import devkit_checks
