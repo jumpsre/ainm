@@ -1,6 +1,6 @@
 # M3c 计划：系统代理与平台层
 
-> 状态：**已确认**（2026-12-05，产品经理答复"批准，按建议推进，先做 macOS 实测"：第 5 节决定 1–5 均按建议；决定 1 的实测结果出来后再确认 macOS 的做法）。
+> 状态：**已确认**（2026-12-05，产品经理答复"批准，按建议推进，先做 macOS 实测"：第 5 节决定 1–5 均按建议；决定 1 的实测结果出来后再确认 macOS 的做法；实测结果为不需要授权，见第 5 节）。
 > 依据：
 > - `docs/plan/M3-plan.md`：M3c 行、第 3 节的决定、第 4 节的测试环境；
 > - `docs/m3b/report.md`：M3b 已交付于 `1241f47`；
@@ -21,7 +21,7 @@
 | Linux GNOME | 用户级 `gsettings`（`org.gnome.system.proxy` 的 mode、http、https、socks、ignore-hosts） | 普通用户 | 测试机的真实 GNOME 会话；CI 的 Linux Runner（`dbus-run-session` 中的 dconf） |
 | Linux KDE | 用户级 `kioslaverc`（`kwriteconfig5/6`）并通知 KDE 重新读取 | 普通用户 | CI 的 Linux Runner 只能读回配置文件；KDE 程序是否生效列入人工验收 |
 | Windows | 当前用户的 WinINet 设置（注册表 `Internet Settings` 的 ProxyEnable、ProxyServer、ProxyOverride）并通知系统设置已变 | 普通用户 | CI 的 Windows Runner（amd64、arm64）读回 |
-| macOS | `networksetup` 设置每个已启用的网络服务的 HTTP、HTTPS、SOCKS 代理与例外 | **待验证**：普通管理员用户不用 sudo 能否修改，见第 5 节决定 1 | CI 的 macOS Runner（amd64、arm64）读回 |
+| macOS | `networksetup` 设置每个已启用的网络服务的 HTTP、HTTPS、SOCKS 代理与例外 | 管理员组用户，不用 sudo、不弹密码（已实测，见第 5 节决定 1）；非管理员用户报告"设置失败" | CI 的 macOS Runner（amd64、arm64）读回 |
 
 **共同规则**：
 
@@ -90,7 +90,7 @@
 
 | # | 问题 | 建议 |
 |---|---|---|
-| 1 | macOS 修改系统代理可能需要管理员授权。普通程序没有 helper 时，`networksetup` 也许会要求输入密码。 | **批准前先在 GitHub 的 macOS Runner 上实测**：在功能分支上临时加一个只做这项实测的工作流，用后删除（推送功能分支已获授权）。<br>- **不需要授权**：按上表实现。<br>- **需要授权**：macOS 的系统代理推迟到 M4 的 helper；M3 的 macOS 版只提供本机端口与可复制的环境变量，界面说明原因。实测结果出来后再请您确认。 |
+| 1 | macOS 修改系统代理可能需要管理员授权。普通程序没有 helper 时，`networksetup` 也许会要求输入密码。 | **批准前先在 GitHub 的 macOS Runner 上实测**：在功能分支上临时加一个只做这项实测的工作流，用后删除（推送功能分支已获授权）。<br>- **不需要授权**：按上表实现。<br>- **需要授权**：macOS 的系统代理推迟到 M4 的 helper；M3 的 macOS 版只提供本机端口与可复制的环境变量，界面说明原因。实测结果出来后再请您确认。<br><br>**实测结果（2026-12-05，GitHub 运行 47482574248，提交 92aa5d1）：不需要授权，按上表实现。**<br>- 环境：`macos-15`（arm64，macOS 15.8.2）与 `macos-15-intel`（x86_64，macOS 15.7.9），即 DevKit CI 的两个 macOS 目标；Runner 用户 `runner` 属于 `admin` 组。<br>- 不用 sudo、标准输入为空（无法输入密码）时，`networksetup -setwebproxy`、`-setsecurewebproxy`、`-setsocksfirewallproxy`、`-setproxybypassdomains` 与各 `...state off` 的退出码全部为 0。<br>- `scutil --proxy`（应用实际读取的设置）读回 HTTP、HTTPS、SOCKS 均为 `127.0.0.1:17890` 且已启用，例外列表与写入一致；关闭后读回均为未启用。<br>- 授权规则 `system.preferences.network`：`class user`、`group admin`、`shared true`。<br>- **因此**：非管理员用户可能被拒绝，客户端报告"设置失败"并给出说明，不弹窗、不重试；真实桌面会话与非管理员账号列入人工验收清单。<br>- **注意**：两台 Runner 原有例外列表为 `*.local`、`169.254/16`，实测脚本用 `Empty` 关闭后没有还原它。实现必须按"先记录再修改"还原记录下来的原值，平台层测试须逐项核对。 |
 | 2 | 在测试机的真实 GNOME 会话中运行会修改 GNOME 代理设置的测试 | **同意**。<br>- 修改方式与暂停 Clash Verge 时相同（用户级 `gsettings`），测试结束无论成败都恢复，并读回核对。<br>- 测试期间 Clash Verge 照旧暂停。<br>- 本机永远不运行这类测试。 |
 | 3 | M3 计划中的"macOS 与 Windows 的速率计数"（网卡计数） | **不做**。界面的实时速率改用内核的流量数据（`port.Traffic`，M3b 已提供，三平台一致），它就是经代理的流量，比网卡总流量更准确。M0 的 Linux 网卡计数在 M3d 中移除。 |
 | 4 | 连接期间用户或其他程序（例如另一个代理软件）改了系统代理 | **不抢回、不覆盖**。<br>- 快照显示"系统代理已被其他程序修改"，界面提示用户；<br>- 断开时不恢复这一项，以免覆盖对方的设置。 |
@@ -106,7 +106,7 @@
 | M3c-RP 报告 | Claude | CI | `docs/m3c` |
 
 **批准前由主控完成**：
-- macOS 实测（决定 1）；
+- macOS 实测（决定 1，已完成，临时工作流已删除）；
 - `port` 扩展与 `packages/sysproxy` 的空骨架；
 - 测试平台中修改 GNOME 代理的部分：恢复逻辑与读回，与 Clash Verge 的暂停相同；
 - 独立审查与"计划—任务文字—接口"交叉核对；
@@ -120,7 +120,7 @@
    3. 恢复后与原样完全一致；
    4. 强杀后再次启动恢复。
 
-   macOS 视决定 1 的结果。
+   macOS 已按决定 1 的实测纳入（CI 的两个 macOS Runner）。
 2. **只恢复自己的修改**：被他人改动的设置不被覆盖，快照给出说明（有测试）。
 3. **全链路（测试机）**：经 `port.Core` 连接后，GNOME 代理指向内核端口，遵循系统代理的程序实测出口与期望一致；断开、账号禁用、租约到期后恢复；强杀客户端后下次启动恢复；关闭偏好后不修改系统代理。
 4. **不支持的桌面**：报告"不支持"，不做任何修改（有测试）。
