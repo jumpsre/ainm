@@ -37,8 +37,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # The one target that has Docker and a browser, and so runs everything.
 FULL_TARGET = "linux-amd64"
 
-# Modules vetted and tested on every target.
-PORTABLE = ("apps/desktop", "packages/design-tokens")
+# Modules vetted and tested on every target: the desktop client and what it
+# is built from. The client modules' tests start the real Mihomo kernel of the
+# runner's platform (downloaded and checked against its pinned SHA-256).
+PORTABLE = ("apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo")
 # Modules whose tests start containers: tested where Docker runs Linux
 # containers (the Linux targets), only vetted elsewhere.
 NEEDS_DOCKER = ("services/api",)

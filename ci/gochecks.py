@@ -16,7 +16,7 @@ from lib import CIError, require  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 # Modules that must exist. Others found in the tree are checked as well.
-REQUIRED = ("apps/desktop", "packages/design-tokens", "packages/mihomo")
+REQUIRED = ("apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo")
 
 # Modules whose tests open a window.
 NEEDS_DISPLAY = ("apps/desktop",)

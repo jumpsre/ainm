@@ -310,6 +310,32 @@ class Desktop(TempDir):
             desktop.main([foreign, "--build-only"])
 
 
+class ReleaseDependencies(unittest.TestCase):
+    """What the client's modules link into a release build (`go list -deps`,
+    tests left out): no test-only package, and the port interface stands on
+    the standard library alone."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def deps(self, module):
+        out = subprocess.run(["go", "-C", module, "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}} {{.ImportPath}}", "./..."], cwd=self.ROOT, capture_output=True, text=True, check=True).stdout
+        return [line.split() for line in out.splitlines() if line.strip()]
+
+    def test_no_test_packages_in_release_builds(self):
+        for module in ("packages/clientcore", "packages/diagnostics", "packages/mihomo"):
+            with self.subTest(module=module):
+                listed = self.deps(module)
+                self.assertTrue(listed, module)
+                paths = [parts[-1] for parts in listed]
+                self.assertFalse([p for p in paths if p.startswith("github.com/jumpsre/ainm/tests/")], module)
+                self.assertNotIn("testing", paths, module)
+                self.assertFalse([p for p in paths if "mock" in p.lower()], module)
+
+    def test_port_uses_the_standard_library_only(self):
+        outside = [parts[0] for parts in self.deps("apps/desktop/port") if len(parts) == 2 and parts[0] != "github.com/jumpsre/ainm/apps/desktop/port"]
+        self.assertEqual(outside, [])
+
+
 class GoChecks(TempDir):
     def test_modules_found(self):
         for d in ("a", "b/c", "node_modules/x", ".git/y", "ci/.output/z"):
@@ -404,14 +430,15 @@ class DevKitAdapters(unittest.TestCase):
     def test_modules_per_target(self):
         import devkit_checks
 
-        found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
+        client = ["apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo"]
+        found = [*client, "services/api", "tests/backend", "tests/e2e/client"]
         self.assertEqual(devkit_checks.modules_for("linux-amd64", found), found)
-        self.assertEqual(devkit_checks.modules_for("linux-arm64", found), ["apps/desktop", "packages/design-tokens", "services/api"])
+        self.assertEqual(devkit_checks.modules_for("linux-arm64", found), [*client, "services/api"])
         self.assertEqual(devkit_checks.vet_only_for("linux-arm64", found), [])
         self.assertEqual(devkit_checks.vet_only_for("linux-amd64", found), [])
         # The API's tests start PostgreSQL in Docker; macOS and Windows runners have none.
         for target in ("macos-amd64", "macos-arm64", "windows-amd64", "windows-arm64"):
-            self.assertEqual(devkit_checks.modules_for(target, found), ["apps/desktop", "packages/design-tokens"])
+            self.assertEqual(devkit_checks.modules_for(target, found), client)
             self.assertEqual(devkit_checks.vet_only_for(target, found), ["services/api"])
 
     CONSOLE = [
@@ -442,23 +469,25 @@ class DevKitAdapters(unittest.TestCase):
         import devkit_checks
 
         found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
+        portable = [m for m in found if m in devkit_checks.PORTABLE]
         others = {"linux-arm64": "Linux", "macos-amd64": "Darwin", "macos-arm64": "Darwin", "windows-amd64": "Windows", "windows-arm64": "Windows"}
         self.assertEqual(sorted([*others, "linux-amd64"]), sorted(lib.TARGETS))
         for target, system in others.items():
             commands = devkit_checks.commands_for(target, found, system=system, have_xvfb=system == "Linux")
             api = [argv for argv in commands if "services/api" in argv]
             if system == "Linux":
-                self.assertEqual(len(commands), 2 * 3, target)
+                self.assertEqual(len(commands), 2 * (len(portable) + 1), target)
                 self.assertEqual([argv[3] for argv in api], ["vet", "test"], target)
             else:
-                # Vetted and tested: the desktop client and the tokens. Only vetted: the API, last.
-                self.assertEqual(len(commands), 2 * 2 + 1, target)
+                # Vetted and tested: the desktop client and what it is built from. Only vetted: the API, last.
+                self.assertEqual(len(commands), 2 * len(portable) + 1, target)
                 self.assertEqual(api, [["go", "-C", "services/api", "vet", "./..."]], target)
                 self.assertEqual(commands[-1], api[0], target)
             for argv in commands:
                 self.assertNotIn("npm", argv, target)
                 self.assertFalse(any("tests/e2e" in a or "admin-web" in a for a in argv), (target, argv))
-                self.assertFalse(any("tests/backend" in a or "packages/mihomo" in a for a in argv), (target, argv))
+                # The backend's tests need Docker and the full stack; the client modules (packages/mihomo among them) run everywhere.
+                self.assertFalse(any("tests/backend" in a for a in argv), (target, argv))
 
     def test_the_first_failing_step_ends_the_run(self):
         import devkit_checks
@@ -565,7 +594,7 @@ class DevKitAdapters(unittest.TestCase):
 
         calls = []
         saved = (devkit_checks.ensure_go, devkit_checks.ensure_node, devkit_checks.desktop.native_target, devkit_checks.gochecks.modules)
-        found = ["apps/desktop", "packages/design-tokens", "packages/mihomo", "services/api", "tests/backend"]
+        found = [*devkit_checks.gochecks.REQUIRED, "services/api", "tests/backend"]
         try:
             devkit_checks.ensure_go = lambda: calls.append("go")
             devkit_checks.ensure_node = lambda: calls.append("node")
