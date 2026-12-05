@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>最小窗口</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 960px; height: 640px">
+<dc-import name="Console" dark="{{ dark }}" state="{{ state }}" banner="{{ banner }}" dialog="{{ dialog }}" narrow="{{ narrow }}" hint-size="960px,640px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":640}}'>
+class Component extends DCLogic {
+renderVals() {
+return {dark: true, state: "connected", banner: "none", dialog: "none", narrow: true};
+}
+}
+</script>
+</body>
+</html>

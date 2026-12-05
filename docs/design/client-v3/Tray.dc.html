@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>托盘菜单与图标</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.menu-dark{--m-bg:#1E2233;--m-fg:#EEF1F8;--m-muted:#9AA3B8;--m-line:rgba(255,255,255,0.10);--m-hi:#2F5BD3}
+.menu-light{--m-bg:#F7F7F9;--m-fg:#16181D;--m-muted:#6B7280;--m-line:rgba(0,0,0,0.10);--m-hi:#2563EB}
+</style>
+</helmet>
+<div style="width: 1040px; height: 560px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px; padding: 32px 40px; background: #D9DEE8; color: #16181D; font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px">
+<span style="font-size: 13px; color: #4A5568; line-height: 1.6">托盘菜单使用系统原生菜单，外观随操作系统与系统主题变化；下图只规定条目、顺序与文字。切换 IP 子菜单中的条目同样先弹出确认框（主窗口的切换确认）。</span>
+<div style="display: flex; gap: 40px; align-items: flex-start">
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 700; color: #4A5568">已连接（深色系统主题）</span>
+<div style="display: flex; align-items: flex-start; gap: 4px">
+<div role="menu" class="menu-dark" style="display: flex; flex-direction: column; width: 260px; padding: 6px; box-sizing: border-box; border-radius: 10px; background: var(--m-bg); color: var(--m-fg); box-shadow: 0 12px 32px rgba(0,0,0,0.35)">
+<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; color: var(--m-muted); font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; background: #34E3A0"></span>已连接 · 203.0.113.10</div>
+<div style="height: 1px; margin: 4px 6px; background: var(--m-line)"></div>
+<button role="menuitem" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">断开</button>
+<button role="menuitem" aria-haspopup="menu" aria-expanded="true" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--m-hi); color: #FFFFFF; font-size: 13px; text-align: left">切换 IP<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></button>
+<div style="height: 1px; margin: 4px 6px; background: var(--m-line)"></div>
+<button role="menuitem" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">打开主窗口</button>
+<div style="height: 1px; margin: 4px 6px; background: var(--m-line)"></div>
+<button role="menuitem" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">退出（断开并恢复系统代理）</button>
+</div>
+<div role="menu" class="menu-dark" style="display: flex; flex-direction: column; width: 280px; margin-top: 36px; padding: 6px; box-sizing: border-box; border-radius: 10px; background: var(--m-bg); color: var(--m-fg); box-shadow: 0 12px 32px rgba(0,0,0,0.35)">
+<button role="menuitemradio" aria-checked="true" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>美西住宅专线 01 · 203.0.113.10</button>
+<button role="menuitemradio" aria-checked="false" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px 0 30px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">东京机房 02 · 198.51.100.44</button>
+<button role="menuitemradio" aria-checked="false" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px 0 30px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">新加坡备用 · 198.51.100.80</button>
+</div>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 700; color: #4A5568">未连接（浅色系统主题）</span>
+<div role="menu" class="menu-light" style="display: flex; flex-direction: column; width: 280px; padding: 6px; box-sizing: border-box; border-radius: 10px; background: var(--m-bg); color: var(--m-fg); box-shadow: 0 12px 32px rgba(0,0,0,0.20)">
+<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; color: var(--m-muted); font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; border: 2px solid #8B95AC; box-sizing: border-box"></span>未连接</div>
+<div style="height: 1px; margin: 4px 6px; background: var(--m-line)"></div>
+<button role="menuitem" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--m-hi); color: #FFFFFF; font-size: 13px; text-align: left">连接（美西住宅专线 01）</button>
+<button role="menuitem" aria-haspopup="menu" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">切换 IP<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></button>
+<div style="height: 1px; margin: 4px 6px; background: var(--m-line)"></div>
+<button role="menuitem" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">打开主窗口</button>
+<div style="height: 1px; margin: 4px 6px; background: var(--m-line)"></div>
+<button role="menuitem" style="height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m-fg); font-size: 13px; text-align: left">退出</button>
+</div>
+<span style="font-size: 12px; color: #4A5568; line-height: 1.6; width: 280px">未登录时只有“打开主窗口”和“退出”。正在连接、重连或断开时，“连接/断开”一项显示当前状态且不可点。</span>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 12px; font-weight: 700; color: #4A5568">托盘图标（单色线条 + 状态点，系统深浅色下各一套）</span>
+<div style="display: flex; gap: 28px">
+<sc-for list="{{ icons }}" as="i" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: #1E2233"><span style="position: relative; display: flex"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#EEF1F8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.500-3.200 8-8 9-4.800-1-8-4.500-8-9V6l8-3z"></path></svg><span style="position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 9999px; background: {{ i.dot }}; border: 2px solid #1E2233"></span></span></span>
+<span style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: #F7F7F9"><span style="position: relative; display: flex"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16181D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.500-3.200 8-8 9-4.800-1-8-4.500-8-9V6l8-3z"></path></svg><span style="position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 9999px; background: {{ i.dot }}; border: 2px solid #F7F7F9"></span></span></span>
+<span style="font-size: 13px">{{ i.label }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":560}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+icons: [
+{ label: '已连接', dot: '#22C77A' },
+{ label: '连接中 / 重连中', dot: '#F5B301' },
+{ label: '失败 / 有风险', dot: '#E5484D' },
+{ label: '未连接', dot: '#8B95AC' },
+],
+};
+}
+}
+</script>
+</body>
+</html>

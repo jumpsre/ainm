@@ -6,6 +6,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/egoist/mygo v0.10.0
+	github.com/jumpsre/ainm/apps/desktop/port v0.0.0
 	github.com/jumpsre/ainm/packages/design-tokens v0.0.0
 )
 
@@ -25,3 +26,5 @@ require (
 )
 
 replace github.com/jumpsre/ainm/packages/design-tokens => ../../packages/design-tokens
+
+replace github.com/jumpsre/ainm/apps/desktop/port => ./port

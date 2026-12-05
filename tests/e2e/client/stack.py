@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs a Go module's tests on the client test machine.
 
-    python3 tests/e2e/client/stack.py MODULE [--stack] [--users N] [--run REGEX]
+    python3 tests/e2e/client/stack.py MODULE [--stack] [--desktop [--program DIR]] [--users N] [--run REGEX]
 
 Client tests never run on the development machine (docs/plan/M3-plan.md
 section 4, docs/plan/M3b-plan.md section 4). This script:
@@ -26,6 +26,22 @@ section 4, docs/plan/M3b-plan.md section 4). This script:
      happens (a shell trap there and a second check from here), reading
      every setting back;
   6. removes everything it started, here and there.
+
+With --desktop, for tests that open windows or the tray or use the system
+credential store (docs/plan/M3d-plan.md decision 3), it also:
+
+  - builds the program at the root of --program (a Go module, MODULE by
+    default; with the same tags, so that -tags e2e builds a program that
+    MyGo's automation plugin can drive) for linux/amd64 and passes its path
+    as AINM_DESKTOP_BIN, since the test machine has no Go to build it;
+  - passes the GNOME session's display (DISPLAY, WAYLAND_DISPLAY,
+    XAUTHORITY, XDG_SESSION_TYPE, XDG_RUNTIME_DIR, read from the user's
+    systemd environment), AINM_DESKTOP_TEST=1, and AINM_SECRET_SERVICE, a
+    credential store service of this run only (ainm-test-<run>), which
+    tests keep their secrets under;
+  - records the object paths of every item of the Secret Service (no
+    secret is read), and afterwards deletes the items of this run's
+    service and checks that the list reads back as recorded.
 
 It fails, and never skips, when Docker or the test machine is not available,
 when a test fails or is skipped, when a module has no test that ran, when
@@ -124,7 +140,47 @@ pause_network() {
   if [ "$now_proxy" != "'none'" ] && [ "$now_proxy" != absent ]; then echo "@@PAUSE-FAILED GNOME proxy mode is still $now_proxy"; return 1; fi
   echo "@@PAUSED tun=$(tun_state) proxy=$now_proxy rules=$(ip rule | grep -c 2022)"
 }
+secret_get() { gdbus call --session --dest org.freedesktop.secrets --object-path "$1" --method org.freedesktop.DBus.Properties.Get "$2" "$3"; }
+# The object paths of every item (no secret is read); fails when a listing fails.
+keyring_items() {
+  collections=$(secret_get /org/freedesktop/secrets org.freedesktop.Secret.Service Collections) || return 1
+  for c in $(printf '%s' "$collections" | grep -o "/org/freedesktop/secrets/collection/[^']*"); do
+    items=$(secret_get "$c" org.freedesktop.Secret.Collection Items) || return 1
+    printf '%s' "$items" | grep -o "/org/freedesktop/secrets/collection/[^']*"
+  done | LC_ALL=C sort
+}
+# The service attribute of an item, to say whose an unexpected item is.
+item_service() { secret_get "$1" org.freedesktop.Secret.Item Attributes 2>/dev/null | grep -o "'service': '[^']*'" | head -1; }
+record_keyring() {
+  default=$(gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.ReadAlias default 2>/dev/null | grep -o "/org/freedesktop/secrets/collection/[^']*")
+  [ -n "$default" ] || { echo '@@KEYRING-FAILED no Secret Service with a default collection on the session bus'; return 1; }
+  # a locked collection would make the program wait for the user to unlock it
+  case "$(secret_get "$default" org.freedesktop.Secret.Collection Locked 2>/dev/null)" in *false*) ;; *) echo "@@KEYRING-FAILED the default collection $default is locked; sign in to the desktop to unlock it"; return 1;; esac
+  listing=$(keyring_items) || { echo '@@KEYRING-FAILED the items could not be listed'; return 1; }
+  (umask 077; printf '%s\n' "$listing" | grep . > "$state_dir/keyring-$1.txt"; printf '%s\n' "$2" > "$state_dir/keyring-service-$1")
+  echo "@@KEYRING-RECORDED $(grep -c . "$state_dir/keyring-$1.txt") items"
+}
+restore_keyring() {
+  for saved in "$state_dir"/keyring-*.txt; do
+    [ -f "$saved" ] || continue
+    run="${saved##*/keyring-}"; run="${run%.txt}"; service=$(cat "$state_dir/keyring-service-$run" 2>/dev/null)
+    case "$service" in ainm-test-?*) ;; *) echo "@@KEYRING-RESTORE-FAILED run $run has no test service recorded"; continue;; esac
+    deleted=0
+    for item in $(gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SearchItems "{'service': '$service'}" 2>/dev/null | grep -o "/org/freedesktop/secrets/collection/[^']*"); do
+      gdbus call --session --dest org.freedesktop.secrets --object-path "$item" --method org.freedesktop.Secret.Item.Delete >/dev/null 2>&1 && deleted=$((deleted + 1))
+    done
+    if ! now=$(keyring_items); then
+      echo "@@KEYRING-RESTORE-FAILED $service: deleted $deleted; the items could not be listed"
+    elif printf '%s\n' "$now" | grep . | cmp -s - "$saved"; then
+      echo "@@KEYRING-RESTORED $service: deleted $deleted test items; $(grep -c . "$saved") items as recorded"; rm -f "$saved" "$state_dir/keyring-service-$run"
+    else
+      diffs=$(printf '%s\n' "$now" | grep . | diff "$saved" - | grep '^[<>]' | head -4 | while read -r side item; do echo "$side $item $(item_service "$item")"; done | tr '\n' ';')
+      echo "@@KEYRING-RESTORE-FAILED $service: deleted $deleted; differs from the record (state in $saved; when the difference is not this program's, delete that file to accept it): $diffs"
+    fi
+  done
+}
 restore_network() {
+  restore_keyring
   for state in "$state_dir"/clash-state-*.json; do
     [ -f "$state" ] || continue
     tun=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["tun"])' "$state")
@@ -154,10 +210,12 @@ def restore_network() -> None:
     if "@@BUSY" in out:
         raise Failed("test machine: another stack.py run is using it")
     for line in out.splitlines():
-        if line.startswith("@@RESTORE"):
+        if line.startswith(("@@RESTORE", "@@KEYRING-RESTORE")):
             log(f"test machine: {line[2:]}")
             if line.startswith("@@RESTORE-FAILED"):
                 raise Failed(f"test machine: Clash Verge or the proxy setting did not read back as it was: {line}")
+            if line.startswith("@@KEYRING-RESTORE-FAILED"):
+                raise Failed(f"test machine: the credential store did not read back as it was: {line}")
 
 
 # -- the run -----------------------------------------------------------------
@@ -173,6 +231,7 @@ class Stack(e2e.Run):
         self.network = ""
         self.tunnel: subprocess.Popen | None = None
         self.remote = ""
+        self.secret_service = f"ainm-test-{self.id}"
         self.deadline = time.monotonic() + BUDGET_SECONDS
 
     # -- here ----------------------------------------------------------------
@@ -204,6 +263,17 @@ class Stack(e2e.Run):
         if not binaries:
             raise Failed(f"{self.args.module}: no package has tests")
         return binaries
+
+    def build_program(self) -> None:
+        """With --desktop: the program of --program (MODULE by default), for the tests to start (bin/program)."""
+        tags = self.tags()
+        program = (REPO / self.args.program).resolve() if self.args.program else self.module
+        if not (program / "go.mod").is_file():
+            raise Failed(f"{program} is not a Go module")
+        name = self.run("list program", ["go", "-C", str(program), "list", *tags, "-f", "{{.Name}}", "."], env={"GOOS": "linux", "GOARCH": "amd64"}, capture=True, timeout=300).strip()
+        if name != "main":
+            raise Failed(f"{program}: --desktop needs a program at the module's root, found package {name}")
+        self.run("build program", ["go", "build", *tags, "-o", str(self.tmp / "bin" / "program"), "."], cwd=program, env={"GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0"}, timeout=600)
 
     def kernel(self) -> tuple[Path, Path]:
         """The pinned archive (downloaded once into the cache) and the binary unpacked from it."""
@@ -429,7 +499,10 @@ exec /app/DockerEntrypoint.sh"""
         if remaining < 60:
             raise Failed(f"no time left for the tests within {BUDGET_SECONDS}s")
         # a signal ends the script (bash would otherwise go on with the next binary after the handler)
-        lines = [CLASH_FUNCTIONS, "trap 'restore_network' EXIT", "trap 'exit 129' HUP INT TERM", f"mkdir -p {r}/tmp", f"end=$(( $(date +%s) + {remaining} ))"]
+        # Programs the tests started may outlive them (a window hides to the tray): stop everything run from the
+        # run directory before restoring, so nothing changes the proxy or the credential store after the read-back.
+        kill_run = f"kill_run() {{ for d in /proc/[0-9]*; do e=$(readlink $d/exe 2>/dev/null); c=$(readlink $d/cwd 2>/dev/null); case \"$e $c\" in *{self.remote}/*|*{self.remote}) kill -9 ${{d#/proc/}} 2>/dev/null && echo \"@@KILLED ${{d#/proc/}} $e\";; esac; done; sleep 1; }}"
+        lines = [CLASH_FUNCTIONS, kill_run, "trap 'trap \"\" PIPE; kill_run; restore_network' EXIT", "trap 'exit 129' HUP INT TERM PIPE", f"mkdir -p {r}/tmp", f"end=$(( $(date +%s) + {remaining} ))"]
         if self.args.stack:
             lines.append(f"cat {r}/ca.pem /etc/ssl/certs/ca-certificates.crt > {r}/certs.pem")
             lines.append(f"python3 - {r}/fixture.json {r} <<'EOF'\nimport json,sys\np,r=sys.argv[1],sys.argv[2]\nf=json.load(open(p))\nf['ca_file']=r+'/ca.pem'\nf['kernel']={{'path':r+'/kernel/mihomo','sha256':'{self.kernel_sha}','version':'{MIHOMO_VERSION}'}}\njson.dump(f,open(p,'w'))\nEOF")
@@ -438,10 +511,18 @@ exec /app/DockerEntrypoint.sh"""
         lines.append("desktop=$(session XDG_CURRENT_DESKTOP); bus=$(session DBUS_SESSION_BUS_ADDRESS)")
         lines.append("{ [ -n \"$desktop\" ] && [ -n \"$bus\" ]; } || { echo '@@NOSESSION'; exit 3; }; export DBUS_SESSION_BUS_ADDRESS=\"$bus\"")
         env += ["XDG_CURRENT_DESKTOP=\"$desktop\"", "DBUS_SESSION_BUS_ADDRESS=\"$bus\""]
+        if self.args.desktop:
+            # the session's display, which systemd keeps for the user's services
+            lines.append("user_env() { systemctl --user show-environment 2>/dev/null | sed -n \"s/^$1=//p\"; }")
+            lines.append("display=$(user_env DISPLAY); wayland=$(user_env WAYLAND_DISPLAY); xauth=$(user_env XAUTHORITY); session_type=$(user_env XDG_SESSION_TYPE)")
+            lines.append("{ [ -n \"$display\" ] || [ -n \"$wayland\" ]; } || { echo '@@NOSESSION'; exit 3; }")
+            env += ["DISPLAY=\"$display\"", "WAYLAND_DISPLAY=\"$wayland\"", "XAUTHORITY=\"$xauth\"", "XDG_SESSION_TYPE=\"$session_type\"", "XDG_RUNTIME_DIR=/run/user/$(id -u)",
+                    "AINM_DESKTOP_TEST=1", f"AINM_DESKTOP_BIN={r}/bin/program", f"AINM_SECRET_SERVICE={self.secret_service}"]
+            lines.append(f"record_keyring {self.id} {self.secret_service} || exit 4")
         lines.append(f"pause_network {self.id} || exit 4")
         for rel, name in binaries:
             lines.append(f"left=$(( end - $(date +%s) )); [ $left -gt {self.args.timeout} ] && left={self.args.timeout}; if [ $left -lt 60 ]; then echo '@@END {name} 124 no time left'; else "
-                         f"echo '@@BEGIN {name}'; (cd {r}/src/{shlex.quote(rel)} && env {' '.join(env)} timeout $left {r}/bin/{name} -test.v -test.count=1 -test.timeout=$(( left - 20 ))s{run_filter} 2>&1); echo \"@@END {name} $?\"; fi")
+                         f"echo '@@BEGIN {name}'; (cd {r}/src/{shlex.quote(rel)} && env {' '.join(env)} timeout $left {r}/bin/{name} 9>&- -test.v -test.count=1 -test.timeout=$(( left - 20 ))s{run_filter} 2>&1); echo \"@@END {name} $?\"; fi")
         script = "\n".join(lines) + "\n"
         log(f"test machine: running {len(binaries)} test binaries")
         process = subprocess.Popen([*SSH, HOST, "bash -s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -451,7 +532,8 @@ exec /app/DockerEntrypoint.sh"""
         process.stdin.close()
         results: dict[str, int] = {}
         runs = skips = 0
-        paused = restored = ""
+        paused = restored = recorded = keyring = ""
+        killed: list[str] = []
         for raw in process.stdout:
             line = raw.decode(errors="replace").rstrip("\n")
             print(f"    | {line}", flush=True)
@@ -473,10 +555,24 @@ exec /app/DockerEntrypoint.sh"""
                 paused = line
             elif line.startswith("@@RESTORE"):
                 restored = line
+            elif line.startswith(("@@KEYRING-RECORDED", "@@KEYRING-FAILED")):
+                recorded = line
+            elif line.startswith("@@KEYRING-RESTORE"):
+                keyring = line
+            elif line.startswith("@@KILLED"):
+                killed.append(line[2:])
         process.wait()
         self.steps.remove(process)
+        if self.args.desktop:
+            if not recorded.startswith("@@KEYRING-RECORDED"):
+                raise Failed(f"test machine: the credential store could not be recorded; no test ran: {recorded or 'no answer'}")
+            if not keyring.startswith("@@KEYRING-RESTORED"):
+                raise Failed(f"test machine: the credential store did not read back as recorded: {keyring or 'no answer'}")
+            log(f"test machine: {recorded[2:]}; {keyring[2:]}")
         if not paused:
             raise Failed("test machine: the network was not paused; no test ran")
+        if killed:
+            raise Failed(f"test machine: processes the tests started were still running after them (killed before restoring): {killed[:5]}")
         if not restored.startswith("@@RESTORED"):
             raise Failed(f"test machine: Clash Verge or the proxy setting was not restored: {restored or 'no answer'}")
         log(f"test machine: {paused[2:]}; {restored[2:]}")
@@ -514,6 +610,8 @@ exec /app/DockerEntrypoint.sh"""
         restore_network()  # a run that died earlier
         self.vet()
         binaries = self.build_tests()
+        if self.args.desktop:
+            self.build_program()
         archive, kernel = self.kernel()
         self.kernel_sha = hashlib.sha256(kernel.read_bytes()).hexdigest()
         fixture = None
@@ -545,11 +643,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("module", help="the Go module, relative to the repository (for example packages/clientcore)")
     parser.add_argument("--stack", action="store_true", help="start the server stack and build with -tags stack")
+    parser.add_argument("--desktop", action="store_true", help="tests that open windows, the tray or the credential store: the session's display, the program, a test credential service")
+    parser.add_argument("--program", default="", help="with --desktop: the Go module whose root program the tests start (default: MODULE)")
     parser.add_argument("--users", type=int, default=4, help="users to prepare (each gets two egress hosts)")
     parser.add_argument("--tags", default="", help="more build tags, comma-separated (for example sysproxy)")
     parser.add_argument("--run", default="", help="only tests matching this regular expression")
     parser.add_argument("--timeout", type=int, default=1200, help="seconds for each test binary")
     args = parser.parse_args()
+    if args.program and not args.desktop:
+        parser.error("--program needs --desktop")
 
     def interrupted(*_):
         raise KeyboardInterrupt

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>桌面客户端主控制台（切换出口 IP）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1200px; height: 760px">
+<dc-import name="Main" dark="{{ dark }}" connected="{{ connected }}" menu-open="{{ menuOpen }}" hint-size="1200px,760px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+return {dark: true, connected: true, menuOpen: true};
+}
+}
+</script>
+</body>
+</html>

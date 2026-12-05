@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>账号不可用</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#1A0F24;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--green:#34E3A0;--grid:rgba(120,140,255,0.07);--field:#0A1026;--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10)}
+.t-light{--bg:#EEF3FF;--bg2:#F6E7EE;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--green:#0B8A5A;--grid:rgba(60,90,200,0.07);--field:#FFFFFF;--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14)}
+.app{background:radial-gradient(800px 480px at 50% 35%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="width: 1200px; height: 760px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px">
+<section style="display: flex; flex-direction: column; align-items: center; gap: 20px; width: 520px; text-align: center">
+<span style="display: flex; align-items: center; justify-content: center; width: 88px; height: 88px; border-radius: 9999px; background: {{iconBg}}; border: 1px solid {{iconColor}}">
+<svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="{{iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.500-3.200 8-8 9-4.800-1-8-4.500-8-9V6l8-3z"></path><path d="M9 9l6 6"></path><path d="M15 9l-6 6"></path></svg>
+</span>
+<span style="font-size: 26px; font-weight: 700">{{ title }}</span>
+<span style="color: var(--muted); line-height: 1.6">{{ lead }}</span>
+<div style="display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 16px 20px; box-sizing: border-box; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: left">
+<sc-for list="{{ facts }}" as="f" hint-placeholder-count="3">
+<div style="display: flex; gap: 16px"><span style="width: 96px; flex-shrink: 0; color: var(--muted)">{{ f.k }}</span><span style="line-height: 1.5">{{ f.v }}</span></div>
+</sc-for>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; color: var(--green); font-size: 13px">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>
+<span>已断开连接，系统代理已恢复为原来的设置</span>
+</div>
+<div style="display: flex; gap: 12px">
+<button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 14px; cursor: pointer">导出诊断报告</button>
+<button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">退出登录</button>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"kind":{"editor":"enum","options":["disabled","expired"],"default":"disabled"},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const expired = (this.props.kind ?? 'disabled') === 'expired';
+return {
+themeClass: dark ? 't-dark' : 't-light',
+iconBg: expired ? 'var(--warn-bg)' : 'var(--danger-bg)',
+iconColor: expired ? 'var(--warn-fg)' : 'var(--danger)',
+title: expired ? '服务已到期' : '账号已停用',
+lead: expired ? '你的服务有效期已结束，暂时无法使用网络。续期后重新打开客户端即可恢复。' : '管理员停用了你的账号，暂时无法使用网络。如有疑问请联系管理员。',
+facts: expired
+? [{ k: '账号', v: 'demo-user' }, { k: '到期时间', v: '2026-12-01 00:00' }, { k: '处理方式', v: '请联系管理员续期' }]
+: [{ k: '账号', v: 'demo-user' }, { k: '管理员说明', v: '合同到期，续约后恢复。' }, { k: '处理方式', v: '请联系管理员' }],
+};
+}
+}
+</script>
+</body>
+</html>

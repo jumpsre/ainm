@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>客户端登录</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#0C1330;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--cyan:#22D3EE;--violet:#A78BFA;--green:#34E3A0;--green2:#12B8A6;--gray:#7C879F;--grid:rgba(120,140,255,0.07);--field:#0A1026;--menu:#111A3A;--warn:#FFC53D;--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10);--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--info-bg:rgba(34,211,238,0.08);--overlay:rgba(3,6,18,0.66)}
+.t-light{--bg:#EEF3FF;--bg2:#E3EBFF;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--cyan:#0891B2;--violet:#6D4AE0;--green:#0B8A5A;--green2:#0E9F9A;--gray:#8B95AC;--grid:rgba(60,90,200,0.07);--field:#FFFFFF;--menu:#FFFFFF;--warn:#F5B301;--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14);--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--info-bg:rgba(8,145,178,0.07);--overlay:rgba(14,23,54,0.38)}
+.app{background:radial-gradient(900px 520px at 30% 45%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.bar{background:linear-gradient(90deg,var(--green),var(--green2),var(--cyan))}
+.mark{background:conic-gradient(from 200deg,var(--green),var(--green2),var(--cyan),var(--violet),var(--green))}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="position: relative; width: 1200px; height: 760px; box-sizing: border-box; display: flex; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+
+<section style="display: flex; flex-direction: column; justify-content: center; gap: 28px; width: 520px; padding: 0 72px; box-sizing: border-box; border-right: 1px solid var(--line)">
+<div class="mark" style="display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 9999px">
+<span style="display: flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 9999px; background: var(--bg)"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.500-3.200 8-8 9-4.800-1-8-4.500-8-9V6l8-3z"></path><path d="M8.500 12l2.500 2.500 4.500-5"></path></svg></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 30px; font-weight: 700; letter-spacing: 0.5px">AI Network Manager</span>
+<span style="font-size: 16px; color: var(--muted); line-height: 1.6">使用管理员分配给你的专属出口 IP 访问 AI 服务。每个状态都来自实际检测。</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; color: var(--muted); font-size: 13px">
+<span style="display: flex; align-items: center; gap: 10px"><span style="width: 6px; height: 6px; border-radius: 9999px; background: var(--green)"></span>配置经服务器签名，客户端逐项校验</span>
+<span style="display: flex; align-items: center; gap: 10px"><span style="width: 6px; height: 6px; border-radius: 9999px; background: var(--cyan)"></span>连接后实测出口 IP，与预期不符会立即提示</span>
+<span style="display: flex; align-items: center; gap: 10px"><span style="width: 6px; height: 6px; border-radius: 9999px; background: var(--violet)"></span>断开或退出时恢复系统代理设置</span>
+</div>
+</section>
+
+<section style="display: flex; align-items: center; justify-content: center; flex-grow: 1">
+<form style="display: flex; flex-direction: column; gap: 18px; width: 400px; padding: 32px; box-sizing: border-box; border-radius: 16px; background: var(--panel); border: 1px solid var(--line)">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 22px; font-weight: 700">登录</span>
+<span style="color: var(--muted); font-size: 13px">使用管理员为你创建的账号。本客户端不提供注册。</span>
+</div>
+
+<sc-if value="{{ ended }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: var(--info-bg); border: 1px solid var(--line); font-size: 13px; line-height: 1.5">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16h.01"></path></svg>
+<span>登录已结束：管理员撤销了此设备的会话。已断开连接并恢复系统代理，请重新登录。</span>
+</div>
+</sc-if>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted)">用户名或邮箱
+<input type="text" value="demo-user" style="height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: 4px; border: 1px solid {{loginBorder}}; background: var(--field); color: var(--fg); font-size: 14px">
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted)">密码
+<span style="position: relative; display: flex">
+<input type="password" value="••••••••••••" style="flex-grow: 1; height: 44px; padding: 0 48px 0 12px; box-sizing: border-box; border-radius: 4px; border: 1px solid {{passwordBorder}}; background: var(--field); color: var(--fg); font-size: 14px">
+<button type="button" aria-label="显示密码" style="position: absolute; right: 0; top: 0; width: 44px; height: 44px; border: 0; background: transparent; color: var(--muted); cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</span>
+</label>
+
+<sc-if value="{{ remember }}" hint-placeholder-val="{{ true }}">
+<label style="display: flex; align-items: center; gap: 10px; min-height: 24px; font-size: 13px"><input type="checkbox" checked style="width: 16px; height: 16px; margin: 0; accent-color: var(--green)">记住登录状态（保存在系统凭据库）</label>
+</sc-if>
+<sc-if value="{{ noRemember }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--muted)">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 1px"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 018 0v3"></path></svg>
+<span>无法记住登录：此系统没有可用的凭据库（如 GNOME 钥匙串）。退出程序后需要重新登录。</span>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasError }}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: var(--danger-bg); border: 1px solid var(--danger); font-size: 13px; line-height: 1.5">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M15 9l-6 6"></path><path d="M9 9l6 6"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 4px"><span style="font-weight: 600">{{ errorTitle }}</span><span style="color: var(--muted)">{{ errorText }}</span></span>
+</div>
+</sc-if>
+
+<button type="button" class="{{ buttonClass }}" style="height: 48px; border: 0; border-radius: 10px; color: {{ buttonInk }}; font-size: 16px; font-weight: 700; letter-spacing: 2px; cursor: pointer; background-color: var(--panel-strong)">{{ buttonLabel }}</button>
+
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted)">
+<span>服务器：</span><span class="mono" style="color: var(--fg)">{{ serverShown }}</span>
+<span style="flex-grow: 1"></span>
+<a href="#" style="color: var(--cyan); text-decoration: none">高级选项</a>
+</div>
+</form>
+</section>
+
+<sc-if value="{{ trust }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--overlay)">
+<div role="dialog" aria-modal="true" aria-labelledby="trust-title" style="display: flex; flex-direction: column; gap: 16px; width: 520px; padding: 28px; box-sizing: border-box; border-radius: 16px; background: var(--menu); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(3,8,30,0.45)">
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 9999px; background: var(--warn-bg)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M10.800 12.200L20 3"></path><path d="M16 7l3 3"></path></svg></span>
+<span id="trust-title" style="font-size: 18px; font-weight: 700">确认新服务器</span>
+</div>
+<span style="line-height: 1.6; color: var(--muted)">你把服务器改为 <span class="mono" style="color: var(--fg)">https://vpn.example.org</span>。它的配置签名公钥如下。只有管理员告诉过你这个指纹、并且逐字一致时才确认。确认后此地址只接受这把公钥，公钥变化时会拒绝连接。</span>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 10px; background: var(--field); border: 1px solid var(--line)">
+<span style="font-size: 12px; color: var(--muted)">密钥 ID <span class="mono" style="color: var(--fg)">k-2026-12</span> · SHA-256 指纹</span>
+<span class="mono" style="font-size: 14px; line-height: 1.7; letter-spacing: 0.5px">3f9a 21c4 7be0 d518 9c2e 44a1 0f6b e7d3<br>a815 6c90 2bd4 f17e 58a3 c06d 91e2 4b7f</span>
+</div>
+<div style="display: flex; justify-content: flex-end; gap: 12px">
+<button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">取消，使用内置服务器</button>
+<button type="button" class="bar" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 0; color: #04201A; font-size: 14px; font-weight: 700; cursor: pointer">指纹一致，确认</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"variant":{"editor":"enum","options":["default","invalid","device_limit","rate_limited","trust","ended"],"default":"default"},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const v = this.props.variant ?? 'default';
+const errors = {
+invalid: ['用户名或密码不正确', '请检查后重试。连续多次失败会被暂时限制登录。'],
+device_limit: ['此账号的设备已达上限（3 台）', '请联系管理员，在后台解绑不再使用的设备后重试。'],
+rate_limited: ['尝试次数过多', '为保护账号，请在 42 秒后重试。'],
+};
+const err = errors[v];
+const limited = v === 'rate_limited';
+const trust = v === 'trust';
+return {
+themeClass: dark ? 't-dark' : 't-light',
+ended: v === 'ended',
+remember: v !== 'ended',
+noRemember: v === 'ended',
+hasError: !!err,
+errorTitle: err ? err[0] : '',
+errorText: err ? err[1] : '',
+loginBorder: v === 'invalid' ? 'var(--danger)' : 'var(--line)',
+passwordBorder: v === 'invalid' ? 'var(--danger)' : 'var(--line)',
+buttonClass: limited ? '' : 'bar',
+buttonInk: limited ? 'var(--muted)' : '#04201A',
+buttonLabel: limited ? '42 秒后可重试' : '登录',
+trust,
+serverShown: trust ? 'vpn.example.org（待确认）' : '内置（ainm.example.com）',
+};
+}
+}
+</script>
+</body>
+</html>

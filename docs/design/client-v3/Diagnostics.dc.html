@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>网络诊断</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#0C1330;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--cyan:#22D3EE;--violet:#A78BFA;--green:#34E3A0;--green2:#12B8A6;--gray:#7C879F;--gray2:#4A5470;--grid:rgba(120,140,255,0.07);--nav:#080D20;--menu:#111A3A;--card:#16204A;--ok:#22C77A;--warn:#FFC53D;--warn-ink:#3D2C00;--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10);--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--ok-bg:rgba(52,227,160,0.10);--field:#0A1026;--row:rgba(148,163,255,0.04);--overlay:rgba(3,6,18,0.66)}
+.t-light{--bg:#EEF3FF;--bg2:#E3EBFF;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--cyan:#0891B2;--violet:#6D4AE0;--green:#0B8A5A;--green2:#0E9F9A;--gray:#8B95AC;--gray2:#B4BCCE;--grid:rgba(60,90,200,0.07);--nav:rgba(255,255,255,0.72);--menu:#FFFFFF;--card:#FFFFFF;--ok:#12A150;--warn:#F5B301;--warn-ink:#3D2C00;--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14);--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--ok-bg:rgba(11,138,90,0.08);--field:#F6F8FF;--row:rgba(60,90,200,0.03);--overlay:rgba(14,23,54,0.38)}
+.app{background:radial-gradient(900px 520px at 34% 30%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.bar{background:linear-gradient(90deg,var(--green),var(--green2),var(--cyan))}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="position: relative; width: 1200px; height: 760px; box-sizing: border-box; display: flex; flex-direction: column; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+<header style="display: flex; align-items: center; gap: 16px; height: 56px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--line); box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; background: {{pillColor}}"></span><span>{{pillText}}</span></div>
+<div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><span class="mono" style="color: var(--fg); font-weight: 600">203.0.113.10</span><span>美国 · 加利福尼亚 · 洛杉矶</span></div>
+<div style="flex-grow: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--fg); font-size: 14px; cursor: pointer"><span class="bar" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: #FFFFFF; font-size: 12px; font-weight: 700">示</span><span>示例用户</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>
+</header>
+<div style="display: flex; flex-grow: 1; min-height: 0">
+<nav aria-label="主导航" style="display: flex; flex-direction: column; gap: 4px; width: 176px; flex-shrink: 0; padding: 16px 12px; background: var(--nav); border-right: 1px solid var(--line); box-sizing: border-box">
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"></path><path d="M6.300 6.300a8 8 0 1011.400 0"></path></svg>控制台</a>
+<a href="#" aria-current="page" style="position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); color: var(--fg); font-weight: 600; text-decoration: none"><span class="bar" style="position: absolute; left: -1px; top: 10px; width: 3px; height: 24px; border-radius: 3px"></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>诊断</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M21 20H3"></path></svg>流量</a>
+<div style="flex-grow: 1"></div>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9l4 4v12H6z"></path><path d="M9 12h7"></path><path d="M9 16h7"></path></svg>日志</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"></path></svg>设置</a>
+</nav>
+<main style="display: flex; flex-direction: column; gap: 16px; flex-grow: 1; min-width: 0; padding: 20px 24px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-size: 20px; font-weight: 700">网络诊断</span>
+<span style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 9999px; background: {{verdictBg}}; color: {{verdictColor}}; font-weight: 700; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; background: {{verdictColor}}"></span>总评：{{verdictText}}</span>
+<span style="color: var(--muted); font-size: 13px">检测于 14:32:05 · 10 分钟内有效（还剩 7 分钟）</span>
+<span style="flex-grow: 1"></span>
+<button class="bar" style="height: 40px; padding: 0 18px; border: 0; border-radius: 10px; color: #04201A; font-size: 14px; font-weight: 700; cursor: pointer">全部重新检测</button>
+</div>
+<div style="display: flex; gap: 16px; flex-grow: 1; min-height: 0">
+<div role="listbox" aria-label="检测项目" style="display: flex; flex-direction: column; gap: 6px; width: 280px; flex-shrink: 0">
+<sc-for list="{{ items }}" as="it" hint-placeholder-count="6">
+<button role="option" aria-selected="{{ it.sel }}" style="display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 14px; box-sizing: border-box; border-radius: 12px; border: 1px solid {{ it.border }}; background: {{ it.bg }}; color: var(--fg); text-align: left; cursor: pointer">
+<sc-if value="{{ it.isPass }}" hint-placeholder-val="{{ true }}"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 9999px; background: var(--ok)"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></span></sc-if>
+<sc-if value="{{ it.isFail }}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 9999px; background: var(--danger)"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7L7 17"></path><path d="M7 7l10 10"></path></svg></span></sc-if>
+<sc-if value="{{ it.isSoon }}" hint-placeholder-val="{{ false }}"><span style="width: 14px; height: 14px; margin: 0 3px; flex-shrink: 0; border-radius: 9999px; border: 2px dashed var(--muted)"></span></sc-if>
+<span style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1; min-width: 0"><span style="display: flex; align-items: center; gap: 6px; font-weight: 600">{{ it.name }}<sc-if value="{{ it.critical }}" hint-placeholder-val="{{ false }}"><span style="padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 400">关键</span></sc-if></span><span style="font-size: 12px; color: var(--muted)">{{ it.note }}</span></span>
+</button>
+</sc-for>
+</div>
+<section style="display: flex; flex-direction: column; gap: 16px; flex-grow: 1; padding: 20px 24px; box-sizing: border-box; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="font-size: 18px; font-weight: 700">{{ d.name }}</span>
+<span style="padding: 2px 10px; border-radius: 9999px; background: {{ d.statusBg }}; color: {{ d.statusColor }}; font-size: 12px; font-weight: 700">{{ d.status }}</span>
+<span style="padding: 2px 10px; border-radius: 9999px; border: 1px solid var(--line); color: var(--muted); font-size: 12px">{{ d.criticalText }}</span>
+</div>
+<span style="color: var(--muted); line-height: 1.6">{{ d.what }}</span>
+<div style="display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); overflow: hidden">
+<sc-for list="{{ d.rows }}" as="r" hint-placeholder-count="4">
+<div style="display: flex; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--row)"><span style="width: 96px; flex-shrink: 0; color: var(--muted)">{{ r.k }}</span><span class="mono" style="line-height: 1.5; color: {{ r.color }}">{{ r.v }}</span></div>
+</sc-for>
+</div>
+<sc-if value="{{ d.hasAction }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 12px"><button style="height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 14px; cursor: pointer">在流量页查看</button><button style="height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">关闭全部连接</button></div>
+</sc-if>
+<span style="flex-grow: 1"></span>
+<span style="font-size: 12px; color: var(--muted); line-height: 1.6">总评规则：关键项（出口 IP、DNS，由管理员策略指定）未通过时显示“有风险”；关键项未检测或其他项未通过时显示“未完成验证”；全部关键项通过才显示“安全”。WebRTC 与时区检测将在后续版本提供，不计入总评。</span>
+</section>
+</div>
+</main>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"detail":{"editor":"enum","options":["egress","direct"],"default":"egress"},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const sel = this.props.detail ?? 'egress';
+const direct = sel === 'direct';
+const it = (key, name, kind, note, critical) => ({ key, name, note, critical, isPass: kind === 'pass', isFail: kind === 'fail', isSoon: kind === 'soon', sel: key === sel ? 'true' : 'false', border: key === sel ? 'var(--green)' : 'var(--line)', bg: key === sel ? 'var(--panel-strong)' : 'var(--panel)' });
+const items = [
+it('egress', '出口 IP', 'pass', '203.0.113.10，与预期一致', true),
+it('dns', 'DNS', 'pass', '测试域名经内核解析', true),
+it('ipv6', 'IPv6', 'pass', '已按策略关闭', false),
+it('direct', '未预期直连', direct ? 'fail' : 'pass', direct ? '发现 1 条' : '没有发现', false),
+it('webrtc', 'WebRTC', 'soon', '后续版本提供', false),
+it('timezone', '时区', 'soon', '后续版本提供', false),
+];
+const ok = (v) => ({ k: '', v, color: 'var(--fg)' });
+const D = {
+egress: { name: '出口 IP', status: '通过', statusBg: 'var(--ok-bg)', statusColor: 'var(--green)', criticalText: '关键项', what: '经代理访问出口回显服务，比较服务看到的来源地址与管理员为你分配的 IP。', rows: [
+{ k: '实测', v: '203.0.113.10', color: 'var(--fg)' }, { k: '预期', v: '203.0.113.10（美西住宅专线 01）', color: 'var(--fg)' }, { k: '数据来源', v: 'https://probe.example.com/egress', color: 'var(--fg)' }, { k: '检测时间', v: '2026-12-05 14:32:05', color: 'var(--fg)' }] },
+direct: { name: '未预期直连', status: '未通过', statusBg: 'var(--danger-bg)', statusColor: 'var(--danger)', criticalText: '非关键项', what: '检查内核的活跃连接：出站为直连、且不是局域网、管理服务器或策略规定直连的连接，就是未预期直连。', hasAction: true, rows: [
+{ k: '实测', v: '1 条：telemetry.example.net:443（规则 MATCH → DIRECT）', color: 'var(--danger)' }, { k: '预期', v: '除局域网、管理服务器与策略中的直连规则外，没有直连', color: 'var(--fg)' }, { k: '数据来源', v: '内核活跃连接', color: 'var(--fg)' }, { k: '检测时间', v: '2026-12-05 14:32:05', color: 'var(--fg)' }] },
+}[direct ? 'direct' : 'egress'];
+return {
+themeClass: dark ? 't-dark' : 't-light',
+pillText: direct ? '未完成验证' : '安全', pillColor: direct ? 'var(--warn)' : 'var(--green)',
+verdictText: direct ? '未完成验证' : '安全', verdictColor: direct ? 'var(--warn-fg)' : 'var(--green)', verdictBg: direct ? 'var(--warn-bg)' : 'var(--ok-bg)',
+items, d: D,
+};
+}
+}
+</script>
+</body>
+</html>

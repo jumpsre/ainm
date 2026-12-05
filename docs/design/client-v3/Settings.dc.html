@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设置</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#0C1330;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--cyan:#22D3EE;--violet:#A78BFA;--green:#34E3A0;--green2:#12B8A6;--gray:#7C879F;--gray2:#4A5470;--grid:rgba(120,140,255,0.07);--nav:#080D20;--menu:#111A3A;--card:#16204A;--ok:#22C77A;--warn:#FFC53D;--warn-ink:#3D2C00;--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10);--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--ok-bg:rgba(52,227,160,0.10);--field:#0A1026;--row:rgba(148,163,255,0.04);--overlay:rgba(3,6,18,0.66)}
+.t-light{--bg:#EEF3FF;--bg2:#E3EBFF;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--cyan:#0891B2;--violet:#6D4AE0;--green:#0B8A5A;--green2:#0E9F9A;--gray:#8B95AC;--gray2:#B4BCCE;--grid:rgba(60,90,200,0.07);--nav:rgba(255,255,255,0.72);--menu:#FFFFFF;--card:#FFFFFF;--ok:#12A150;--warn:#F5B301;--warn-ink:#3D2C00;--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14);--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--ok-bg:rgba(11,138,90,0.08);--field:#F6F8FF;--row:rgba(60,90,200,0.03);--overlay:rgba(14,23,54,0.38)}
+.app{background:radial-gradient(900px 520px at 34% 30%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.bar{background:linear-gradient(90deg,var(--green),var(--green2),var(--cyan))}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="position: relative; width: 1200px; height: 760px; box-sizing: border-box; display: flex; flex-direction: column; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+<header style="display: flex; align-items: center; gap: 16px; height: 56px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--line); box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; background: {{pillColor}}"></span><span>{{pillText}}</span></div>
+<div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><span class="mono" style="color: var(--fg); font-weight: 600">203.0.113.10</span><span>美国 · 加利福尼亚 · 洛杉矶</span></div>
+<div style="flex-grow: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--fg); font-size: 14px; cursor: pointer"><span class="bar" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: #FFFFFF; font-size: 12px; font-weight: 700">示</span><span>示例用户</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>
+</header>
+<div style="display: flex; flex-grow: 1; min-height: 0">
+<nav aria-label="主导航" style="display: flex; flex-direction: column; gap: 4px; width: 176px; flex-shrink: 0; padding: 16px 12px; background: var(--nav); border-right: 1px solid var(--line); box-sizing: border-box">
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"></path><path d="M6.300 6.300a8 8 0 1011.400 0"></path></svg>控制台</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>诊断</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M21 20H3"></path></svg>流量</a>
+<div style="flex-grow: 1"></div>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9l4 4v12H6z"></path><path d="M9 12h7"></path><path d="M9 16h7"></path></svg>日志</a>
+<a href="#" aria-current="page" style="position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); color: var(--fg); font-weight: 600; text-decoration: none"><span class="bar" style="position: absolute; left: -1px; top: 10px; width: 3px; height: 24px; border-radius: 3px"></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"></path></svg>设置</a>
+</nav>
+<main style="display: flex; flex-direction: column; gap: 16px; flex-grow: 1; min-width: 0; padding: 20px 24px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 16px"><span style="font-size: 20px; font-weight: 700">设置</span></div>
+<div style="display: flex; gap: 20px; flex-grow: 1; min-height: 0">
+<div role="tablist" aria-orientation="vertical" aria-label="设置分类" style="display: flex; flex-direction: column; gap: 4px; width: 180px; flex-shrink: 0">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+<button role="tab" aria-selected="{{ t.sel }}" style="height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid {{ t.border }}; background: {{ t.bg }}; color: {{ t.color }}; font-size: 14px; font-weight: {{ t.weight }}; text-align: left; cursor: pointer">{{ t.label }}</button>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; flex-grow: 1; min-width: 0">
+
+<sc-if value="{{ isGeneral }}" hint-placeholder-val="{{ true }}">
+<section style="display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<span style="font-weight: 700">外观</span>
+<div style="display: flex; align-items: center; gap: 16px"><span style="width: 120px; color: var(--muted)">主题</span>
+<div role="radiogroup" aria-label="主题" style="display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--field); border: 1px solid var(--line)">
+<button role="radio" aria-checked="{{ themeDarkSel }}" style="height: 32px; padding: 0 16px; border-radius: 8px; border: 0; background: {{ themeDarkBg }}; color: var(--fg); font-size: 13px; cursor: pointer">深色</button>
+<button role="radio" aria-checked="{{ themeLightSel }}" style="height: 32px; padding: 0 16px; border-radius: 8px; border: 0; background: {{ themeLightBg }}; color: var(--fg); font-size: 13px; cursor: pointer">浅色</button>
+<button role="radio" aria-checked="false" style="height: 32px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer">跟随系统</button>
+</div></div>
+<div style="display: flex; align-items: center; gap: 16px"><span style="width: 120px; color: var(--muted)">语言</span>
+<button aria-haspopup="listbox" style="display: flex; align-items: center; justify-content: space-between; width: 220px; height: 40px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--field); color: var(--fg); font-size: 14px; cursor: pointer">跟随系统（简体中文）<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>
+</div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<span style="font-weight: 700">网络</span>
+<div style="display: flex; align-items: flex-start; gap: 16px">
+<span style="display: flex; flex-direction: column; gap: 6px; flex-grow: 1"><span>连接时设置系统代理</span><span style="font-size: 12px; color: var(--muted); line-height: 1.6">浏览器等遵循系统代理的应用会经过代理。关闭后只提供本机端口，命令行工具可使用代理环境变量。支持 Windows、macOS 与 Linux 的 GNOME、KDE 桌面；GNOME 需要 dconf 命令。</span>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--green)"><span style="width: 7px; height: 7px; border-radius: 9999px; background: var(--green)"></span>当前：已设置为 127.0.0.1:7890</span></span>
+<button role="switch" aria-checked="true" aria-label="连接时设置系统代理" class="bar" style="position: relative; width: 48px; height: 28px; flex-shrink: 0; border: 0; border-radius: 9999px; cursor: pointer"><span style="position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 9999px; background: #FFFFFF"></span></button>
+</div>
+<div style="display: flex; align-items: flex-start; gap: 16px; padding-top: 14px; border-top: 1px solid var(--line)">
+<span style="display: flex; flex-direction: column; gap: 6px; flex-grow: 1"><span>连接模式</span><span style="font-size: 12px; color: var(--muted); line-height: 1.6">由管理员在网络策略中设置，客户端不能修改。</span></span>
+<span style="padding: 4px 12px; border-radius: 9999px; border: 1px solid var(--line); color: var(--fg); font-size: 13px; font-weight: 600">规则模式</span>
+</div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<span style="font-weight: 700">窗口</span>
+<span style="font-size: 13px; color: var(--muted); line-height: 1.6">关闭窗口时隐藏到系统托盘，连接保持；从托盘菜单选择“退出”才会断开并退出。系统没有托盘时，关闭窗口改为最小化。</span>
+</section>
+</sc-if>
+
+<sc-if value="{{ isAccount }}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column; gap: 0; padding: 6px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<sc-for list="{{ account }}" as="r" hint-placeholder-count="6">
+<div style="display: flex; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line)"><span style="width: 140px; flex-shrink: 0; color: var(--muted)">{{ r.k }}</span><span style="line-height: 1.5">{{ r.v }}</span></div>
+</sc-for>
+</section>
+<div style="display: flex; gap: 12px">
+<button style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 14px; cursor: pointer">修改密码</button>
+<button style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--danger); background: transparent; color: var(--danger); font-size: 14px; cursor: pointer">退出登录</button>
+</div>
+<span style="font-size: 12px; color: var(--muted); line-height: 1.6">设备列表与解绑将在后续版本提供；需要解绑设备请联系管理员。退出登录会断开连接、恢复系统代理，并删除本机保存的登录状态与配置。</span>
+</sc-if>
+
+<sc-if value="{{ isServer }}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column; gap: 0; padding: 6px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<sc-for list="{{ server }}" as="r" hint-placeholder-count="6">
+<div style="display: flex; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line)"><span style="width: 140px; flex-shrink: 0; color: var(--muted)">{{ r.k }}</span><span class="mono" style="line-height: 1.6; white-space: pre-line; color: {{ r.color }}">{{ r.v }}</span></div>
+</sc-for>
+</section>
+<div style="display: flex; align-items: center; gap: 12px">
+<button style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 14px; cursor: pointer">立即刷新配置</button>
+<span style="font-size: 12px; color: var(--muted)">更换服务器需要先退出登录，在登录页的“高级选项”中修改。</span>
+</div>
+</sc-if>
+
+<sc-if value="{{ isAbout }}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<span style="display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 9999px; background: conic-gradient(from 200deg,var(--green),var(--green2),var(--cyan),var(--violet),var(--green))"><span style="display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 9999px; background: var(--bg)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.500-3.200 8-8 9-4.800-1-8-4.500-8-9V6l8-3z"></path><path d="M8.500 12l2.500 2.500 4.500-5"></path></svg></span></span>
+<span style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 18px; font-weight: 700">AI Network Manager</span><span class="mono" style="font-size: 13px; color: var(--muted)">客户端 0.1.0 · linux/amd64 · 内核 Mihomo v1.19.34</span></span>
+</section>
+<section style="display: flex; flex-direction: column; gap: 0; padding: 6px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line)">
+<span style="padding: 12px 0 6px; font-weight: 700">开源许可</span>
+<sc-for list="{{ licenses }}" as="r" hint-placeholder-count="3">
+<div style="display: flex; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line)"><span style="width: 160px; flex-shrink: 0; font-weight: 600">{{ r.name }}</span><span style="width: 90px; flex-shrink: 0" class="mono">{{ r.license }}</span><span style="font-size: 13px; color: var(--muted); line-height: 1.6">{{ r.note }}</span></div>
+</sc-for>
+</section>
+<div style="display: flex; gap: 12px"><button style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 14px; cursor: pointer">查看全部许可</button><button style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">打开数据目录</button></div>
+</sc-if>
+
+</div>
+</div>
+</main>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"section":{"editor":"enum","options":["general","account","server","about"],"default":"general"},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const s = this.props.section ?? 'general';
+const tab = (key, label) => ({ label, sel: key === s ? 'true' : 'false', border: key === s ? 'var(--line)' : 'transparent', bg: key === s ? 'var(--panel-strong)' : 'transparent', color: key === s ? 'var(--fg)' : 'var(--muted)', weight: key === s ? 600 : 400 });
+return {
+themeClass: dark ? 't-dark' : 't-light', pillText: '安全', pillColor: 'var(--green)',
+tabs: [tab('general', '通用'), tab('account', '账号'), tab('server', '服务器'), tab('about', '关于')],
+isGeneral: s === 'general', isAccount: s === 'account', isServer: s === 'server', isAbout: s === 'about',
+themeDarkSel: dark ? 'true' : 'false', themeLightSel: dark ? 'false' : 'true', themeDarkBg: dark ? 'var(--panel-strong)' : 'transparent', themeLightBg: dark ? 'transparent' : 'var(--panel-strong)',
+account: [{ k: '用户名', v: 'demo-user' }, { k: '显示名', v: '示例用户' }, { k: '邮箱', v: 'demo@example.com' }, { k: '服务有效期', v: '至 2027-06-30（还剩 207 天）' }, { k: '设备', v: '本机 demo-laptop · 已使用 2 台，上限 3 台' }, { k: '记住登录', v: '已开启 · 保存在系统凭据库' }],
+server: [
+{ k: '地址', v: 'https://ainm.example.com（内置）', color: 'var(--fg)' },
+{ k: '信任', v: '已信任 · 内置公钥', color: 'var(--green)' },
+{ k: '签名公钥', v: 'k-2026-12  3f9a 21c4 7be0 d518 9c2e 44a1 0f6b e7d3\n           a815 6c90 2bd4 f17e 58a3 c06d 91e2 4b7f', color: 'var(--fg)' },
+{ k: '同步方式', v: '实时推送（已连接）', color: 'var(--fg)' },
+{ k: '最近同步', v: '2026-12-05 14:31 · 配置版本 v42', color: 'var(--fg)' },
+{ k: '离线授权到期', v: '2026-12-06 14:31', color: 'var(--fg)' },
+],
+licenses: [
+{ name: 'Mihomo', license: 'GPL-3.0', note: '作为未修改的独立程序随客户端分发。对应源码：github.com/MetaCubeX/mihomo/tree/v1.19.34' },
+{ name: 'Lucide 图标', license: 'ISC', note: '界面图标' },
+{ name: '其他依赖', license: '—', note: '客户端使用的全部 Go 模块及其许可见“查看全部许可”' },
+],
+};
+}
+}
+</script>
+</body>
+</html>

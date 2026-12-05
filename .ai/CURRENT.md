@@ -1,8 +1,8 @@
 # 当前研发上下文
-当前功能：M3c 系统代理与平台层（feature `M3c`，产品经理 2026-12-05 批准；决定 1 经 macOS Runner 实测为不需要授权）。计划 `docs/plan/M3c-plan.md`；接口 `apps/desktop/port` 只增加 SystemProxy 部分；测试平台 `tests/e2e/client/stack.py`（客户端测试只在测试机 global-proxy@192.168.0.108 上运行，会记录并恢复 GNOME 全部代理设置；本机永远不运行修改系统代理的测试）。
-当前计划/基线：`.devkit/plan.json`，4 个任务：M3c-SP、M3c-CC（Codex），M3c-CI、M3c-RP（Claude）。Core 新增方法后 packages/clientcore 在 M3c-CC 完成前不能编译（预期）。提交前先 `git diff --cached --check`。
+当前功能：M3d 界面、集成与交付（feature `M3d`，产品经理 2026-12-05 批准计划与决定 1–6，并于同日确认设计稿）。计划 `docs/plan/M3d-plan.md`；界面规范 `docs/design/10-ui-ux.md` 第 2.2.1、3 节，设计源文件 `docs/design/client-v3/`；接口 `apps/desktop/port` 不改。测试平台 `tests/e2e/client/stack.py`：客户端测试只在测试机 global-proxy@192.168.0.108 上运行；`--desktop` 提供 GNOME 会话显示、`AINM_DESKTOP_BIN`（`--program` 指定模块的程序）与本次运行专用的凭据库服务 `AINM_SECRET_SERVICE`，运行后删除测试条目并核对凭据库条目列表。
+当前计划/基线：`.devkit/plan.json`，8 个任务：M3d-CF（Codex），M3d-TK、VM、UI、SH、PK、E2E、RP（Claude）。顺序上页面先于组装，后一个任务不改前一个任务的路径。提交前先 `git diff --cached --check`。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
-已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）、M3a（2711492，CI 47337399484）、M3b（1241f47，CI 47462015072）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
+已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）、M3a（2711492，CI 47337399484）、M3b（1241f47，CI 47462015072）、M3c（607662f）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
 审核口径：`docs/plan/REVIEW-STANDARD.md`。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。
@@ -21,7 +21,7 @@
   - 不带令牌访问 API 返回 404；错误令牌返回 401。
   - `GET /panel/api/server/getXrayVersion` 会访问 GitHub API，可能因限流返回 `success:false`，不要依赖它判断版本。
   - 代理入站端口需要另行用 `-p 127.0.0.1:<宿主端口>:<容器端口>` 映射，或让测试客户端与容器共用网络。
-- 本机没有 Xvfb，但可以打开真实窗口（MyGo 以 CPU 渲染，llvmpipe），也能创建系统托盘图标；真实窗口测试在本机应真实运行。
+- 本机没有 Xvfb，但可以打开真实窗口（MyGo 以 CPU 渲染，llvmpipe）。自 M3 起（M3 计划第 4 节、M3d 决定 3）本机**不再**运行开窗口、托盘或凭据库的测试：这类测试放在 `desktop` 构建标签下，只经 `stack.py --desktop` 在测试机运行（测试机 GNOME 46 Wayland，2026-12-05 实测可开真实窗口、创建托盘、读写 Secret Service）。
 - M0 范围说明：arm64 内核的实机执行、不同系统用户对控制 socket 的真实访问尝试、macOS/Windows 上的控制通道权限，均不在 M0-MH 的验收条件内（本机为 linux/amd64 单用户环境），由 M0-RP 在能力矩阵中列为未验证项，留待原生 Runner 或真机验证。
 - 审核输出格式提示：独立审核的最终输出必须是不带 Markdown 代码围栏的纯 JSON，否则 DevKit 无法解析。
 - M1 后端依赖已预先下载到本机 Go 模块缓存（gin v1.12.0、pgx v5.13.0、x/crypto v0.59.0、pquerna/otp v1.5.0、google/uuid v1.6.0，及其间接依赖）。Codex 沙箱内解析依赖用 `GOFLAGS=-mod=mod GOPROXY=off`，已实测可从缓存离线解析并构建。

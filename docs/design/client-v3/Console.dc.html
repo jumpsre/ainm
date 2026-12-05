@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>客户端控制台</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#0C1330;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--cyan:#22D3EE;--violet:#A78BFA;--green:#34E3A0;--green2:#12B8A6;--gray:#7C879F;--gray2:#4A5470;--grid:rgba(120,140,255,0.07);--glow-on:rgba(52,227,160,0.30);--glow-warn:rgba(255,197,61,0.26);--glow-danger:rgba(255,107,129,0.26);--glow-busy:rgba(34,211,238,0.22);--disc:#0A1026;--nav:#080D20;--menu:#111A3A;--card:#16204A;--card-fg:#EAF0FF;--card-muted:#A9B4D6;--ring:#DCE3F7;--ok:#22C77A;--warn:#FFC53D;--warn-ink:#3D2C00;--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10);--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--neutral-bg:rgba(148,163,255,0.08);--field:#0A1026;--overlay:rgba(3,6,18,0.66)}
+.t-light{--bg:#EEF3FF;--bg2:#E3EBFF;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--cyan:#0891B2;--violet:#6D4AE0;--green:#0B8A5A;--green2:#0E9F9A;--gray:#8B95AC;--gray2:#B4BCCE;--grid:rgba(60,90,200,0.07);--glow-on:rgba(11,138,90,0.24);--glow-warn:rgba(245,179,1,0.24);--glow-danger:rgba(200,40,63,0.18);--glow-busy:rgba(8,145,178,0.18);--disc:#FFFFFF;--nav:rgba(255,255,255,0.72);--menu:#FFFFFF;--card:#FFFFFF;--card-fg:#0E1736;--card-muted:#4A5880;--ring:#14181F;--ok:#12A150;--warn:#F5B301;--warn-ink:#3D2C00;--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14);--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--neutral-bg:rgba(60,90,200,0.06);--field:#F6F8FF;--overlay:rgba(14,23,54,0.38)}
+.app{background:radial-gradient(900px 520px at 34% 40%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.ring-on{background:conic-gradient(from 200deg,var(--green),var(--green2),var(--cyan),var(--green));box-shadow:0 0 0 10px var(--panel),0 0 64px 8px var(--glow-on)}
+.ring-off{background:conic-gradient(from 200deg,var(--gray),var(--gray2),var(--gray));box-shadow:0 0 0 10px var(--panel)}
+.ring-busy{background:conic-gradient(var(--cyan) 0 50%,var(--gray2) 50% 100%);box-shadow:0 0 0 10px var(--panel),0 0 48px 4px var(--glow-busy)}
+.ring-warn{background:conic-gradient(from 200deg,var(--warn),#F59E0B,var(--warn));box-shadow:0 0 0 10px var(--panel),0 0 0 22px var(--glow-warn),0 0 64px 8px var(--glow-warn)}
+.ring-danger{background:conic-gradient(from 200deg,var(--danger),#E11D48,var(--danger));box-shadow:0 0 0 10px var(--panel),0 0 48px 4px var(--glow-danger)}
+.bar{background:linear-gradient(90deg,var(--green),var(--green2),var(--cyan))}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="position: relative; width: {{w}}px; height: {{h}}px; box-sizing: border-box; display: flex; flex-direction: column; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 16px; height: 56px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--line); box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 13px">
+<span style="width: 8px; height: 8px; border-radius: 9999px; background: {{pillColor}}"></span>
+<span>{{protection}}</span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; color: var(--muted)">
+<span class="mono" style="color: {{headerIpColor}}; font-weight: 600">{{headerIp}}</span>
+<span>{{headerPlace}}</span>
+</div>
+<div style="flex-grow: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">
+<span class="bar" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: #FFFFFF; font-size: 12px; font-weight: 700">示</span>
+<span>示例用户</span>
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+</button>
+</header>
+
+<sc-if value="{{ hasBanner }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; align-items: center; gap: 12px; min-height: 44px; flex-shrink: 0; padding: 8px 20px; box-sizing: border-box; background: {{bannerBg}}; border-bottom: 1px solid {{bannerLine}}; font-size: 13px">
+<sc-if value="{{ bannerIsWarn }}" hint-placeholder-val="{{ false }}">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" style="flex-shrink: 0"><path d="M12 2.500l10.500 18.500H1.500L12 2.500z" fill="var(--warn)"></path><path d="M12 9.500v5" stroke="var(--warn-ink)" stroke-width="2.200" stroke-linecap="round"></path><circle cx="12" cy="17.600" r="1.200" fill="var(--warn-ink)"></circle></svg>
+</sc-if>
+<sc-if value="{{ bannerIsDanger }}" hint-placeholder-val="{{ false }}">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><circle cx="12" cy="12" r="9"></circle><path d="M15 9l-6 6"></path><path d="M9 9l6 6"></path></svg>
+</sc-if>
+<sc-if value="{{ bannerIsNeutral }}" hint-placeholder-val="{{ false }}">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="M3 3l18 18"></path><path d="M8.500 8.500A5 5 0 007 12a4 4 0 00-1 7.900h11"></path><path d="M10.500 5.200A6 6 0 0118 10a4 4 0 012.700 6.900"></path></svg>
+</sc-if>
+<span style="flex-grow: 1; line-height: 1.5"><span style="font-weight: 600">{{bannerTitle}}</span> <span style="color: var(--muted)">{{bannerText}}</span></span>
+<button style="flex-shrink: 0; height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 13px; cursor: pointer">{{bannerAction}}</button>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-grow: 1; min-height: 0">
+
+<nav aria-label="主导航" style="display: flex; flex-direction: column; gap: 4px; width: {{navW}}px; flex-shrink: 0; padding: 16px 12px; background: var(--nav); border-right: 1px solid var(--line); box-sizing: border-box">
+<a href="#" aria-label="控制台" style="position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 {{navPad}}px; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); color: var(--fg); font-weight: 600; text-decoration: none">
+<span class="bar" style="position: absolute; left: -1px; top: 10px; width: 3px; height: 24px; border-radius: 3px"></span>
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="M12 3v9"></path><path d="M6.300 6.300a8 8 0 1011.400 0"></path></svg><sc-if value="{{ wide }}" hint-placeholder-val="{{ true }}"><span>控制台</span></sc-if></a>
+<a href="#" aria-label="诊断" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 {{navPad}}px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><sc-if value="{{ wide }}" hint-placeholder-val="{{ true }}"><span>诊断</span></sc-if></a>
+<a href="#" aria-label="流量" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 {{navPad}}px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M21 20H3"></path></svg><sc-if value="{{ wide }}" hint-placeholder-val="{{ true }}"><span>流量</span></sc-if></a>
+<div style="flex-grow: 1"></div>
+<a href="#" aria-label="日志" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 {{navPad}}px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="M6 4h9l4 4v12H6z"></path><path d="M9 12h7"></path><path d="M9 16h7"></path></svg><sc-if value="{{ wide }}" hint-placeholder-val="{{ true }}"><span>日志</span></sc-if></a>
+<a href="#" aria-label="设置" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 {{navPad}}px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"></path></svg><sc-if value="{{ wide }}" hint-placeholder-val="{{ true }}"><span>设置</span></sc-if></a>
+</nav>
+
+<main style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0">
+<section style="display: flex; align-items: flex-start; justify-content: center; gap: {{colGap}}px; flex-grow: 1; padding: {{topPad}}px 24px 0">
+
+<div style="display: flex; flex-direction: column; align-items: center; gap: 14px; width: {{leftW}}px">
+<div class="{{ringClass}}" style="display: flex; align-items: center; justify-content: center; width: {{ringSize}}px; height: {{ringSize}}px; border-radius: 9999px">
+<button aria-disabled="{{buttonDisabled}}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: {{discSize}}px; height: {{discSize}}px; border-radius: 9999px; border: 0; background: var(--disc); color: {{buttonInk}}; cursor: pointer">
+<svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="{{stateColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"></path><path d="M6.300 6.300a8 8 0 1011.400 0"></path></svg>
+<span style="font-size: 19px; font-weight: 700; letter-spacing: 2px">{{buttonLabel}}</span>
+</button>
+</div>
+
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: {{stateColor}}">
+<span style="width: 8px; height: 8px; border-radius: 9999px; background: {{stateColor}}"></span>
+<span>{{statusText}}</span>
+<span class="mono" style="color: var(--muted); font-weight: 400">{{duration}}</span>
+</div>
+<span style="font-size: 13px; color: var(--muted); text-align: center; line-height: 1.5">{{statusSub}}</span>
+</div>
+
+<button aria-haspopup="listbox" style="display: flex; align-items: center; gap: 12px; width: {{leftW}}px; height: 56px; padding: 0 16px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); cursor: pointer; text-align: left; opacity: {{selectorOpacity}}">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{stateColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3c3 3.300 3 14.700 0 18"></path><path d="M12 3c-3 3.300-3 14.700 0 18"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1; min-width: 0">
+<span style="font-size: 15px; font-weight: 600">{{nodeLabel}}</span>
+<span class="mono" style="font-size: 12px; color: var(--muted)">{{nodeSub}}</span>
+</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+</button>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 14px; width: {{rightW}}px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; letter-spacing: 2px; color: var(--muted)">{{ipCaption}}</span>
+<span class="mono" style="font-size: {{ipSize}}px; font-weight: 700; line-height: 1.1; color: {{ipColor}}">{{ipShown}}</span>
+<div style="display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px">
+<span style="padding: 2px 10px; border-radius: 9999px; border: 1px solid var(--violet); color: var(--violet); font-size: 12px; font-weight: 600">专属</span>
+<span style="color: {{ipNoteColor}}">{{ipNote}}</span>
+</div>
+</div>
+
+<sc-if value="{{ showMetrics }}" hint-placeholder-val="{{ true }}">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)"><span style="font-size: 12px; color: var(--muted)">延迟</span><span class="mono" style="font-size: 20px; font-weight: 700; color: {{mA}}">{{latency}} <span style="font-size: 12px; font-weight: 400; color: var(--muted)">ms</span></span></div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)"><span style="font-size: 12px; color: var(--muted)">上行</span><span class="mono" style="font-size: 20px; font-weight: 700; color: {{mB}}">{{up}} <span style="font-size: 12px; font-weight: 400; color: var(--muted)">MB/s</span></span></div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)"><span style="font-size: 12px; color: var(--muted)">下行</span><span class="mono" style="font-size: 20px; font-weight: 700; color: {{mC}}">{{down}} <span style="font-size: 12px; font-weight: 400; color: var(--muted)">MB/s</span></span></div>
+</div>
+
+<div style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 13px">
+<span style="color: var(--muted)">本机端口</span>
+<span class="mono" style="font-weight: 600; color: {{portColor}}">{{port}}</span>
+<span style="width: 1px; height: 16px; background: var(--line)"></span>
+<span style="color: var(--muted)">系统代理</span>
+<span style="display: flex; align-items: center; gap: 6px; color: {{spColor}}; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 9999px; background: {{spColor}}"></span>{{spText}}</span>
+<span style="flex-grow: 1"></span>
+<button style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 12px; cursor: pointer">命令行代理</button>
+</div>
+
+<sc-if value="{{ showChart }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px; height: 112px; box-sizing: border-box; padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)">
+<div style="display: flex; align-items: center; font-size: 12px; color: var(--muted)"><span>最近 60 秒</span><span style="margin-left: auto; display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 2px; background: var(--cyan)"></span>下行<span style="width: 10px; height: 2px; margin-left: 8px; background: var(--violet)"></span>上行</span></div>
+<sc-if value="{{ hasRates }}" hint-placeholder-val="{{ true }}">
+<svg role="img" aria-label="最近 60 秒的上下行速率曲线" width="100%" height="64" viewBox="0 0 394 64" preserveAspectRatio="none" fill="none">
+<path d="{{chartFill}}" fill="var(--cyan)" fill-opacity="0.160"></path>
+<path d="{{chartDown}}" stroke="var(--cyan)" stroke-width="2" stroke-linejoin="round"></path>
+<path d="{{chartUp}}" stroke="var(--violet)" stroke-width="2" stroke-linejoin="round"></path>
+</svg>
+</sc-if>
+<sc-if value="{{ noRates }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: center; flex-grow: 1; color: var(--muted); font-size: 13px">连接后显示实时速率</div>
+</sc-if>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{ showSteps }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)">
+<span style="font-size: 12px; color: var(--muted); padding-bottom: 6px">连接步骤</span>
+<sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 12px; height: 36px">
+<sc-if value="{{ s.done }}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px; background: var(--ok)"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></span></sc-if>
+<sc-if value="{{ s.now }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="var(--gray2)" stroke-width="3"></circle><path d="M12 3a9 9 0 019 9" stroke="var(--cyan)" stroke-width="3" stroke-linecap="round"></path></svg></sc-if>
+<sc-if value="{{ s.todo }}" hint-placeholder-val="{{ true }}"><span style="width: 14px; height: 14px; margin: 0 3px; border-radius: 9999px; border: 2px solid var(--gray2)"></span></sc-if>
+<span style="flex-grow: 1; font-weight: {{s.weight}}; color: {{s.color}}">{{ s.label }}</span>
+<span class="mono" style="font-size: 12px; color: var(--muted)">{{ s.note }}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{ showProblem }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: {{problemBg}}; border: 1px solid {{problemLine}}">
+<span style="font-size: 16px; font-weight: 700">{{problemTitle}}</span>
+<span style="color: var(--muted); line-height: 1.6">{{problemText}}</span>
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+<sc-for list="{{ problemFacts }}" as="f" hint-placeholder-count="2">
+<div style="display: flex; gap: 12px"><span style="width: 84px; color: var(--muted)">{{ f.k }}</span><span class="mono">{{ f.v }}</span></div>
+</sc-for>
+</div>
+<div style="display: flex; gap: 16px; font-size: 13px"><a href="#" style="color: var(--cyan); text-decoration: none">查看诊断</a><a href="#" style="color: var(--cyan); text-decoration: none">查看日志</a></div>
+</div>
+</sc-if>
+</div>
+
+</section>
+
+<section aria-label="诊断摘要" style="display: grid; grid-template-columns: repeat({{cardCols}}, minmax(0, 1fr)); gap: 12px; padding: 14px 20px 20px">
+<sc-for list="{{ checks }}" as="check" hint-placeholder-count="6">
+<a href="#" style="display: flex; flex-direction: column; gap: 6px; padding: {{cardPad}}px 14px; border-radius: 14px; background: var(--card); color: var(--card-fg); text-decoration: none">
+<span style="font-size: 12px; color: var(--card-muted)">{{ check.name }}</span>
+<span style="display: flex; align-items: center; gap: 8px; font-weight: 700">
+<sc-if value="{{ check.isPass }}" hint-placeholder-val="{{ true }}"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px; background: var(--ok)"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></span></sc-if>
+<sc-if value="{{ check.isFail }}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px; background: var(--danger)"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7L7 17"></path><path d="M7 7l10 10"></path></svg></span></sc-if>
+<sc-if value="{{ check.isNone }}" hint-placeholder-val="{{ false }}"><span style="width: 14px; height: 14px; border-radius: 9999px; border: 3px solid var(--ring)"></span></sc-if>
+<sc-if value="{{ check.isSoon }}" hint-placeholder-val="{{ false }}"><span style="width: 14px; height: 14px; border-radius: 9999px; border: 2px dashed var(--card-muted)"></span></sc-if>
+<span style="color: {{check.color}}">{{ check.status }}</span>
+</span>
+<span style="font-size: 12px; color: var(--card-muted)">{{ check.note }}</span>
+</a>
+</sc-for>
+</section>
+</main>
+</div>
+
+<sc-if value="{{ showSwitch }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--overlay)">
+<div role="dialog" aria-modal="true" aria-labelledby="sw-title" style="display: flex; flex-direction: column; gap: 16px; width: 520px; padding: 28px; box-sizing: border-box; border-radius: 16px; background: var(--menu); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(3,8,30,0.45)">
+<span id="sw-title" style="font-size: 18px; font-weight: 700">切换出口 IP？</span>
+<span style="line-height: 1.6; color: var(--muted)">将从「美西住宅专线 01」切换到「东京机房 02」，出口 IP 会改变，正在进行的连接会中断。切换后会重新检测出口。</span>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--field); border: 1px solid var(--line); font-size: 13px">
+<sc-for list="{{ target }}" as="t" hint-placeholder-count="6">
+<div style="display: flex; gap: 12px"><span style="width: 84px; flex-shrink: 0; color: var(--muted)">{{ t.k }}</span><span class="mono">{{ t.v }}</span></div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: flex-end; gap: 12px">
+<button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">取消</button>
+<button type="button" class="bar" style="height: 44px; padding: 0 24px; border-radius: 10px; border: 0; color: #04201A; font-size: 14px; font-weight: 700; cursor: pointer">切换</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ showEnv }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--overlay)">
+<div role="dialog" aria-modal="true" aria-labelledby="env-title" style="display: flex; flex-direction: column; gap: 16px; width: 600px; padding: 28px; box-sizing: border-box; border-radius: 16px; background: var(--menu); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(3,8,30,0.45)">
+<span id="env-title" style="font-size: 18px; font-weight: 700">命令行工具的代理</span>
+<span style="line-height: 1.6; color: var(--muted)">Claude Code、Codex 等命令行工具不读取系统代理。在终端中执行下面的命令，再在同一个终端里启动它们。</span>
+<div role="tablist" style="display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--field); border: 1px solid var(--line); align-self: flex-start">
+<button role="tab" aria-selected="true" style="height: 32px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--panel-strong); color: var(--fg); font-size: 13px; font-weight: 600; cursor: pointer">macOS / Linux</button>
+<button role="tab" aria-selected="false" style="height: 32px; padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer">Windows PowerShell</button>
+</div>
+<pre class="mono" style="margin: 0; padding: 16px; border-radius: 12px; background: var(--field); border: 1px solid var(--line); font-size: 13px; line-height: 1.8; white-space: pre-wrap">export HTTPS_PROXY=http://127.0.0.1:7890
+export HTTP_PROXY=http://127.0.0.1:7890
+export ALL_PROXY=socks5://127.0.0.1:7890
+export NO_PROXY=localhost,127.0.0.1,::1</pre>
+<span style="font-size: 12px; color: var(--muted); line-height: 1.5">端口在每次连接时选定，断开后失效；重新连接后请再次复制。</span>
+<div style="display: flex; justify-content: flex-end; gap: 12px">
+<button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">关闭</button>
+<button type="button" class="bar" style="height: 44px; padding: 0 24px; border-radius: 10px; border: 0; color: #04201A; font-size: 14px; font-weight: 700; cursor: pointer">复制</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"state":{"editor":"enum","options":["disconnected","connecting","connected","disconnecting","reconnecting","failed","config_invalid"],"default":"connected"},"banner":{"editor":"enum","options":["none","offline","mismatch","sysproxy_failed","sysproxy_changed","revoked"],"default":"none"},"dialog":{"editor":"enum","options":["none","switch","env"],"default":"none"},"narrow":{"editor":"boolean","default":false},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const state = this.props.state ?? 'connected';
+const banner = this.props.banner ?? 'none';
+const dialog = this.props.dialog ?? 'none';
+const narrow = this.props.narrow ?? false;
+const live = state === 'connected' || state === 'reconnecting';
+const mismatch = banner === 'mismatch';
+const revoked = banner === 'revoked';
+
+const S = {
+disconnected: { ring: 'ring-off', color: 'var(--gray)', btn: '连接', text: '未连接', sub: '将使用下方选择的出口 IP' },
+connecting: { ring: 'ring-busy', color: 'var(--cyan)', btn: '取消', text: '正在连接', sub: '第 2/4 步 · 启动内核' },
+connected: { ring: 'ring-on', color: 'var(--green)', btn: '断开', text: '已连接', dur: '00:42:17', sub: '' },
+disconnecting: { ring: 'ring-off', color: 'var(--gray)', btn: '断开中', text: '正在断开', sub: '正在恢复系统代理…', disabled: true },
+reconnecting: { ring: 'ring-warn', color: 'var(--warn-fg)', btn: '停止重连', text: '正在重连', sub: '第 3 次 · 内核意外退出 · 4 秒后重试\n出口 IP 不会自动切换到其他节点' },
+failed: { ring: 'ring-danger', color: 'var(--danger)', btn: '重试', text: '连接失败', sub: '无法连接到节点' },
+config_invalid: { ring: 'ring-warn', color: 'var(--warn-fg)', btn: '刷新配置', text: '配置已失效', sub: '离线授权已到期' },
+}[state];
+
+const B = {
+offline: { kind: 'neutral', bg: 'var(--neutral-bg)', line: 'var(--line)', title: '离线', text: '无法连接管理服务器 · 最近同步 12 分钟前 · 离线授权还剩 23 小时', action: '立即刷新' },
+mismatch: { kind: 'danger', bg: 'var(--danger-bg)', line: 'var(--danger)', title: '出口与预期不一致。', text: '实测出口 198.51.100.7，预期 203.0.113.10。在问题解决前请不要使用 AI 应用。', action: '重新检测' },
+sysproxy_failed: { kind: 'warn', bg: 'var(--warn-bg)', line: 'var(--warn)', title: '系统代理设置失败。', text: '未找到 dconf 命令（GNOME 需要安装 dconf-cli）。浏览器不会经过代理；命令行工具可使用代理环境变量。', action: '重试' },
+sysproxy_changed: { kind: 'warn', bg: 'var(--warn-bg)', line: 'var(--warn)', title: '系统代理已被其他程序修改。', text: '本程序不会覆盖它，断开时也不会改回这一项。', action: '重新设置' },
+revoked: { kind: 'danger', bg: 'var(--danger-bg)', line: 'var(--danger)', title: '「东京机房 02」已被管理员回收。', text: '已断开连接并恢复系统代理。请选择其他出口 IP 后重新连接。', action: '知道了' },
+}[banner];
+
+const protection = mismatch ? ['有风险', 'var(--danger)'] : state === 'connected' ? ['安全', 'var(--green)'] : state === 'reconnecting' ? ['未完成验证', 'var(--warn)'] : ['未检测', 'var(--gray)'];
+
+const mk = (name, kind, note) => ({ name, note, status: { pass: '通过', fail: '未通过', none: '未检测', soon: '即将提供' }[kind], color: kind === 'fail' ? 'var(--danger)' : kind === 'soon' ? 'var(--card-muted)' : 'var(--card-fg)', isPass: kind === 'pass', isFail: kind === 'fail', isNone: kind === 'none', isSoon: kind === 'soon' });
+const names = ['出口 IP', 'DNS', 'IPv6', '未预期直连'];
+const checks = live
+? [mismatch ? mk('出口 IP', 'fail', '实测 198.51.100.7') : mk('出口 IP', 'pass', '与预期出口一致'), mk('DNS', 'pass', '经内核解析'), mk('IPv6', 'pass', '已按策略关闭'), mk('未预期直连', 'pass', '没有发现'), mk('WebRTC', 'soon', '后续版本提供'), mk('时区', 'soon', '后续版本提供')]
+: names.map((n) => mk(n, 'none', state === 'connecting' ? '连接后自动检测' : '连接后检测')).concat([mk('WebRTC', 'soon', '后续版本提供'), mk('时区', 'soon', '后续版本提供')]);
+
+const step = (label, k, note) => ({ label, note, done: k === 'done', now: k === 'now', todo: k === 'todo', weight: k === 'now' ? 700 : 400, color: k === 'todo' ? 'var(--muted)' : 'var(--fg)' });
+const fill = 'M0 46 L24 40 L48 44 L72 30 L96 34 L120 20 L144 26 L168 14 L192 22 L216 12 L240 24 L264 18 L288 28 L312 16 L336 22 L360 10 L394 18 L394 64 L0 64 Z';
+const down = 'M0 46 L24 40 L48 44 L72 30 L96 34 L120 20 L144 26 L168 14 L192 22 L216 12 L240 24 L264 18 L288 28 L312 16 L336 22 L360 10 L394 18';
+const up = 'M0 58 L24 56 L48 57 L72 52 L96 54 L120 50 L144 53 L168 48 L192 51 L216 49 L240 52 L264 47 L288 51 L312 48 L336 50 L360 46 L394 49';
+const rDown = 'M0 30 L24 26 L48 32 L72 22 L96 28 L120 18 L144 24 L168 20 L192 26 L216 62 L240 63 L264 63 L288 63 L312 63 L336 63 L360 63 L394 63';
+const rFill = rDown + ' L394 64 L0 64 Z';
+const rUp = 'M0 56 L24 55 L48 57 L72 53 L96 55 L120 52 L144 54 L168 53 L192 55 L216 63 L240 63 L264 63 L288 63 L312 63 L336 63 L360 63 L394 63';
+
+const sp = banner === 'sysproxy_failed' ? ['设置失败', 'var(--warn-fg)'] : banner === 'sysproxy_changed' ? ['被其他程序修改', 'var(--warn-fg)'] : live ? ['已设置', 'var(--green)'] : ['未设置', 'var(--gray)'];
+
+return {
+themeClass: dark ? 't-dark' : 't-light',
+w: narrow ? 960 : 1200, h: narrow ? 640 : 760,
+wide: !narrow, navW: narrow ? 68 : 176, navPad: narrow ? 12 : 12,
+colGap: narrow ? 32 : 56, topPad: narrow ? 20 : (B ? 24 : 32), leftW: narrow ? 280 : 320, rightW: narrow ? 380 : 420,
+ringSize: narrow ? 168 : 200, discSize: narrow ? 152 : 182, ipSize: narrow ? 34 : 42,
+cardCols: narrow ? 3 : 6, cardPad: narrow ? 10 : 14,
+protection: protection[0], pillColor: protection[1],
+headerIp: live ? (mismatch ? '198.51.100.7' : '203.0.113.10') : '—',
+headerIpColor: mismatch ? 'var(--danger)' : 'var(--fg)',
+headerPlace: live ? (mismatch ? '与预期不符' : '美国 · 加利福尼亚 · 洛杉矶') : '当前未通过代理',
+hasBanner: !!B, bannerBg: B ? B.bg : '', bannerLine: B ? B.line : '', bannerTitle: B ? B.title : '', bannerText: B ? B.text : '', bannerAction: B ? B.action : '',
+bannerIsWarn: !!B && B.kind === 'warn', bannerIsDanger: !!B && B.kind === 'danger', bannerIsNeutral: !!B && B.kind === 'neutral',
+ringClass: S.ring, stateColor: S.color, buttonLabel: S.btn, buttonDisabled: S.disabled ? 'true' : 'false', buttonInk: S.disabled ? 'var(--muted)' : 'var(--fg)',
+statusText: S.text, duration: S.dur || '', statusSub: narrow ? S.sub.split('\n')[0] : S.sub.replace('\n', ' · '),
+selectorOpacity: (state === 'connecting' || state === 'disconnecting' || state === 'reconnecting') ? 0.55 : 1,
+nodeLabel: revoked ? '请选择出口 IP' : '美西住宅专线 01',
+nodeSub: revoked ? '还有 2 个可用' : '203.0.113.10 · 洛杉矶 · VLESS',
+ipCaption: live ? '当前出口 IP（实测）' : '将使用的出口 IP（预期）',
+ipShown: revoked ? '—' : (mismatch ? '198.51.100.7' : '203.0.113.10'),
+ipColor: mismatch ? 'var(--danger)' : live ? 'var(--fg)' : 'var(--gray)',
+ipNote: mismatch ? '与预期 203.0.113.10 不符' : state === 'connected' ? '与预期出口一致 · 检测于 14:32' : state === 'reconnecting' ? '上次检测与预期一致' : '连接后实测',
+ipNoteColor: mismatch ? 'var(--danger)' : 'var(--muted)',
+showMetrics: !(state === 'connecting' || state === 'failed' || state === 'config_invalid'),
+latency: state === 'connected' ? '86' : '—', up: state === 'connected' ? '1.2' : (state === 'reconnecting' ? '0.0' : '—'), down: state === 'connected' ? '8.4' : (state === 'reconnecting' ? '0.0' : '—'),
+mA: state === 'connected' ? 'var(--green)' : 'var(--gray)', mB: state === 'connected' ? 'var(--violet)' : 'var(--gray)', mC: state === 'connected' ? 'var(--cyan)' : 'var(--gray)',
+port: live ? '127.0.0.1:7890' : '—', portColor: live ? 'var(--fg)' : 'var(--gray)', spText: sp[0], spColor: sp[1],
+showChart: !narrow, hasRates: live, noRates: !live,
+chartFill: state === 'reconnecting' ? rFill : fill, chartDown: state === 'reconnecting' ? rDown : down, chartUp: state === 'reconnecting' ? rUp : up,
+showSteps: state === 'connecting',
+steps: [step('校验配置', 'done', '0.2 秒'), step('启动内核', 'now', '进行中'), step('建立连接', 'todo', ''), step('验证出口', 'todo', '')],
+showProblem: state === 'failed' || state === 'config_invalid',
+problemBg: state === 'failed' ? 'var(--danger-bg)' : 'var(--warn-bg)', problemLine: state === 'failed' ? 'var(--danger)' : 'var(--warn)',
+problemTitle: state === 'failed' ? '无法连接到节点' : '离线授权已到期',
+problemText: state === 'failed' ? '10 秒内未能经「美西住宅专线 01」建立连接。节点可能暂时不可用，或本机网络受限。出口 IP 不会自动切换，你可以重试或选择其他 IP。' : '超过 24 小时未能与管理服务器同步，配置已停止使用。连接网络后点“刷新配置”。',
+problemFacts: state === 'failed' ? [{ k: '错误代码', v: 'node_unreachable' }, { k: '时间', v: '14:31:52' }] : [{ k: '配置版本', v: 'v42' }, { k: '授权到期', v: '2026-12-04 18:00' }, { k: '最近同步', v: '2026-12-03 18:00' }],
+showSwitch: dialog === 'switch', showEnv: dialog === 'env',
+target: [{ k: '出口 IP', v: '198.51.100.44（IPv4）' }, { k: '地区', v: '日本 · 东京都 · 东京' }, { k: 'ASN / 运营商', v: 'AS64501 · 示例网络' }, { k: '类型', v: '机房' }, { k: '协议', v: 'VLESS · TCP · REALITY' }, { k: '到期', v: '2027-06-30' }],
+checks,
+};
+}
+}
+</script>
+</body>
+</html>

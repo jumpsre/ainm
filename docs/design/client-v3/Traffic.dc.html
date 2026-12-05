@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>流量</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#0C1330;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--cyan:#22D3EE;--violet:#A78BFA;--green:#34E3A0;--green2:#12B8A6;--gray:#7C879F;--gray2:#4A5470;--grid:rgba(120,140,255,0.07);--nav:#080D20;--menu:#111A3A;--card:#16204A;--ok:#22C77A;--warn:#FFC53D;--warn-ink:#3D2C00;--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10);--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--ok-bg:rgba(52,227,160,0.10);--field:#0A1026;--row:rgba(148,163,255,0.04);--overlay:rgba(3,6,18,0.66)}
+.t-light{--bg:#EEF3FF;--bg2:#E3EBFF;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--cyan:#0891B2;--violet:#6D4AE0;--green:#0B8A5A;--green2:#0E9F9A;--gray:#8B95AC;--gray2:#B4BCCE;--grid:rgba(60,90,200,0.07);--nav:rgba(255,255,255,0.72);--menu:#FFFFFF;--card:#FFFFFF;--ok:#12A150;--warn:#F5B301;--warn-ink:#3D2C00;--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14);--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--ok-bg:rgba(11,138,90,0.08);--field:#F6F8FF;--row:rgba(60,90,200,0.03);--overlay:rgba(14,23,54,0.38)}
+.app{background:radial-gradient(900px 520px at 34% 30%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.bar{background:linear-gradient(90deg,var(--green),var(--green2),var(--cyan))}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="position: relative; width: 1200px; height: 760px; box-sizing: border-box; display: flex; flex-direction: column; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+<header style="display: flex; align-items: center; gap: 16px; height: 56px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--line); box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; background: {{pillColor}}"></span><span>{{pillText}}</span></div>
+<div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><span class="mono" style="color: var(--fg); font-weight: 600">203.0.113.10</span><span>美国 · 加利福尼亚 · 洛杉矶</span></div>
+<div style="flex-grow: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--fg); font-size: 14px; cursor: pointer"><span class="bar" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: #FFFFFF; font-size: 12px; font-weight: 700">示</span><span>示例用户</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>
+</header>
+<div style="display: flex; flex-grow: 1; min-height: 0">
+<nav aria-label="主导航" style="display: flex; flex-direction: column; gap: 4px; width: 176px; flex-shrink: 0; padding: 16px 12px; background: var(--nav); border-right: 1px solid var(--line); box-sizing: border-box">
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"></path><path d="M6.300 6.300a8 8 0 1011.400 0"></path></svg>控制台</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>诊断</a>
+<a href="#" aria-current="page" style="position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); color: var(--fg); font-weight: 600; text-decoration: none"><span class="bar" style="position: absolute; left: -1px; top: 10px; width: 3px; height: 24px; border-radius: 3px"></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M21 20H3"></path></svg>流量</a>
+<div style="flex-grow: 1"></div>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9l4 4v12H6z"></path><path d="M9 12h7"></path><path d="M9 16h7"></path></svg>日志</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"></path></svg>设置</a>
+</nav>
+<main style="display: flex; flex-direction: column; gap: 16px; flex-grow: 1; min-width: 0; padding: 20px 24px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-size: 20px; font-weight: 700">流量</span>
+<span style="color: var(--muted); font-size: 13px">本次连接 00:42:17 · 美西住宅专线 01</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ stats }}" as="s" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)"><span style="font-size: 12px; color: var(--muted)">{{ s.k }}</span><span class="mono" style="font-size: 20px; font-weight: 700; color: {{ s.color }}">{{ s.v }} <span style="font-size: 12px; font-weight: 400; color: var(--muted)">{{ s.unit }}</span></span></div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; height: 168px; flex-shrink: 0; box-sizing: border-box; padding: 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line)">
+<div style="display: flex; align-items: center; font-size: 12px; color: var(--muted)"><span>最近 60 秒 · 每秒一个读数</span><span style="margin-left: auto; display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 2px; background: var(--cyan)"></span>下行<span style="width: 10px; height: 2px; margin-left: 8px; background: var(--violet)"></span>上行</span></div>
+<svg role="img" aria-label="最近 60 秒的上下行速率曲线" width="100%" height="112" viewBox="0 0 940 112" preserveAspectRatio="none" fill="none">
+<path d="M0 84 L40 76 L80 80 L120 58 L160 64 L200 40 L240 50 L280 30 L320 42 L360 24 L400 44 L440 36 L480 52 L520 30 L560 40 L600 20 L640 34 L680 26 L720 46 L760 32 L800 38 L840 22 L880 30 L940 28 L940 112 L0 112 Z" fill="var(--cyan)" fill-opacity="0.140"></path>
+<path d="M0 84 L40 76 L80 80 L120 58 L160 64 L200 40 L240 50 L280 30 L320 42 L360 24 L400 44 L440 36 L480 52 L520 30 L560 40 L600 20 L640 34 L680 26 L720 46 L760 32 L800 38 L840 22 L880 30 L940 28" stroke="var(--cyan)" stroke-width="2" stroke-linejoin="round"></path>
+<path d="M0 102 L40 100 L80 101 L120 96 L160 98 L200 92 L240 95 L280 90 L320 94 L360 91 L400 95 L440 92 L480 97 L520 92 L560 94 L600 89 L640 93 L680 90 L720 96 L760 92 L800 93 L840 88 L880 91 L940 90" stroke="var(--violet)" stroke-width="2" stroke-linejoin="round"></path>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="font-weight: 700">活跃连接</span><span style="color: var(--muted); font-size: 13px">目标只显示主机名与端口，不记录访问内容</span>
+<span style="flex-grow: 1"></span>
+<button style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-strong); color: var(--fg); font-size: 13px; cursor: pointer">关闭全部连接</button>
+</div>
+<div style="display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; font-size: 13px">
+<div style="display: grid; grid-template-columns: 2.2fr 0.6fr 1.6fr 1.8fr 0.9fr 0.9fr 0.8fr; gap: 12px; padding: 10px 16px; background: var(--panel-strong); color: var(--muted); font-size: 12px"><span>目标</span><span>网络</span><span>出站</span><span>规则</span><span>已上传</span><span>已下载</span><span>时长</span></div>
+<sc-for list="{{ conns }}" as="c" hint-placeholder-count="6">
+<div style="display: grid; grid-template-columns: 2.2fr 0.6fr 1.6fr 1.8fr 0.9fr 0.9fr 0.8fr; gap: 12px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--line); background: {{ c.bg }}">
+<span class="mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ c.host }}</span>
+<span class="mono" style="color: var(--muted)">{{ c.net }}</span>
+<span style="display: flex; align-items: center; gap: 6px; color: {{ c.outColor }}; font-weight: {{ c.outWeight }}"><span style="width: 6px; height: 6px; flex-shrink: 0; border-radius: 9999px; background: {{ c.outColor }}"></span>{{ c.out }}</span>
+<span class="mono" style="color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ c.rule }}</span>
+<span class="mono">{{ c.up }}</span><span class="mono">{{ c.down }}</span><span class="mono" style="color: var(--muted)">{{ c.dur }}</span>
+</div>
+</sc-for>
+</div>
+</main>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const c = (host, net, out, kind, rule, up, down, dur) => ({ host, net, out, rule, up, down, dur, outColor: kind === 'bad' ? 'var(--danger)' : kind === 'direct' ? 'var(--muted)' : 'var(--green)', outWeight: kind === 'bad' ? 700 : 400, bg: kind === 'bad' ? 'var(--danger-bg)' : 'transparent' });
+return {
+themeClass: dark ? 't-dark' : 't-light', pillText: '安全', pillColor: 'var(--green)',
+stats: [{ k: '上行', v: '1.2', unit: 'MB/s', color: 'var(--violet)' }, { k: '下行', v: '8.4', unit: 'MB/s', color: 'var(--cyan)' }, { k: '本次已上传', v: '182', unit: 'MB', color: 'var(--fg)' }, { k: '本次已下载', v: '1.4', unit: 'GB', color: 'var(--fg)' }, { k: '活跃连接', v: '23', unit: '条', color: 'var(--fg)' }],
+conns: [
+c('claude.ai:443', 'tcp', '美西住宅专线 01', 'proxy', 'MATCH', '2.1 MB', '48.6 MB', '12:04'),
+c('api.anthropic.com:443', 'tcp', '美西住宅专线 01', 'proxy', 'MATCH', '640 KB', '3.2 MB', '03:51'),
+c('chatgpt.com:443', 'tcp', '美西住宅专线 01', 'proxy', 'MATCH', '310 KB', '9.8 MB', '01:17'),
+c('telemetry.example.net:443', 'tcp', '直连 · 未预期', 'bad', 'MATCH', '12 KB', '4 KB', '00:22'),
+c('ainm.example.com:443', 'tcp', '直连 · 管理服务器', 'direct', 'DOMAIN,ainm.example.com', '18 KB', '41 KB', '42:10'),
+c('192.168.0.20:8080', 'tcp', '直连 · 局域网', 'direct', 'IP-CIDR,192.168.0.0/16', '5 KB', '7 KB', '08:33'),
+],
+};
+}
+}
+</script>
+</body>
+</html>

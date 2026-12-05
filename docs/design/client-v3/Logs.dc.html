@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>日志</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.t-dark{--bg:#070B1A;--bg2:#0C1330;--panel:rgba(148,163,255,0.06);--panel-strong:rgba(148,163,255,0.10);--line:rgba(148,163,255,0.16);--fg:#EAF0FF;--muted:#9AA6C8;--cyan:#22D3EE;--violet:#A78BFA;--green:#34E3A0;--green2:#12B8A6;--gray:#7C879F;--gray2:#4A5470;--grid:rgba(120,140,255,0.07);--nav:#080D20;--menu:#111A3A;--card:#16204A;--ok:#22C77A;--warn:#FFC53D;--warn-ink:#3D2C00;--warn-fg:#FFC53D;--warn-bg:rgba(255,197,61,0.10);--danger:#FF6B81;--danger-bg:rgba(255,107,129,0.10);--ok-bg:rgba(52,227,160,0.10);--field:#0A1026;--row:rgba(148,163,255,0.04);--overlay:rgba(3,6,18,0.66)}
+.t-light{--bg:#EEF3FF;--bg2:#E3EBFF;--panel:rgba(255,255,255,0.78);--panel-strong:#FFFFFF;--line:rgba(60,90,200,0.16);--fg:#0E1736;--muted:#4A5880;--cyan:#0891B2;--violet:#6D4AE0;--green:#0B8A5A;--green2:#0E9F9A;--gray:#8B95AC;--gray2:#B4BCCE;--grid:rgba(60,90,200,0.07);--nav:rgba(255,255,255,0.72);--menu:#FFFFFF;--card:#FFFFFF;--ok:#12A150;--warn:#F5B301;--warn-ink:#3D2C00;--warn-fg:#8A5A00;--warn-bg:rgba(245,179,1,0.14);--danger:#C8283F;--danger-bg:rgba(200,40,63,0.07);--ok-bg:rgba(11,138,90,0.08);--field:#F6F8FF;--row:rgba(60,90,200,0.03);--overlay:rgba(14,23,54,0.38)}
+.app{background:radial-gradient(900px 520px at 34% 30%,var(--bg2),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+.bar{background:linear-gradient(90deg,var(--green),var(--green2),var(--cyan))}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="position: relative; width: 1200px; height: 760px; box-sizing: border-box; display: flex; flex-direction: column; color: var(--fg); font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+<header style="display: flex; align-items: center; gap: 16px; height: 56px; flex-shrink: 0; padding: 0 20px; border-bottom: 1px solid var(--line); box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 9999px; background: {{pillColor}}"></span><span>{{pillText}}</span></div>
+<div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><span class="mono" style="color: var(--fg); font-weight: 600">203.0.113.10</span><span>美国 · 加利福尼亚 · 洛杉矶</span></div>
+<div style="flex-grow: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--fg); font-size: 14px; cursor: pointer"><span class="bar" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: #FFFFFF; font-size: 12px; font-weight: 700">示</span><span>示例用户</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button>
+</header>
+<div style="display: flex; flex-grow: 1; min-height: 0">
+<nav aria-label="主导航" style="display: flex; flex-direction: column; gap: 4px; width: 176px; flex-shrink: 0; padding: 16px 12px; background: var(--nav); border-right: 1px solid var(--line); box-sizing: border-box">
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"></path><path d="M6.300 6.300a8 8 0 1011.400 0"></path></svg>控制台</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>诊断</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M21 20H3"></path></svg>流量</a>
+<div style="flex-grow: 1"></div>
+<a href="#" aria-current="page" style="position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--panel-strong); border: 1px solid var(--line); color: var(--fg); font-weight: 600; text-decoration: none"><span class="bar" style="position: absolute; left: -1px; top: 10px; width: 3px; height: 24px; border-radius: 3px"></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9l4 4v12H6z"></path><path d="M9 12h7"></path><path d="M9 16h7"></path></svg>日志</a>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; color: var(--muted); text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"></path></svg>设置</a>
+</nav>
+<main style="display: flex; flex-direction: column; gap: 16px; flex-grow: 1; min-width: 0; padding: 20px 24px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-size: 20px; font-weight: 700">日志</span>
+<span style="flex-grow: 1"></span>
+<button class="bar" style="height: 40px; padding: 0 18px; border: 0; border-radius: 10px; color: #04201A; font-size: 14px; font-weight: 700; cursor: pointer">导出诊断报告</button>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<div role="tablist" aria-label="日志类型" style="display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--field); border: 1px solid var(--line)">
+<button role="tab" aria-selected="true" style="height: 34px; padding: 0 16px; border-radius: 8px; border: 0; background: var(--panel-strong); color: var(--fg); font-size: 13px; font-weight: 600; cursor: pointer">连接</button>
+<button role="tab" aria-selected="false" style="height: 34px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer">诊断</button>
+<button role="tab" aria-selected="false" style="height: 34px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer">应用</button>
+</div>
+<div role="radiogroup" aria-label="级别" style="display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted)">
+<span style="margin-right: 4px">级别</span>
+<button role="radio" aria-checked="true" style="height: 30px; padding: 0 12px; border-radius: 9999px; border: 1px solid var(--green); background: transparent; color: var(--fg); font-size: 13px; cursor: pointer">全部</button>
+<button role="radio" aria-checked="false" style="height: 30px; padding: 0 12px; border-radius: 9999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 13px; cursor: pointer">警告及以上</button>
+<button role="radio" aria-checked="false" style="height: 30px; padding: 0 12px; border-radius: 9999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 13px; cursor: pointer">仅错误</button>
+</div>
+<span style="flex-grow: 1"></span>
+<span style="font-size: 12px; color: var(--muted)">日志在保存前已脱敏</span>
+</div>
+<div style="display: flex; flex-direction: column; flex-grow: 1; min-height: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; font-size: 13px">
+<sc-for list="{{ logs }}" as="l" hint-placeholder-count="10">
+<div style="display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line); background: {{ l.bg }}">
+<span class="mono" style="width: 140px; flex-shrink: 0; color: var(--muted); font-size: 12px">{{ l.at }}</span>
+<span style="width: 44px; flex-shrink: 0; padding: 1px 0; border-radius: 4px; text-align: center; font-size: 11px; font-weight: 700; background: {{ l.levelBg }}; color: {{ l.levelColor }}">{{ l.level }}</span>
+<span style="line-height: 1.5">{{ l.msg }}</span>
+</div>
+</sc-for>
+<span style="flex-grow: 1"></span>
+<button style="height: 40px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--cyan); font-size: 13px; cursor: pointer">加载更早的记录</button>
+</div>
+</main>
+</div>
+<sc-if value="{{ showExport }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--overlay)">
+<div role="dialog" aria-modal="true" aria-labelledby="ex-title" style="display: flex; flex-direction: column; gap: 16px; width: 760px; padding: 28px; box-sizing: border-box; border-radius: 16px; background: var(--menu); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(3,8,30,0.45)">
+<span id="ex-title" style="font-size: 18px; font-weight: 700">导出诊断报告</span>
+<span style="color: var(--muted); line-height: 1.6">报告用于排查问题，可以发给管理员。保存前请先确认将包含的内容。</span>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--ok-bg); border: 1px solid var(--line); font-size: 13px">
+<span style="font-weight: 700">包含</span>
+<sc-for list="{{ includes }}" as="x" hint-placeholder-count="5"><span style="display: flex; gap: 8px; line-height: 1.5"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5 9-10"></path></svg>{{ x }}</span></sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--danger-bg); border: 1px solid var(--line); font-size: 13px">
+<span style="font-weight: 700">不包含</span>
+<sc-for list="{{ excludes }}" as="x" hint-placeholder-count="4"><span style="display: flex; gap: 8px; line-height: 1.5"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 3px"><path d="M17 7L7 17"></path><path d="M7 7l10 10"></path></svg>{{ x }}</span></sc-for>
+</div>
+</div>
+<pre class="mono" style="margin: 0; height: 150px; overflow: hidden; padding: 14px 16px; border-radius: 12px; background: var(--field); border: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre">{
+  "generated_at": "2026-12-05T14:36:02+08:00",
+  "client": { "version": "0.1.0", "os": "linux", "arch": "amd64" },
+  "kernel": "Mihomo v1.19.34",
+  "account": { "username": "demo-user", "device": "demo-laptop" },
+  "connection": { "state": "connected", "egress": "203.0.113.10", "matches": true },
+  "config": { "version": 42, "lease_expires_at": "2026-12-06T14:31:00+08:00" },
+  "logs": [ … 213 条，已脱敏 … ]</pre>
+<div style="display: flex; align-items: center; gap: 12px">
+<span class="mono" style="font-size: 12px; color: var(--muted)">ainm-report-20261205-1436.json</span>
+<span style="flex-grow: 1"></span>
+<button type="button" style="height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 14px; cursor: pointer">取消</button>
+<button type="button" class="bar" style="height: 44px; padding: 0 24px; border-radius: 10px; border: 0; color: #04201A; font-size: 14px; font-weight: 700; cursor: pointer">保存到文件…</button>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"exportOpen":{"editor":"boolean","default":false},"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = this.props.dark ?? true;
+const L = { info: ['信息', 'var(--panel-strong)', 'var(--muted)', 'transparent'], warning: ['警告', 'var(--warn-bg)', 'var(--warn-fg)', 'transparent'], error: ['错误', 'var(--danger-bg)', 'var(--danger)', 'var(--danger-bg)'] };
+const l = (at, lv, msg) => ({ at, msg, level: L[lv][0], levelBg: L[lv][1], levelColor: L[lv][2], bg: lv === 'error' ? 'var(--row)' : 'transparent' });
+return {
+themeClass: dark ? 't-dark' : 't-light', pillText: '安全', pillColor: 'var(--green)',
+showExport: this.props.exportOpen ?? false,
+logs: [
+l('12-05 14:31:58', 'info', '已连接：美西住宅专线 01，本机端口 127.0.0.1:7890'),
+l('12-05 14:31:58', 'info', '系统代理已设置（GNOME）'),
+l('12-05 14:31:57', 'info', '出口验证：203.0.113.10，与预期一致'),
+l('12-05 14:31:56', 'info', '内核已启动（Mihomo v1.19.34）'),
+l('12-05 14:31:56', 'info', '开始连接：校验配置 v42'),
+l('12-05 14:20:14', 'info', '重连成功，出口未变化'),
+l('12-05 14:20:10', 'warning', '正在重连（第 1 次）：内核意外退出'),
+l('12-05 13:05:40', 'error', '连接失败：10 秒内未能经节点建立连接（node_unreachable）'),
+l('12-05 13:05:29', 'info', '开始连接：校验配置 v41'),
+l('12-05 09:12:03', 'info', '已断开，系统代理已恢复'),
+],
+includes: ['客户端、内核版本与操作系统', '账号名与设备名', '连接状态、出口 IP 与最近一次诊断结果', '配置版本、同步状态与离线授权时间', '最近 7 天的日志（保存时已脱敏）'],
+excludes: ['密码、访问令牌与刷新令牌', '设备私钥', '节点地址、端口与代理凭据', '配置包原文'],
+};
+}
+}
+</script>
+</body>
+</html>
