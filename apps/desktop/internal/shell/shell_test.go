@@ -1,0 +1,135 @@
+package shell
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo"
+
+	"github.com/jumpsre/ainm/apps/desktop/internal/view"
+	"github.com/jumpsre/ainm/apps/desktop/port"
+)
+
+func TestSmokeArguments(t *testing.T) {
+	if !isSmokeTest([]string{"app", SmokeFlag}) || !isSmokeTest([]string{"app", "-x", SmokeFlag}) || isSmokeTest([]string{"app"}) || isSmokeTest([]string{SmokeFlag}) {
+		t.Error("isSmokeTest")
+	}
+	env := map[string]string{}
+	get := func(k string) string { return env[k] }
+	if _, _, err := smokeTarget(get); err == nil {
+		t.Error("a target without the runner's variables")
+	}
+	env["DEVKIT_SMOKE_TOKEN"], env["DEVKIT_SMOKE_READY"] = "abc", filepath.Join(t.TempDir(), "ready.json")
+	tok, path, err := smokeTarget(get)
+	if err != nil || tok != "abc" {
+		t.Fatal(err)
+	}
+	if err := writeSmokeReady(tok, path); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	var m map[string]string
+	if json.Unmarshal(data, &m) != nil || m["token"] != "abc" || m["status"] != "ready" || len(m) != 2 {
+		t.Errorf("marker %s", data)
+	}
+}
+
+// The kernel is bin/mihomo of the resources, or a test build's AINM_KERNEL.
+func TestKernelPath(t *testing.T) {
+	want := filepath.Join("/opt/ainm", "bin", kernelName())
+	if k := overrides.kernel(); k != "" {
+		want = k // a test build's AINM_KERNEL (on the test machine)
+	}
+	if p := kernelPath("/opt/ainm"); p != want {
+		t.Errorf("kernel at %s", p)
+	}
+}
+
+// mygo.json carries the same name, identifier and version.
+func TestManifest(t *testing.T) {
+	data, err := os.ReadFile("../../mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct{ Name, Identifier, Version string }
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != AppName || m.Identifier != Identifier || m.Version != Version {
+		t.Errorf("mygo.json %+v", m)
+	}
+}
+
+func TestBuiltinServer(t *testing.T) {
+	k := BuiltinServer.Keys[0]
+	if BuiltinServer.BaseURL != "https://ainm.invalid" || len(k.Fingerprint) != 64 || k.PublicKey == "" {
+		t.Errorf("%+v", BuiltinServer)
+	}
+	o := coreOptions(t.TempDir(), "/k", nil, true)
+	if !o.ManageSystemProxy || o.Device.Name == "" || o.Device.ClientVersion != Version || o.Kernel.SHA256 != KernelHash() {
+		t.Errorf("%+v", o)
+	}
+}
+
+// The adapter maps MyGo's "not found" to the port's, and a store without
+// a backend counts as none.
+func TestSecretStoreMapping(t *testing.T) {
+	notFound := func(string) ([]byte, error) { return nil, mygo.ErrSecretNotFound }
+	s := secretStore{get: notFound, set: func(string, []byte) error { return nil }, del: func(string) error { return mygo.ErrSecretNotFound }}
+	if _, err := s.Get("k"); !errors.Is(err, port.ErrSecretNotFound) {
+		t.Errorf("Get: %v", err)
+	}
+	if err := s.Delete("k"); err != nil {
+		t.Errorf("Delete of a missing key: %v", err)
+	}
+	if !storeAvailable(s) {
+		t.Error("a store answering not found is unavailable")
+	}
+	none := secretStore{get: func(string) ([]byte, error) { return nil, errors.ErrUnsupported }}
+	if storeAvailable(none) {
+		t.Error("a store without a backend is available")
+	}
+}
+
+func TestTrayIcons(t *testing.T) {
+	seen := map[string]bool{}
+	for _, st := range []view.TrayIcon{view.TrayOn, view.TrayBusy, view.TrayDanger, view.TrayOff} {
+		for _, dark := range []bool{false, true} {
+			for _, size := range []int{16, 22, 32, 44, 64} {
+				b := trayPNG(st, dark, size)
+				img, err := png.Decode(bytes.NewReader(b))
+				if err != nil || img.Bounds().Dx() != size {
+					t.Fatalf("%s %v %d: %v", st, dark, size, err)
+				}
+				if size == 32 {
+					seen[string(b)] = true
+				}
+			}
+		}
+	}
+	if len(seen) != 8 {
+		t.Errorf("%d different 32 px icons, want 8 (4 states × 2 themes)", len(seen))
+	}
+}
+
+func TestLicenses(t *testing.T) {
+	a := Assets{Licenses: map[string]string{"THIRD_PARTY.txt": "z", "GPL-3.0.txt": "g", "mihomo-v1.19.34.txt": "m", "lucide-ISC.txt": "l"}}
+	text := licenseText(a)
+	if strings.Index(text, "mihomo") > strings.Index(text, "GPL") || strings.Index(text, "GPL") > strings.Index(text, "lucide") || strings.Index(text, "lucide") > strings.Index(text, "THIRD") {
+		t.Errorf("order:\n%s", text)
+	}
+	if l := licenseList(); l[0].Source != MihomoSource || l[0].License != "GPL-3.0" {
+		t.Errorf("%+v", l[0])
+	}
+	for _, f := range []string{"GPL-3.0.txt", "lucide-ISC.txt", "mihomo-v1.19.34.txt", "THIRD_PARTY.txt"} {
+		if fi, err := os.Stat(filepath.Join("../../resources/licenses", f)); err != nil || fi.Size() == 0 {
+			t.Errorf("resources/licenses/%s: %v", f, err)
+		}
+	}
+}

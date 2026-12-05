@@ -4,3 +4,6 @@ mygo_windows_*.syso
 /desktop
 /desktop.exe
 *.test
+
+# Kernels CI puts in place before packaging (docs/plan/M3d-plan.md 4.1)
+/resources/*-*/

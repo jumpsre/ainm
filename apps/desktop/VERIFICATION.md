@@ -1,62 +1,56 @@
 # Desktop client: what is verified, and where
 
-This file records the verification status of the M0 feasibility build, so
-that a reader of the code and of a plain `go test` log (which prints only
-`ok` for a passing package) can see what stands behind it.
+The client (M3d, docs/plan/M3d-plan.md) is three packages behind one
+program: `internal/view` (state to what the pages show), `internal/ui`
+(the pages, MyGo's native UI) and `internal/shell` (the real core, the
+window, the tray, the credential store, the self-check). This file says
+which checks stand behind them, since a `go test` log prints only `ok` for
+a passing package.
 
-## Verified by `go test ./...` on the development machine (Linux amd64)
+## On the development machine (`go test -short ./...`)
+
+No test here opens a window, a tray icon or the credential store, changes
+the system proxy or reaches the network (M3d decision 3).
+
+| What | Where |
+|---|---|
+| Every connection state, banner, error and tray item the pages show | `internal/view` table tests |
+| Every page in both languages and three themes, its controls calling the core, screenshots | `internal/ui` (MyGo's in-memory tester; the core's side is a recorder defined in `_test.go`) |
+| Self-check arguments and marker, kernel path, manifest, built-in server, credential store mapping, tray icons, license list | `internal/shell/shell_test.go` |
+| Kernel hashes equal the plan's table; the release program has none of the test builds' variables, no automation plugin and no demo code; every third-party module's license is shipped | `internal/shell/sources_test.go` (calls the Go toolchain, so it is left out of the test machine's builds) |
+
+## On the client test machine (`stack.py apps/desktop --desktop --tags desktop`)
+
+The `desktop` build tag holds the tests that need a desktop. stack.py runs
+them in the GNOME session of global-proxy@192.168.0.108 with the program
+built as `AINM_DESKTOP_BIN`, a credential store service of that run only,
+and the pinned kernel as `AINM_KERNEL`; afterwards it deletes that
+service's items and reads back the item list, the GNOME proxy settings and
+Clash Verge.
 
 | What | Test |
 |---|---|
-| Connect button walks the demonstration through its states; caption and status follow | `TestConnectButton`, `TestCancelConnecting`, `TestDemoMachine` |
-| State changes are reported once, from the button and from the clock (the tray's path) | `TestStateChangeReported` |
-| The demonstration is labelled as one, in both languages | `TestDemoIsLabelled` |
-| Language switch and following the system locale | `TestLanguageSwitch`, `TestLanguageFollowsLocale`, `TestMessagesComplete` |
-| Theme switch, and following the system appearance both ways | `TestThemeSwitch` |
-| Rates come from counter samples; unsupported and error states show no numbers | `TestRateCard`, `TestThroughput`, `TestFormat` |
-| The chart draws the measured history | `TestChartDraws` |
-| `/proc/net/dev` parsing, and the machine's real counters | `TestParseProcNetDev`, `TestReadCountersReal` |
-| Startup self-check logic: marker content, and every failure path writes nothing | `TestIsSmokeTest`, `TestFinishSmoke`, `TestFinishSmokeFailures` |
-| **The real program opens its real window, draws the first frame, tries to create a tray icon and reports the outcome, writes the marker with the runner's token, saves no settings** | `TestSmokeRealWindow` |
+| The self-check: real core in a temporary directory (database migrated), kernel hash and `mihomo -t`, the real window's first frame, a tray icon created; no user data written; the credential store's items unchanged | `TestSmokeRealWindow` |
+| A kernel that is not the pinned one fails the self-check | `TestSmokeKernelMismatch` |
+| Without a session bus there is no credential store, and the program still starts | `TestSmokeWithoutCredentialStore`, `TestNoSecretService` |
+| The credential store adapter writes, reads and deletes across two processes | `TestSecretRoundTrip` |
+| SIGTERM quits like the tray's 退出: the core closes and the program exits 0 | `TestSigtermQuits` |
 
-`TestSmokeRealWindow` builds the program and runs it. It is skipped, with a
-message, only when the program reports `cannot open display`. Whether it
-ran is visible in a `go test -v` log as PASS or SKIP; the project's checks
-run with `-v`. On the development machine it runs: a window can be opened
-there (drawn on the CPU), and a run on 2026-12-01 printed
+Disconnecting and restoring the system proxy on quit while connected, and
+"stay signed in" across a restart, need the server stack: the end-to-end
+test (tests/e2e/client/app, M3d-E2E) checks them on the same machine.
 
-```
-mygo: native UI draws without the GPU: OpenGL draws on the CPU (llvmpipe (LLVM 20.1.2, 256 bits))
-smoke test: system tray created
---- PASS: TestSmokeRealWindow (1.45s)
-```
+## In GitHub CI
 
-Run `go test -count=1 -v -run TestSmokeRealWindow .` to see it.
+Each of the six targets installs the package and runs the installed
+program's self-check (ci/desktop.py).
 
-## The readiness marker
+## The built-in server
 
-The marker is the JSON object `{"token": "<DEVKIT_SMOKE_TOKEN>", "status": "ready"}`
-written to the file named by `DEVKIT_SMOKE_READY`. This is the format the
-DevKit 2.2.2 startup self-check contract specifies (its
-`examples/mygo-smoke-contract.md` and README section 13).
-
-## Deferred by decision, not verified here
-
-The product manager decided (question Q5, recorded in
-`docs/OPEN-QUESTIONS.md`) that what needs a platform this project has no
-machine for is delivered as "implemented, not verified on a real platform"
-and tracked. For this task that is:
-
-- Behaviour on macOS and Windows: the window, the tray, following the
-  system theme and locale. The six-target build, install and startup
-  self-check run on GitHub's native runners (task M0-CI).
-- Tray menu interaction, hide-to-tray on close, quit from the tray, the
-  single-instance lock and window position memory: wired to MyGo's APIs
-  and **not exercised at all**, neither by a test nor by hand. Only the
-  creation of a tray icon is exercised, by the startup self-check.
-- Interface counters off Linux: `netstat_other.go` reports "not supported"
-  rather than showing numbers nobody has checked. Real counters for macOS
-  and Windows are work for the client milestone (M3).
-
-These items are registered in the M0 capability matrix (task M0-RP,
-`docs/m0/`), which is where they are followed up.
+Until the real server is given before release (M3 decision 12), the
+program's built-in server is `https://ainm.invalid` (a reserved name that
+answers nothing) with one placeholder signing key, `placeholder-2026-12`.
+The key pair was generated on 2026-12-06 and its private half was dropped
+in the same step, never written anywhere, so nothing can sign for it. The
+end-to-end test changes the server under 高级选项 and confirms the stack's
+keys, as a user would.

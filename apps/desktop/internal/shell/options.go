@@ -1,0 +1,94 @@
+// Package shell assembles the desktop client (docs/plan/M3d-plan.md section
+// 2.1): the real core (packages/clientcore) with its data directory, the
+// system credential store, the pinned kernel and the device's description;
+// the main window showing internal/ui; the tray; the startup self-check.
+package shell
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/jumpsre/ainm/apps/desktop/port"
+	"github.com/jumpsre/ainm/packages/mihomo"
+)
+
+// Version is the client's version; mygo.json carries the same (tested).
+const Version = "0.1.0"
+
+// AppName and Identifier are the program's name and identifier
+// (mygo.json). Identifier is also the credential store's service.
+const (
+	AppName    = "AI Network Manager"
+	Identifier = "com.ainm.desktop"
+)
+
+// KernelVersion is the pinned Mihomo version.
+const KernelVersion = mihomo.Version
+
+// kernelHashes are the SHA-256 of the pinned Mihomo executables, by target
+// (docs/plan/M3d-plan.md section 4.1: computed from the official archives,
+// whose own hashes packages/mihomo pins).
+var kernelHashes = map[string]string{
+	"linux/amd64":   "0a68807c7c93963bb66d07717fe0f3ac3945b422b525f8a1e19438d278d7ae11",
+	"linux/arm64":   "022da41e03ce70641a2f50c485b4f69ade8f1c7aeeece2cf1ec45c614a029441",
+	"darwin/amd64":  "47e7907accf265c611d7a16ff1e922b25c080bb18f42de7d51f6714ac52065f9",
+	"darwin/arm64":  "a55a9073f9b7b1fa596a82c034d2dae3407ec34732102b6e42c5513ce3033f34",
+	"windows/amd64": "3252ed9449c0e904fd07452b18366b90da77e14a5696e567de11d7839d6cf4b6",
+	"windows/arm64": "aaec9e412c6dc5103bec026c697c9447e6001a55e0151e2cce0419837d357ce5",
+}
+
+// KernelHash is the pinned hash of this target's kernel.
+func KernelHash() string { return kernelHashes[runtime.GOOS+"/"+runtime.GOARCH] }
+
+// KernelHashes are the pinned hashes of every target, for the packaging checks.
+func KernelHashes() map[string]string {
+	out := make(map[string]string, len(kernelHashes))
+	for k, v := range kernelHashes {
+		out[k] = v
+	}
+	return out
+}
+
+// kernelName is the kernel's file name on this platform.
+func kernelName() string {
+	if runtime.GOOS == "windows" {
+		return "mihomo.exe"
+	}
+	return "mihomo"
+}
+
+// kernelPath is where the installed kernel is: bin/ of the resources, into
+// which packaging merges resources/<goos>-<goarch>/ (4.1). Test builds may
+// override it (overrides).
+func kernelPath(resources string) string {
+	if p := overrides.kernel(); p != "" {
+		return p
+	}
+	return filepath.Join(resources, "bin", kernelName())
+}
+
+// BuiltinServer is the built-in server until the real one is given before
+// release (M3 decision 12): a reserved name that answers nothing, and a
+// placeholder key whose private half was discarded when it was made
+// (VERIFICATION.md).
+var BuiltinServer = port.ServerDefaults{
+	BaseURL: "https://ainm.invalid",
+	Keys: []port.ServerKey{{
+		KID:         "placeholder-2026-12",
+		PublicKey:   "uhM12U_KYapwhI0f7Uxuaa-eEdvbx-J80eUMUMa0Q0k",
+		Fingerprint: "5e816aad76dd5fd2e9c85f0f3f873494159f1c91969813a440d373c316567034",
+	}},
+}
+
+// device describes this installation to the server.
+func device() port.Device {
+	name, err := os.Hostname()
+	if err != nil || name == "" {
+		name = runtime.GOOS + " device"
+	}
+	if r := []rune(name); len(r) > 100 {
+		name = string(r[:100])
+	}
+	return port.Device{Name: name, OS: runtime.GOOS, Arch: runtime.GOARCH, ClientVersion: Version}
+}

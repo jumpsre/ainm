@@ -1,0 +1,117 @@
+//go:build !desktop && !e2e && !stack
+
+// These tests read files outside the module and call the Go toolchain,
+// which only the development machine and CI have (docs/plan/M3d-plan.md
+// section 6.1).
+
+package shell
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The pinned kernel hashes are those of docs/plan/M3d-plan.md section 4.1,
+// for all six targets.
+func TestKernelHashes(t *testing.T) {
+	plan, err := os.ReadFile("../../../../docs/plan/M3d-plan.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := regexp.MustCompile("\\| ([a-z]+/[a-z0-9]+) \\| `mihomo[^|]*\\| `([0-9a-f]{64})` \\|")
+	want := map[string]string{}
+	for _, m := range row.FindAllStringSubmatch(string(plan), -1) {
+		want[m[1]] = m[2]
+	}
+	if len(want) != 6 || len(KernelHashes()) != 6 {
+		t.Fatalf("%d hashes in the plan, %d here", len(want), len(KernelHashes()))
+	}
+	for k, v := range want {
+		if KernelHashes()[k] != v {
+			t.Errorf("%s: %s, the plan says %s", k, KernelHashes()[k], v)
+		}
+	}
+	if KernelHash() == "" {
+		t.Error("no hash for this target")
+	}
+}
+
+// Release builds have none of the test builds' variables (4.2) and no
+// automation plugin; e2e builds have the plugin.
+func TestReleaseBuild(t *testing.T) {
+	files, err := exec.Command("go", "list", "-f", "{{.GoFiles}}", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(files), "overrides_off.go") || strings.Contains(string(files), "overrides_on.go") {
+		t.Errorf("release files: %s", files)
+	}
+	bin := filepath.Join(t.TempDir(), "desktop")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Dir = "../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"AINM_DATA_DIR", "AINM_SECRET_SERVICE", "AINM_KERNEL", "AINM_EXPORT_PATH", "MYGO_AUTOMATION"} {
+		if bytes.Contains(data, []byte(v)) {
+			t.Errorf("the release program contains %s", v)
+		}
+	}
+	deps := func(tags ...string) string {
+		args := append([]string{"list", "-deps"}, tags...)
+		cmd := exec.Command("go", append(args, ".")...)
+		cmd.Dir = "../.."
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	plugin := "github.com/egoist/mygo/plugins/automation"
+	if d := deps(); strings.Contains(d, plugin) || strings.Contains(d, "\ntesting\n") || strings.Contains(d, "/tests/") {
+		t.Error("the release program depends on the automation plugin, testing or a test module")
+	}
+	if !strings.Contains(deps("-tags", "e2e"), plugin) {
+		t.Error("the e2e build lacks the automation plugin")
+	}
+	if strings.Contains(deps(), "internal/shell/demo") {
+		t.Error("demo code")
+	}
+	for _, f := range []string{"demo.go", "netstat.go", "netstat_linux.go"} {
+		if _, err := os.Stat(filepath.Join("../..", f)); err == nil {
+			t.Errorf("%s still exists", f)
+		}
+	}
+}
+
+// Every third-party module of the release program has its license in
+// resources/licenses/THIRD_PARTY.txt.
+func TestThirdPartyLicenses(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}{{end}}", ".")
+	cmd.Dir = "../.."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile("../../resources/licenses/THIRD_PARTY.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range strings.Fields(string(out)) {
+		if strings.HasPrefix(m, "github.com/jumpsre/") {
+			continue
+		}
+		if !regexp.MustCompile(`(?m)^==== ` + regexp.QuoteMeta(m) + ` `).Match(text) {
+			t.Errorf("no license for %s", m)
+		}
+	}
+}

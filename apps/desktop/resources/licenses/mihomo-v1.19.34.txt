@@ -1,0 +1,11 @@
+Mihomo v1.19.34
+Copyright (C) the Mihomo (MetaCubeX) authors
+
+This program ships the Mihomo kernel, unmodified, as a separate program
+(bin/mihomo, bin/mihomo.exe on Windows), taken from the official release
+https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34
+
+Mihomo is licensed under the GNU General Public License, version 3
+(GPL-3.0.txt). Its complete corresponding source code for this version is
+at https://github.com/MetaCubeX/mihomo/tree/v1.19.34 and is also available
+on request from the distributor of this program.
