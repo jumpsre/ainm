@@ -1,6 +1,7 @@
 // Package gen turns tokens.json, the single source of the design tokens,
 // into the Go constants the desktop client uses and the CSS variables the
-// admin web uses.
+// admin web uses (and, for the client group, --client-* variables for
+// design review).
 package gen
 
 import (
@@ -35,6 +36,18 @@ type Tokens struct {
 	FontSize []ScaleToken `json:"fontSize"`
 	Space    []ScaleToken `json:"space"`
 	Radius   []ScaleToken `json:"radius"`
+	// Client is the desktop client's own group (docs/design/10-ui-ux.md
+	// section 2.2.1). The shared tokens above do not depend on it.
+	Client *ClientTokens `json:"client"`
+}
+
+// ClientTokens are the desktop client's colors, which may be translucent
+// ("rgba(r,g,b,a)"), and its own scales.
+type ClientTokens struct {
+	Color    []ColorToken `json:"color"`
+	FontSize []ScaleToken `json:"fontSize"`
+	Space    []ScaleToken `json:"space"`
+	Radius   []ScaleToken `json:"radius"`
 }
 
 // Parse reads and validates tokens.json.
@@ -63,16 +76,46 @@ func Parse(data []byte) (*Tokens, error) {
 			}
 		}
 	}
-	for group, scale := range map[string][]ScaleToken{"fontSize": t.FontSize, "space": t.Space, "radius": t.Radius} {
+	if err := checkScales("", t.FontSize, t.Space, t.Radius); err != nil {
+		return nil, err
+	}
+	if c := t.Client; c != nil {
+		if len(c.Color) == 0 || len(c.FontSize) == 0 || len(c.Space) == 0 || len(c.Radius) == 0 {
+			return nil, fmt.Errorf("tokens: client: color, fontSize, space and radius must all be present")
+		}
+		seen := map[string]bool{}
+		for _, col := range c.Color {
+			if !validName(col.Name) {
+				return nil, fmt.Errorf("tokens: client: invalid color name %q", col.Name)
+			}
+			if seen[col.Name] {
+				return nil, fmt.Errorf("tokens: client: duplicate color %q", col.Name)
+			}
+			seen[col.Name] = true
+			for _, v := range []string{col.Light, col.Dark} {
+				if _, err := ParseColor(v); err != nil {
+					return nil, fmt.Errorf("tokens: client: color %q: %w", col.Name, err)
+				}
+			}
+		}
+		if err := checkScales("client ", c.FontSize, c.Space, c.Radius); err != nil {
+			return nil, err
+		}
+	}
+	return &t, nil
+}
+
+func checkScales(prefix string, fontSize, space, radius []ScaleToken) error {
+	for group, scale := range map[string][]ScaleToken{"fontSize": fontSize, "space": space, "radius": radius} {
 		seen := map[string]bool{}
 		for _, s := range scale {
 			if !validName(s.Name) || seen[s.Name] || s.Value <= 0 {
-				return nil, fmt.Errorf("tokens: invalid %s step %q", group, s.Name)
+				return fmt.Errorf("tokens: invalid %s%s step %q", prefix, group, s.Name)
 			}
 			seen[s.Name] = true
 		}
 	}
-	return &t, nil
+	return nil
 }
 
 func validName(s string) bool {
@@ -100,6 +143,46 @@ func ParseHex(s string) (RGB, error) {
 		return RGB{}, fmt.Errorf("color %q is not #RRGGBB", s)
 	}
 	return RGB{uint8(v >> 16), uint8(v >> 8), uint8(v)}, nil
+}
+
+// RGBA is an sRGB color with an alpha from 0 (transparent) to 255 (opaque).
+type RGBA struct{ R, G, B, A uint8 }
+
+// ParseColor parses "#RRGGBB" (opaque) or "rgba(r,g,b,a)" with r, g, b
+// from 0 to 255 and a from 0 to 1.
+func ParseColor(s string) (RGBA, error) {
+	if strings.HasPrefix(s, "#") {
+		c, err := ParseHex(s)
+		return RGBA{c.R, c.G, c.B, 255}, err
+	}
+	bad := fmt.Errorf("color %q is neither #RRGGBB nor rgba(r,g,b,a)", s)
+	if !strings.HasPrefix(s, "rgba(") || !strings.HasSuffix(s, ")") {
+		return RGBA{}, bad
+	}
+	parts := strings.Split(s[len("rgba("):len(s)-1], ",")
+	if len(parts) != 4 {
+		return RGBA{}, bad
+	}
+	var ch [3]uint8
+	for i := range ch {
+		v, err := strconv.ParseUint(parts[i], 10, 8)
+		if err != nil {
+			return RGBA{}, bad
+		}
+		ch[i] = uint8(v)
+	}
+	a, err := strconv.ParseFloat(parts[3], 64)
+	if err != nil || a < 0 || a > 1 {
+		return RGBA{}, bad
+	}
+	return RGBA{ch[0], ch[1], ch[2], uint8(math.Round(a * 255))}, nil
+}
+
+// Over composites c over an opaque background, as a screen shows it.
+func (c RGBA) Over(bg RGB) RGB {
+	a := float64(c.A) / 255
+	mix := func(f, b uint8) uint8 { return uint8(math.Round(float64(f)*a + float64(b)*(1-a))) }
+	return RGB{mix(c.R, bg.R), mix(c.G, bg.G), mix(c.B, bg.B)}
 }
 
 // Luminance is the WCAG 2 relative luminance.
@@ -180,6 +263,32 @@ func RenderGo(t *Tokens) ([]byte, error) {
 	scale("Font sizes, in device-independent pixels.", "FontSize", t.FontSize)
 	scale("Spacing steps, in device-independent pixels.", "Space", t.Space)
 	scale("Corner radii, in device-independent pixels.", "Radius", t.Radius)
+	if c := t.Client; c != nil {
+		b.WriteString("// ClientColor is an sRGB color with an alpha from 0 (transparent) to 255\n// (opaque).\ntype ClientColor struct{ R, G, B, A uint8 }\n\n")
+		b.WriteString("// ClientPalette is the desktop client's colors of one theme\n// (docs/design/10-ui-ux.md section 2.2.1).\ntype ClientPalette struct {\n")
+		for _, col := range c.Color {
+			fmt.Fprintf(&b, "\t// %s: %s\n\t%s ClientColor\n", goName(col.Name), col.Usage, goName(col.Name))
+		}
+		b.WriteString("}\n\n")
+		for _, theme := range []string{"Light", "Dark"} {
+			fmt.Fprintf(&b, "// Client%s is the desktop client's %s theme.\nvar Client%s = ClientPalette{\n", theme, strings.ToLower(theme), theme)
+			for _, col := range c.Color {
+				v := col.Light
+				if theme == "Dark" {
+					v = col.Dark
+				}
+				rgba, err := ParseColor(v)
+				if err != nil {
+					return nil, err
+				}
+				fmt.Fprintf(&b, "\t%s: ClientColor{0x%02X, 0x%02X, 0x%02X, 0x%02X},\n", goName(col.Name), rgba.R, rgba.G, rgba.B, rgba.A)
+			}
+			b.WriteString("}\n\n")
+		}
+		scale("The desktop client's font sizes, in device-independent pixels.", "ClientFontSize", c.FontSize)
+		scale("The desktop client's spacing steps, in device-independent pixels.", "ClientSpace", c.Space)
+		scale("The desktop client's corner radii, in device-independent pixels.", "ClientRadius", c.Radius)
+	}
 	return format.Source(b.Bytes())
 }
 
@@ -197,6 +306,16 @@ func RenderCSS(t *Tokens) []byte {
 			}
 			fmt.Fprintf(&b, "%s--color-%s: %s;\n", indent, c.Name, v)
 		}
+		if t.Client == nil {
+			return
+		}
+		for _, c := range t.Client.Color {
+			v := c.Light
+			if dark {
+				v = c.Dark
+			}
+			fmt.Fprintf(&b, "%s--client-%s: %s;\n", indent, c.Name, v)
+		}
 	}
 	b.WriteString(":root {\n")
 	colors("  ", false)
@@ -208,6 +327,17 @@ func RenderCSS(t *Tokens) []byte {
 	}
 	for _, s := range t.Radius {
 		fmt.Fprintf(&b, "  --radius-%s: %dpx;\n", s.Name, s.Value)
+	}
+	if c := t.Client; c != nil {
+		for _, s := range c.FontSize {
+			fmt.Fprintf(&b, "  --client-font-size-%s: %dpx;\n", s.Name, s.Value)
+		}
+		for _, s := range c.Space {
+			fmt.Fprintf(&b, "  --client-space-%s: %dpx;\n", s.Name, s.Value)
+		}
+		for _, s := range c.Radius {
+			fmt.Fprintf(&b, "  --client-radius-%s: %dpx;\n", s.Name, s.Value)
+		}
 	}
 	b.WriteString("}\n\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme=\"light\"]) {\n")
 	colors("    ", true)
