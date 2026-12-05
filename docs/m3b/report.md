@@ -27,7 +27,8 @@
 ## 1. 结论
 
 计划第 7 节的 10 条验收条件中：
-- **第 1–8 条成立**，依据为各任务候选在测试机上的真实检查与独立审核。
+- **第 1、3–8 条成立**，依据为各任务候选在测试机上的真实检查与独立审核。
+- **第 2 条（内核）在 Linux 上成立**；该条要求默认测试在六个 Runner 上通过，macOS、Windows 与 Linux arm64 由交付 CI 验证。
 - **第 9 条（回归）部分成立**：`tests/backend` 全部（含协议矩阵 16 项）在 M3b-MH 的检查中于本机通过；其余回归在最终验收中运行。
 - **第 10 条（六目标 CI）撰写时尚未运行。**
 
@@ -76,7 +77,7 @@
 | # | 验收条件（摘要） | 结果 | 依据 |
 |---|---|---|---|
 | 1 | 接口：`clientcore.New` 实现 `port.Core`，全部操作有测试；`port` 只依赖标准库；发布依赖中没有 Mock 或测试专用包 | 成立 | CC2 `TestLifecycle`、`TestOptions` 及各连接测试；`ci/test_ci.py` 的 `ReleaseDependencies`：`go list -deps`（不含测试）断言 clientcore、diagnostics、mihomo 不引用 `tests/...`、`testing` 与 mock 包，port 只依赖标准库。 |
-| 2 | 内核：六目标哈希固定并校验；控制通道不监听 TCP、目录 0700；白名单生成与 `-t`；热更新回滚、强杀重启按时间窗口、停止无残留 | 成立（Linux）；macOS、Windows 待 CI | MH `TestArchive`、`TestPrivateController`（读取 `/proc` 的监听套接字）、`TestGeneration`、`TestSupervision`、`TestGlobalInitialSelection`、`TestRollbackAfterApply`、`TestStackControl`。六个摘要已与 `gh api repos/MetaCubeX/mihomo/releases/tags/v1.19.34` 的资产摘要逐一核对。 |
+| 2 | 内核：六目标哈希固定并校验；控制通道不监听 TCP、目录 0700；白名单生成与 `-t`；热更新回滚、强杀重启按时间窗口、停止无残留 | 成立（Linux amd64）；macOS、Windows、Linux arm64 待 CI | MH `TestArchive`、`TestPrivateController`（读取 `/proc` 的监听套接字）、`TestGeneration`、`TestSupervision`、`TestGlobalInitialSelection`、`TestRollbackAfterApply`、`TestStackControl`。六个摘要已与 `gh api repos/MetaCubeX/mihomo/releases/tags/v1.19.34` 的资产摘要逐一核对。 |
 | 3 | 配置包：篡改、未固定 kid、他人 user/device、较低版本、未知 schema 被拒；旧配置继续且不断线，回报 `/config/ack` | 成立 | CC1 `TestTrustBundleAndOfflineCache`：测试内的真实反向代理构造六种情形，断言错误码、旧配置不变、ack 的状态、代码与版本。CC2 `TestStackSwitchRejectRevoke`：连接中被拒时同一进程、同一文件、出口照常。E2E `TestMisbehavingServer`：篡改与重放旧配置被拒，内核端口不变，出口照常。 |
 | 4 | 离线租约：不可达时按租约继续，到期后停止；时钟回拨不延长；无凭据库不写缓存 | 成立 | CC1：离线、到期、回拨与无凭据库的用例。CC2 `TestOfflineUnreadableProbeAndExpiry`。E2E `TestMisbehavingServer`：离线后仍连接，推进核心时钟越过租约后进入 `config_invalid`（`lease_expired`）、端口关闭、再连接被拒。 |
 | 5 | 同步与事件：`config.changed` 拉取、续传、关闭事件后不重连、轮询退路；回收后停止且不切换；禁用、到期、吊销后停止并清除 | 成立 | CC1 `TestSynchronization/{events,poll}`：断开期间的事件在重连后补发并触发拉取。CC1 `TestSilentStreamAndSlowResponse`：服务端慢时 `State()` 不阻塞；事件流静默后转重连或轮询。CC2 `TestStackTerminalSessions/{disabled,expired,revoked}`。E2E `TestChain`：回收后旧端口拒绝连接、选中项清空。 |
@@ -193,7 +194,7 @@ DevKit 的内置审核步骤用 `json.loads` 直接解析审核者的回答。�
 | 项 | `docs/plan/REVIEW-STANDARD.md` 第 2 节的延后验证类别 | 说明 |
 |---|---|---|
 | 最终提交上的 DevKit CI（第 10 条），含新客户端模块在 macOS、Windows、Linux arm64 上的运行 | 六目标在 GitHub 原生 Runner 上的构建与运行 | 撰写时尚未推送。其中包括：<br>- Windows 命名管道的访问限制；<br>- macOS socket 路径；<br>- 各平台的内核下载与崩溃恢复。 |
-| 系统凭据库（macOS 钥匙串、Windows 凭据管理器、Linux Secret Service） | 真实桌面环境 | M3b 只经 `port.SecretStore` 接口测试（内存实现）；MyGo 凭据库适配在 M3d。 |
+| 系统凭据库（macOS 钥匙串、Windows 凭据管理器、Linux Secret Service） | 不在 M3b 范围（M3d 的 MyGo 凭据库适配） | M3b 只经 `port.SecretStore` 接口测试（内存实现）；真实凭据库在 M3d 的桌面程序中接入并验证。 |
 | 真实公网中的出口与 HTTPS 服务端 | 真实公网环境 | 测试中的服务端经 SSH 隧道在测试机的回环地址上提供；探测服务的 TLS 由本次运行的 CA 签发。 |
 
 ## 7. 如何复核
