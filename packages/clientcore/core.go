@@ -21,6 +21,8 @@ import (
 )
 
 type core struct {
+	proxyMu        sync.Mutex // serializes platform operations and the connected transition
+	proxy          proxyJournal
 	cleanup        *mihomo.Manager // protected by control
 	running        mihomo.Config   // protected by control
 	lastInvalid    *port.Problem
@@ -134,6 +136,11 @@ func New(o port.Options) (port.Core, error) {
 			store.Close()
 		}
 	}()
+	proxy := newProxyJournal(store, o.ManageSystemProxy)
+	enabled, e := store.SystemProxyEnabled()
+	if e != nil {
+		return nil, public(e)
+	}
 	if e = recoverKernel(store, dir); e != nil {
 		return nil, public(e)
 	}
@@ -155,10 +162,15 @@ func New(o port.Options) (port.Core, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &core{ctx: ctx, cancel: cancel, opts: o, dir: work, lock: lock, store: store, api: api, clock: api.Clock, subs: make(map[chan struct{}]bool), wake: make(chan struct{}, 1), closeDone: make(chan struct{})}
+	c.proxy = proxy
+	c.s.SystemProxy = c.proxy.state(enabled)
 	c.s.Connection = port.ConnectionStatus{State: port.StateDisconnected, Since: c.clock.Now()}
 	c.s.Diagnostics = initialDiagnostics()
 	c.reconcile()
 	c.wg.Go(c.watch)
+	if c.proxy.supported() {
+		c.wg.Go(c.watchProxy)
+	}
 	ok = true
 	return c, nil
 }
@@ -507,6 +519,7 @@ func (c *core) Close() error {
 		<-c.closeDone
 		return c.closeErr
 	}
+	hadAttempt := c.active != nil
 	c.closed = true
 	c.cancel()
 	for ch := range c.subs {
@@ -518,6 +531,9 @@ func (c *core) Close() error {
 	c.mu.Lock()
 	c.haltLocked(nil)
 	c.mu.Unlock()
+	if !hadAttempt {
+		c.restoreIdleProxy()
+	}
 	c.closeErr = public(errors.Join(c.api.Flush(), recoverKernel(c.store, filepath.Dir(c.dir)), c.store.Close(), c.lock.Close()))
 	c.mu.Lock()
 	c.bundle = nil

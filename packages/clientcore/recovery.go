@@ -39,7 +39,7 @@ func createWorkDir(s *client.Store, dir string) (string, error) {
 }
 
 func recoverKernel(s *client.Store, dir string) error {
-	rows, err := s.Query("SELECT id,COALESCE(pid,0),COALESCE(executable,''),config_path FROM system_changes ORDER BY id DESC")
+	rows, err := s.Query("SELECT id,COALESCE(pid,0),COALESCE(executable,''),config_path FROM system_changes WHERE kind='kernel' ORDER BY id DESC")
 	if err != nil {
 		return err
 	}
@@ -74,6 +74,6 @@ func recoverKernel(s *client.Store, dir string) error {
 			return err
 		}
 	}
-	_, err = s.Exec("DELETE FROM system_changes")
+	_, err = s.Exec("DELETE FROM system_changes WHERE kind='kernel'")
 	return err
 }

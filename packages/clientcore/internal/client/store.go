@@ -78,7 +78,15 @@ func (s *Store) migrate() error {
 		if _, err = tx.Exec("INSERT INTO settings VALUES('install',?)", uuid.NewString()); err != nil {
 			return err
 		}
+		fallthrough
 	case 1:
+		_, err = tx.Exec(`ALTER TABLE system_changes ADD COLUMN kind TEXT NOT NULL DEFAULT 'kernel';
+ ALTER TABLE system_changes ADD COLUMN record BLOB;
+ PRAGMA user_version=2;`)
+		if err != nil {
+			return err
+		}
+	case 2:
 	default:
 		return fmt.Errorf("unsupported client database version %d", v)
 	}
@@ -280,3 +288,12 @@ func (s *Store) Revoked() map[string]bool {
 	return ids
 }
 func (s *Store) SaveRevoked(ids map[string]bool) error { return s.save("revoked", ids) }
+
+func (s *Store) SystemProxyEnabled() (bool, error) {
+	enabled := true
+	_, err := s.load("systemProxyEnabled", &enabled)
+	return enabled, err
+}
+func (s *Store) SetSystemProxyEnabled(enabled bool) error {
+	return s.save("systemProxyEnabled", enabled)
+}

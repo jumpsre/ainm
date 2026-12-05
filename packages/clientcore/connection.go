@@ -87,14 +87,14 @@ func (c *core) validate(ctx context.Context, cfg *mihomo.Config) (diagnostics.Pr
 			cmd.Env = append(cmd.Env, s)
 		}
 	}
-	if _, e = c.store.Exec("INSERT OR REPLACE INTO system_changes VALUES(2,0,?,?)", c.opts.Kernel.Path, path); e != nil {
+	if _, e = c.store.Exec("INSERT OR REPLACE INTO system_changes(id,pid,executable,config_path) VALUES(2,0,?,?)", c.opts.Kernel.Path, path); e != nil {
 		return p, reason(port.ProblemConfigGenerate)
 	}
-	defer c.store.Exec("DELETE FROM system_changes WHERE id=2")
+	defer c.store.Exec("DELETE FROM system_changes WHERE kind='kernel' AND id=2")
 	if e = cmd.Start(); e != nil {
 		return p, reason(port.ProblemConfigKernelReject)
 	}
-	if _, e = c.store.Exec("UPDATE system_changes SET pid=? WHERE id=2", cmd.Process.Pid); e != nil {
+	if _, e = c.store.Exec("UPDATE system_changes SET pid=? WHERE kind='kernel' AND id=2", cmd.Process.Pid); e != nil {
 		cancel()
 		cmd.Wait()
 		return p, reason(port.ProblemConfigGenerate)
@@ -197,7 +197,7 @@ func (c *core) haltLocked(p *port.Problem) {
 	}
 }
 func (c *core) Disconnect(ctx context.Context) error {
-	ctx, end, e := c.begin(ctx)
+	_, end, e := c.begin(context.WithoutCancel(ctx))
 	if e != nil {
 		return e
 	}
@@ -214,14 +214,14 @@ func (c *core) Disconnect(ctx context.Context) error {
 	}
 	c.mu.Unlock()
 	if a != nil {
-		select {
-		case <-a.done:
+		<-a.done
+		if a.cleanupErr != nil {
 			return public(a.cleanupErr)
-		case <-ctx.Done():
-			return ctx.Err()
 		}
+	} else {
+		c.restoreIdleProxy()
 	}
-	return nil
+	return ctx.Err()
 }
 func (c *core) Connect(ctx context.Context, id string) error {
 	ctx, end, e := c.begin(ctx)
@@ -279,6 +279,10 @@ func (c *core) Connect(ctx context.Context, id string) error {
 	stop := context.AfterFunc(ctx, cancel)
 	cfg := kernelConfig(b, id)
 	result, p := c.start(a, b, &cfg)
+	c.proxyMu.Lock()
+	if p == nil && a.ctx.Err() == nil && c.proxy.supported() && c.Snapshot().SystemProxy.Enabled {
+		c.proxy.set(a.ctx, cfg.MixedPort, cfg.APIHosts)
+	}
 	c.mu.Lock()
 	if !stop() || ctx.Err() != nil {
 		cancel()
@@ -288,6 +292,7 @@ func (c *core) Connect(ctx context.Context, id string) error {
 			p = a.invalid
 		}
 		c.mu.Unlock()
+		c.proxyMu.Unlock()
 		c.finish(a, p)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -295,13 +300,18 @@ func (c *core) Connect(ctx context.Context, id string) error {
 
 		return &port.Error{Code: port.ErrConnectFailed, Problem: p}
 	}
+	c.publishProxyLocked(c.s.SystemProxy.Enabled)
 	c.connected(a, id, result, b.Version)
 	c.wg.Go(func() { c.monitor(a, cfg) })
 	c.mu.Unlock()
+	c.proxyMu.Unlock()
 	return nil
 }
 func (c *core) finish(a *attempt, p *port.Problem) {
-	a.cleanupErr = errors.Join(a.cleanupErr, c.stopManager())
+	c.proxyMu.Lock()
+	defer c.proxyMu.Unlock()
+	c.restoreProxy()
+	a.cleanupErr = errors.Join(a.cleanupErr, c.stopManager(false))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if a.invalid != nil {
@@ -317,7 +327,7 @@ func (c *core) finish(a *attempt, p *port.Problem) {
 	c.active = nil
 	close(a.done)
 }
-func (c *core) stopManager() error {
+func (c *core) stopManager(reconnecting bool) error {
 	c.control.Lock()
 	defer c.control.Unlock()
 	c.mu.Lock()
@@ -326,7 +336,7 @@ func (c *core) stopManager() error {
 	}
 	c.manager = nil
 	c.running = mihomo.Config{}
-	if c.s.LocalProxy != nil {
+	if !reconnecting && c.s.LocalProxy != nil {
 		c.s.LocalProxy = nil
 		c.changed()
 	}
@@ -343,7 +353,7 @@ func (c *core) cleanStopped() error {
 	if err := c.cleanup.Stop(); err != nil {
 		return err
 	}
-	if _, err := c.store.Exec("DELETE FROM system_changes WHERE id=1"); err != nil {
+	if _, err := c.store.Exec("DELETE FROM system_changes WHERE kind='kernel' AND id=1"); err != nil {
 		return err
 	}
 	c.cleanup = nil
@@ -422,7 +432,7 @@ func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profil
 	notify := func(e mihomo.Event) {
 		switch e.Kind {
 		case "started", "config-applied":
-			_, err := c.store.Exec("INSERT OR REPLACE INTO system_changes VALUES(1,?,?,?)", e.PID, e.Binary, e.ConfigPath)
+			_, err := c.store.Exec("INSERT OR REPLACE INTO system_changes(id,pid,executable,config_path) VALUES(1,?,?,?)", e.PID, e.Binary, e.ConfigPath)
 			if err != nil {
 				journalFailed.Store(true)
 				a.cancel()
@@ -436,7 +446,7 @@ func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profil
 	}
 	m, e := mihomo.StartBinary(a.ctx, mihomo.Options{DataDir: c.dir, Binary: c.opts.Kernel.Path, SHA256: c.opts.Kernel.SHA256, Clock: c.clock, Restart: &mihomo.RestartPolicy{}, Notify: notify}, *cfg)
 	if e != nil {
-		c.store.Exec("DELETE FROM system_changes WHERE id=1")
+		c.store.Exec("DELETE FROM system_changes WHERE kind='kernel' AND id=1")
 		if errors.Is(e, mihomo.ErrIntegrity) {
 			return reason(port.ProblemKernelIntegrity)
 		}
@@ -529,7 +539,10 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 		c.setState(port.StateReconnecting, id, failure)
 		c.s.Connection.MaxAttempts = policy.MaxAttempts
 		c.mu.Unlock()
-		if err := c.stopManager(); err != nil {
+		if policy.MaxAttempts == 0 {
+			return
+		}
+		if err := c.stopManager(true); err != nil {
 			a.cleanupErr = err
 			failure = reason(port.ProblemKernelStart)
 			return
@@ -567,7 +580,10 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 			}
 			if p != nil {
 				failure = p
-				if err := c.stopManager(); err != nil {
+				if n == policy.MaxAttempts {
+					return
+				}
+				if err := c.stopManager(true); err != nil {
 					a.cleanupErr = err
 					return
 				}
