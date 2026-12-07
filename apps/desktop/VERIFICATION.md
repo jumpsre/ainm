@@ -45,6 +45,26 @@ test (tests/e2e/client/app, M3d-E2E) checks them on the same machine.
 Each of the six targets installs the package and runs the installed
 program's self-check (ci/desktop.py).
 
+## The kernel's hash on macOS
+
+The program checks its kernel's SHA-256 before every start. On Linux and
+Windows that is the official executable's hash (`kernelHashes`, the table
+of docs/plan/M3d-plan.md 4.1). On macOS the packaged kernel is signed, and
+signing rewrites the file, so CI checks the official archive and executable
+against their hashes, signs the kernel itself (ad hoc) before the build,
+and writes the signed file's hash into the program with `-ldflags -X
+…/internal/shell.signedKernelHash=<hex>` (docs/plan/M3d1-plan.md 2.1). A
+macOS build without that value checks the official hash, as development
+and test builds running the unsigned kernel need; a value that is not a
+SHA-256 makes the kernel refuse to start. `TestKernelHashFor` covers the
+rule for the six targets and `TestLinkerWritesSignedHash` that the `-X`
+path reaches the variable.
+
+Still open: a release signed with a Developer ID. MyGo's production build
+then re-signs all code in the bundle after compiling, with a timestamp, so
+the shipped kernel's hash cannot be known when the program is built. That
+belongs to the signing and notarization pipeline, which is not built yet.
+
 ## The built-in server
 
 Until the real server is given before release (M3 decision 12), the

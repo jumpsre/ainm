@@ -41,6 +41,42 @@ func TestSmokeArguments(t *testing.T) {
 }
 
 // The kernel is bin/mihomo of the resources, or a test build's AINM_KERNEL.
+// The kernel's hash: on macOS the signed kernel's, written at build time,
+// else the official one; elsewhere always the official one.
+func TestKernelHashFor(t *testing.T) {
+	signed := strings.Repeat("ab", 32)
+	for _, target := range []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"} {
+		goos, goarch, _ := strings.Cut(target, "/")
+		official := kernelHashes[target]
+		if official == "" {
+			t.Fatalf("%s: no official hash", target)
+		}
+		if got := kernelHashFor(goos, goarch, ""); got != official {
+			t.Errorf("%s without a written hash: %q, want the official %q", target, got, official)
+		}
+		want := official
+		if goos == "darwin" {
+			want = signed
+		}
+		if got := kernelHashFor(goos, goarch, signed); got != want {
+			t.Errorf("%s with a written hash: %q, want %q", target, got, want)
+		}
+		for _, bad := range []string{"xyz", strings.Repeat("AB", 32), strings.Repeat("a", 63), strings.Repeat("a", 65), " " + signed[1:]} {
+			want := official
+			if goos == "darwin" {
+				want = "" // refused: the kernel does not start
+			}
+			if got := kernelHashFor(goos, goarch, bad); got != want {
+				t.Errorf("%s with the written value %q: %q, want %q", target, bad, got, want)
+			}
+		}
+	}
+	// A build that writes nothing checks the official hash, as before.
+	if signedKernelHash == "" && KernelHash() != KernelHashes()[osName()] {
+		t.Errorf("KernelHash() = %q, want the official %q", KernelHash(), KernelHashes()[osName()])
+	}
+}
+
 func TestKernelPath(t *testing.T) {
 	want := filepath.Join("/opt/ainm", "bin", kernelName())
 	if k := overrides.kernel(); k != "" {

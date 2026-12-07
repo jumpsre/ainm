@@ -122,3 +122,28 @@ func TestThirdPartyLicenses(t *testing.T) {
 		}
 	}
 }
+
+// The variable CI writes on macOS is where -ldflags -X puts it (a wrong
+// path would be ignored without an error): a test binary linked with it
+// reads the value back.
+func TestLinkerWritesSignedHash(t *testing.T) {
+	want := strings.Repeat("cd", 32)
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestSignedHashFromLinker$",
+		"-ldflags=-X github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash="+want, ".")
+	cmd.Env = append(os.Environ(), "AINM_WANT_SIGNED_HASH="+want)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestSignedHashFromLinker is the linked binary's side of
+// TestLinkerWritesSignedHash; it checks only when that test runs it.
+func TestSignedHashFromLinker(t *testing.T) {
+	want := os.Getenv("AINM_WANT_SIGNED_HASH")
+	if want == "" {
+		return
+	}
+	if signedKernelHash != want {
+		t.Fatalf("signedKernelHash is %q, want %q", signedKernelHash, want)
+	}
+}

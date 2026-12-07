@@ -38,8 +38,43 @@ var kernelHashes = map[string]string{
 	"windows/arm64": "aaec9e412c6dc5103bec026c697c9447e6001a55e0151e2cce0419837d357ce5",
 }
 
+// signedKernelHash is the SHA-256 of the kernel as a macOS package ships
+// it. Signing an executable rewrites it, so on macOS CI signs the official
+// kernel itself before the build (after checking it against kernelHashes)
+// and writes the signed file's hash here with
+// -ldflags -X github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash=<hex>
+// (docs/plan/M3d1-plan.md section 2.1). Empty in builds that do not set it.
+var signedKernelHash string
+
 // KernelHash is the pinned hash of this target's kernel.
-func KernelHash() string { return kernelHashes[runtime.GOOS+"/"+runtime.GOARCH] }
+func KernelHash() string { return kernelHashFor(runtime.GOOS, runtime.GOARCH, signedKernelHash) }
+
+// kernelHashFor is the hash the program checks its kernel against: on macOS
+// the signed kernel's hash written at build time, or the official one when
+// none was written (development and test builds run the unsigned official
+// kernel); a written value that is not a SHA-256 is refused (empty, so the
+// kernel does not start). Elsewhere always the official hash.
+func kernelHashFor(goos, goarch, signed string) string {
+	if goos == "darwin" && signed != "" {
+		if !isSHA256(signed) {
+			return ""
+		}
+		return signed
+	}
+	return kernelHashes[goos+"/"+goarch]
+}
+
+func isSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // KernelHashes are the pinned hashes of every target, for the packaging checks.
 func KernelHashes() map[string]string {
