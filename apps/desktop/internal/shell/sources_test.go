@@ -93,25 +93,32 @@ func TestReleaseBuild(t *testing.T) {
 	}
 }
 
-// Every third-party module of the release program has its license in
-// resources/licenses/THIRD_PARTY.txt.
+// Every third-party module of the release program, at the version built,
+// has its license in resources/licenses/THIRD_PARTY.txt, on each of the six
+// targets (macOS and Windows link modules Linux does not). The program is
+// built from this module alone, as ci/desktop.py builds it.
 func TestThirdPartyLicenses(t *testing.T) {
-	cmd := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}{{end}}", ".")
-	cmd.Dir = "../.."
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	text, err := os.ReadFile("../../resources/licenses/THIRD_PARTY.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range strings.Fields(string(out)) {
-		if strings.HasPrefix(m, "github.com/jumpsre/") {
-			continue
+	for _, target := range []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"} {
+		goos, goarch, _ := strings.Cut(target, "/")
+		cmd := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}} {{.Version}}{{end}}", ".")
+		cmd.Dir = "../.."
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=1", "GOWORK=off")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v", target, err)
 		}
-		if !regexp.MustCompile(`(?m)^==== ` + regexp.QuoteMeta(m) + ` `).Match(text) {
-			t.Errorf("no license for %s", m)
+		for _, line := range strings.Split(string(out), "\n") {
+			m, version, _ := strings.Cut(line, " ")
+			if m == "" || strings.HasPrefix(m, "github.com/jumpsre/") {
+				continue
+			}
+			if !regexp.MustCompile(`(?m)^==== ` + regexp.QuoteMeta(m+" "+version) + ` ====$`).Match(text) {
+				t.Errorf("%s: no license for %s %s", target, m, version)
+			}
 		}
 	}
 }
