@@ -4,20 +4,74 @@
 |---|---|
 | `lib.py` | Targets, package format checks (DMG, PE, DEB, TAR.GZ), executable architecture detection, hashing |
 | `gochecks.py` | `go vet` and verbose `go test` for every Go module in the repository |
-| `desktop.py` | For one target: build, package, check formats, install for real, run the installed program's startup self-check, check its architecture, write a manifest |
+| `release.py` | What the packages carry besides the program and what must stay out: the pinned Mihomo kernel (downloaded, two levels of hashes), the license texts, the release build's dependency rules |
+| `desktop.py` | For one target: check the release build, put the kernel in place, build, package, check formats and contents, install for real, check the installation, run the installed program's startup self-check, check its architecture, write a manifest |
 | `devkit_setup.py` | DevKit CI, setup: the system packages a runner needs |
 | `devkit_checks.py` | DevKit CI, checks of one target (see below) |
-| `devkit_build.py` | DevKit CI, build: runs `desktop.py` for the runner's own target |
+| `devkit_build.py` | DevKit CI, build: runs `desktop.py` for the runner's own target; on Linux amd64 adds the interface screenshots |
 | `test_ci.py` | Tests of the above and of `.github/workflows/ci.yml` |
 
 ```sh
 python3 -m unittest discover -s ci -p "test_*.py" -v   # the tests (need PyYAML)
-python3 ci/desktop.py linux-amd64 --build-only          # build and check formats locally
+python3 ci/desktop.py linux-amd64 --build-only          # build and check packages locally
 ```
 
 `desktop.py` without `--build-only` installs packages and therefore runs
 only on a GitHub-hosted runner, which is thrown away afterwards. It refuses
-anywhere else.
+anywhere else. It empties its own output directories (`ci/.output`,
+`ci/.artifact`) before it starts, so it can run again in the same checkout.
+
+## What goes into a package (docs/plan/M3d-plan.md 2.1 and 4.1)
+
+**The Mihomo kernel.** Before building, `release.py` takes the official
+release archive of the version `packages/mihomo/release.go` pins, from the
+cache `packages/mihomo` also uses (`~/.cache/ainm-test/mihomo/<version>/`,
+or `AINM_MIHOMO_CACHE`) or else from GitHub. It checks the archive against
+the hash `release.go` pins, unpacks the executable, and checks that against
+the hash the program itself pins (`kernelHashes` in
+`apps/desktop/internal/shell/options.go`, the same table as the plan's
+4.1). Either mismatch fails the target, and a damaged archive is deleted
+from the cache. The executable goes to
+`apps/desktop/resources/<goos>-<goarch>/bin/`, which is replaced on every
+run; MyGo ships that directory only with its own target, merged into the
+resource directory. The hashes are read from the Go sources, so the
+program and its packaging cannot disagree.
+
+**The license texts** of `apps/desktop/resources/licenses` (GPL-3.0 of
+Mihomo and its version's source, Lucide, every Go module), which MyGo
+ships in the resource directory.
+
+**What is checked inside.** For the `.deb` and the `.tar.gz` the package
+itself is read; for every package, on the runner, the installation too
+(the resource directory is next to the program, or `Contents/Resources`
+in a macOS bundle):
+- `bin/mihomo` (`bin/mihomo.exe`) has the pinned hash;
+- every license file is there, identical to the repository's;
+- the program contains none of the test builds' variables
+  (`AINM_DATA_DIR`, `AINM_SECRET_SERVICE`, `AINM_KERNEL`,
+  `AINM_EXPORT_PATH`).
+
+A disk image or an installer can only be looked into by installing it,
+so `--build-only` refuses those targets rather than skip the check.
+
+**The release build's dependencies**, checked before building, for the
+target, from the desktop module alone (`GOWORK=off`, as the program is
+built: the workspace would bring the API's versions of shared modules):
+- by package (`go list -deps`): no `testing`, nothing under this
+  repository's `tests/`, no MyGo automation plugin;
+- by file (`GoFiles` without build tags): no file that only the `desktop`
+  or `e2e` test builds compile, and `overrides_off.go` is the one used;
+- by module: every third-party module, at the version built, has its entry
+  in `resources/licenses/THIRD_PARTY.txt`.
+
+## Screenshots
+
+On Linux amd64, `devkit_build.py` also runs the interface's screenshot
+test (`go test ./internal/ui -run '^TestScreenshots$'`, MyGo's in-memory
+tester, no window) with `AINM_SCREENSHOT_DIR` set to `screenshots/` in
+DevKit's output directory, so every page in both themes and both
+languages goes up with the CI artifacts, for comparing with the design
+drafts. It fails if the test fails or writes no PNG pictures.
 
 ## What DevKit CI checks
 
@@ -46,6 +100,15 @@ runner, which is thrown away. On the development machine the whole of it took 7 
 2026-12-02 (Go 5.3, console 0.4, end-to-end 1.4); a runner is slower.
 
 ## What has and has not been run
+
+- 2026-12-07, development machine (Linux amd64): `desktop.py linux-amd64
+  --build-only` twice in a row in the same checkout; both times the
+  release build checks passed and the `.deb` and the `.tar.gz` held
+  `bin/mihomo` with SHA-256 `0a68807c…d7ae11` and the four license files.
+  The kernels of linux/amd64, windows/arm64 and darwin/arm64 were also
+  downloaded from GitHub into an empty cache and passed both hashes.
+  Installation, the installed contents and screenshots in CI are shown by
+  the first CI run of M3d.
 
 - The tests run on the development machine.
 - `desktop.py linux-amd64 --build-only` was run on the development machine

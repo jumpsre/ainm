@@ -4,11 +4,16 @@ target, on that target's native runner.
     python ci/desktop.py linux-amd64            # on a GitHub-hosted runner
     python ci/desktop.py linux-amd64 --build-only   # anywhere: build and check formats
 
-Steps: empty output directory -> `go tool mygo build` -> exactly one package
-per required format -> structural check of each -> real installation ->
-start the installed program with --devkit-smoke-test and compare the marker
-with this run's random token -> check the installed program's architecture
--> write a manifest with every file's SHA-256.
+Steps: empty the output directories -> check the release build's
+dependencies (ci/release.py) -> put the pinned Mihomo kernel in place,
+checking the archive and the executable against their pinned hashes ->
+`go tool mygo build` -> exactly one package per required format ->
+structural check of each -> the kernel's hash, the license files and the
+absence of the test builds' variables inside the package -> real
+installation -> the same inside the installation -> start the installed
+program with --devkit-smoke-test and compare the marker with this run's
+random token -> check the installed program's architecture -> write a
+manifest with every file's SHA-256.
 
 Installation only happens on a disposable GitHub-hosted runner. Nothing is
 skipped quietly: a step that cannot run fails the target.
@@ -26,6 +31,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release  # noqa: E402
 from lib import (  # noqa: E402
     CIError,
     TARGETS,
@@ -82,21 +88,22 @@ def run(argv, **kwargs):
     return result
 
 
-def require_empty(path):
-    """Everything packaged must come from this build, so the output starts empty."""
+def reset_dir(path):
+    """Everything packaged must come from this build: the script's own
+    output directory is emptied before it starts, so it can run again."""
     path = Path(path)
-    if path.exists():
+    if path.exists() or path.is_symlink():
         require(path.is_dir() and not path.is_symlink(), f"{path}: not a directory")
-        leftovers = sorted(p.name for p in path.iterdir())
-        require(not leftovers, f"{path}: not empty before the build: {leftovers[:5]}")
-    else:
-        path.mkdir(parents=True)
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
 
 
 def build_env(goos):
-    """The environment of the build. On Windows the installer needs NSIS,
-    which a fresh install does not put on PATH."""
-    env = dict(os.environ)
+    """The environment of the build. The program is built from the desktop
+    module alone, with the versions its go.mod pins and its license list
+    names; the repository's workspace would bring the API's. On Windows the
+    installer needs NSIS, which a fresh install does not put on PATH."""
+    env = dict(os.environ, GOWORK="off")
     if goos == "windows" and shutil.which("makensis") is None:
         for d in (r"C:\Program Files (x86)\NSIS", r"C:\Program Files\NSIS"):
             if (Path(d) / "makensis.exe").is_file():
@@ -109,7 +116,9 @@ def build_env(goos):
 
 def build(target):
     goos, goarch = TARGETS[target][:2]
-    require_empty(OUT_DIR)
+    reset_dir(OUT_DIR)
+    release.check_release_build(goos, goarch)
+    release.place_kernel(goos, goarch)
     run(["go", "tool", "mygo", "build", "-platform", f"{goos}/{goarch}", "-o", str(OUT_DIR)], cwd=APP_DIR, env=build_env(goos))
     return find_packages(OUT_DIR, target)
 
@@ -151,8 +160,36 @@ def verify_marker(marker, token):
     require(content == {"token": token, "status": "ready"}, "the smoke marker does not carry this run's token")
 
 
+def resources_of(exe, goos):
+    """An installed program's resource directory, as MyGo finds it."""
+    return exe.parent.parent / "Resources" if goos == "darwin" else exe.parent
+
+
+def package_files(package, kind, target, config, build_only):
+    """The files of a package's resource directory, and a reader of its program.
+
+    A disk image is mounted read-only; an installer can only be looked
+    into by installing it, which happens after."""
+    goos = TARGETS[target][0]
+    slug = slug_of(config)
+    if kind == ".deb":
+        files = release.deb_files(package, slug)
+    elif kind == ".tar.gz":
+        files = release.tar_gz_files(package)
+    else:
+        require(not build_only, f"{package.name}: the {kind} package's contents are checked after installing it, which --build-only does not do")
+        return None
+    require(slug in files, f"{package.name}: no program {slug}")
+    return files, files[slug]
+
+
+def check_installed(exe, target):
+    goos, goarch = TARGETS[target][:2]
+    return release.check_contents(release.tree_files(resources_of(exe, goos)), goos, goarch, exe.read_bytes)
+
+
 def install_and_smoke(package, kind, target, config, tmp):
-    """Installs one package for real and smoke-tests what it installed."""
+    """Installs one package for real, checks what it installed and smoke-tests it."""
     goarch = TARGETS[target][1]
     slug = slug_of(config)
     home = tmp / "home"
@@ -197,7 +234,9 @@ def install_and_smoke(package, kind, target, config, tmp):
         run(["sh", str(script), str(package)], env=env)
         exe = home / ".local" / (slug + ".app") / slug
     require(exe.is_file(), f"installation produced no {exe}")
-    return smoke_launch(exe, home, target)
+    contents = check_installed(exe, target)
+    print(f"installed {exe.name}: {contents}", flush=True)
+    return smoke_launch(exe, home, target), contents
 
 
 def commit():
@@ -218,7 +257,7 @@ def main(argv=None):
     if not args.build_only:
         # Installers are only ever run on a machine that is thrown away.
         require(on_hosted_runner(), "installation and the smoke test only run on a GitHub-hosted runner; use --build-only elsewhere")
-    require_empty(ARTIFACT_DIR)
+    reset_dir(ARTIFACT_DIR)
     config = app_config()
     if on_hosted_runner() and TARGETS[target][0] == "linux":
         # Without it the tests that open a window would be skipped unnoticed.
@@ -230,11 +269,16 @@ def main(argv=None):
         kind = check_package(package)
         before = sha256(package)
         entry = {"file": package.name, "format": kind, "sha256": before, "size": package.stat().st_size}
+        found = package_files(package, kind, target, config, args.build_only)
+        if found:
+            files, program = found
+            contents = entry["contents"] = release.check_contents(files, *TARGETS[target][:2], program)
+            print(f"{package.name}: {contents['kernel']} SHA-256 {contents['kernel_sha256']}, licenses {', '.join(contents['licenses'])}", flush=True)
         if args.build_only:
             entry.update(install="not run", launch="not run")
         else:
             with tempfile.TemporaryDirectory(prefix="ainm-smoke-") as tmp:
-                entry["installed_arch"] = install_and_smoke(package, kind, target, config, Path(tmp))
+                entry["installed_arch"], entry["installed_contents"] = install_and_smoke(package, kind, target, config, Path(tmp))
             require(sha256(package) == before, f"{package.name} changed while it was being installed")
             entry.update(install="passed", launch="passed")
         shutil.copy2(package, ARTIFACT_DIR / package.name)

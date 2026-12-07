@@ -261,16 +261,41 @@ class Desktop(TempDir):
         config = desktop.app_config()
         self.assertEqual(desktop.slug_of(config), "ai-network-manager")
 
-    def test_require_empty(self):
+    def test_reset_dir(self):
         fresh = self.tmp / "out"
-        desktop.require_empty(fresh)
+        desktop.reset_dir(fresh)
         self.assertTrue(fresh.is_dir())
-        desktop.require_empty(fresh)
-        (fresh / "stale.deb").write_bytes(b"old")
-        with self.assertRaisesRegex(CIError, "not empty"):
-            desktop.require_empty(fresh)
+        # What an earlier run left is gone, so the script can run again.
+        (fresh / "linux-amd64").mkdir()
+        (fresh / "linux-amd64" / "stale.deb").write_bytes(b"old")
+        desktop.reset_dir(fresh)
+        self.assertEqual(list(fresh.iterdir()), [])
         with self.assertRaises(CIError):
-            desktop.require_empty(self.write("file", b"x"))
+            desktop.reset_dir(self.write("file", b"x"))
+        target = self.tmp / "elsewhere"
+        target.mkdir()
+        (target / "keep").write_bytes(b"x")
+        (self.tmp / "link").symlink_to(target)
+        with self.assertRaises(CIError):
+            desktop.reset_dir(self.tmp / "link")
+        self.assertTrue((target / "keep").exists())
+
+    def test_output_directories_are_the_scripts_own(self):
+        self.assertEqual(desktop.OUT_DIR, ROOT / "ci" / ".output")
+        self.assertEqual(desktop.ARTIFACT_DIR, ROOT / "ci" / ".artifact")
+
+    def test_resource_directory_of_an_installed_program(self):
+        exe = Path("/x/AI Network Manager.app/Contents/MacOS/AI Network Manager")
+        self.assertEqual(desktop.resources_of(exe, "darwin"), Path("/x/AI Network Manager.app/Contents/Resources"))
+        self.assertEqual(desktop.resources_of(Path("/opt/a/a"), "linux"), Path("/opt/a"))
+        self.assertEqual(desktop.resources_of(Path("C:/a/A.exe"), "windows"), Path("C:/a"))
+
+    def test_an_installer_cannot_be_looked_into_without_installing_it(self):
+        config = {"name": "AI Network Manager"}
+        for kind, target in ((".exe", "windows-amd64"), (".dmg", "macos-arm64")):
+            with self.subTest(kind), self.assertRaisesRegex(CIError, "--build-only"):
+                desktop.package_files(Path("x" + kind), kind, target, config, build_only=True)
+            self.assertIsNone(desktop.package_files(Path("x" + kind), kind, target, config, build_only=False))
 
     def test_marker(self):
         token = "abc123"
@@ -852,6 +877,341 @@ class GoToolchain(unittest.TestCase):
     def test_none(self):
         with self.assertRaisesRegex(CIError, "no Go toolchain"):
             lib.go_bin_dir({"PATH": "/bin", "GOROOT": "/somewhere"}, which=lambda _: None)
+
+
+def gz(data):
+    return gzip.compress(data)
+
+
+def zipped(members):
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in members:
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def digest(data):
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+class KernelPins(unittest.TestCase):
+    """The hashes are read from the Go sources that pin them."""
+
+    def test_the_pins_are_read_and_match_the_plan(self):
+        import release
+
+        self.assertEqual(release.kernel_version(), "v1.19.34")
+        targets = {f"{goos}/{goarch}" for goos, goarch, _, _ in lib.TARGETS.values()}
+        self.assertEqual(set(release.archive_digests()), targets)
+        hashes = release.executable_hashes()
+        self.assertEqual(set(hashes), targets)
+        plan = (ROOT / "docs" / "plan" / "M3d-plan.md").read_text(encoding="utf-8")
+        table = dict(re.findall(r"^\| (\w+/\w+) \| `mihomo[^|]*\| `([0-9a-f]{64})` \|$", plan, re.M))
+        self.assertEqual(hashes, table)
+
+    def test_a_map_with_an_unreadable_entry_is_refused(self):
+        import release
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.go"
+            path.write_text('package x\n\nvar digests = map[string]string{\n\t"linux/amd64": "' + "a" * 64 + '",\n\t"linux/arm64": "short",\n}\n')
+            with self.assertRaisesRegex(CIError, "not a target and a SHA-256"):
+                release.archive_digests(path)
+            path.write_text("package x\n")
+            with self.assertRaisesRegex(CIError, "no map digests"):
+                release.archive_digests(path)
+
+
+class Kernel(TempDir):
+    """Download, the two levels of hashes and the place of the kernel, with
+    archives built here (the real download is in the build-only check)."""
+
+    EXE = b"\x7fELF fake kernel"
+    WIN = b"MZ fake kernel"
+
+    def archives(self, version="v9.9.9"):
+        """An archive per target in a cache, and the pins for them."""
+        cache = self.tmp / "cache"
+        cache.mkdir(exist_ok=True)
+        digests, hashes = {}, {}
+        for goos, goarch, _, _ in lib.TARGETS.values():
+            import release
+
+            exe = self.WIN if goos == "windows" else self.EXE
+            data = zipped([(f"mihomo-{goos}-{goarch}.exe", exe)]) if goos == "windows" else gz(exe)
+            (cache / release.archive_name(goos, goarch, version)).write_bytes(data)
+            digests[f"{goos}/{goarch}"] = digest(data)
+            hashes[f"{goos}/{goarch}"] = digest(exe)
+        return cache, digests, hashes
+
+    def test_placed_where_mygo_packages_it_for_each_target(self):
+        import release
+
+        cache, digests, hashes = self.archives()
+        app = self.tmp / "app"
+        for goos, goarch, _, _ in lib.TARGETS.values():
+            with self.subTest(f"{goos}/{goarch}"):
+                path = release.place_kernel(goos, goarch, app_dir=app, hashes=hashes, version="v9.9.9", digests=digests, cache=cache)
+                name = "mihomo.exe" if goos == "windows" else "mihomo"
+                self.assertEqual(path, app / "resources" / f"{goos}-{goarch}" / "bin" / name)
+                self.assertEqual(path.read_bytes(), self.WIN if goos == "windows" else self.EXE)
+                if os.name != "nt":
+                    self.assertTrue(os.access(path, os.X_OK))
+                self.assertEqual(release.kernel_in_resources(Path("R"), goos), Path("R") / "bin" / name)
+
+    def test_what_an_earlier_run_left_is_replaced(self):
+        import release
+
+        cache, digests, hashes = self.archives()
+        app = self.tmp / "app"
+        stale = app / "resources" / "linux-amd64" / "bin" / "old-kernel"
+        stale.parent.mkdir(parents=True)
+        stale.write_bytes(b"old")
+        release.place_kernel("linux", "amd64", app_dir=app, hashes=hashes, version="v9.9.9", digests=digests, cache=cache)
+        self.assertEqual(sorted(p.name for p in stale.parent.iterdir()), ["mihomo"])
+
+    def test_an_archive_with_another_hash_fails_and_is_not_kept(self):
+        import release
+
+        cache, digests, hashes = self.archives()
+        name = release.archive_name("linux", "amd64", "v9.9.9")
+        (cache / name).write_bytes(gz(b"tampered"))
+        app = self.tmp / "app"
+        with self.assertRaisesRegex(CIError, "pinned archive hash"):
+            release.place_kernel("linux", "amd64", app_dir=app, hashes=hashes, version="v9.9.9", digests=digests, cache=cache)
+        self.assertFalse((cache / name).exists())
+        self.assertFalse((app / "resources").exists())
+
+    def test_an_executable_with_another_hash_fails(self):
+        import release
+
+        cache, digests, hashes = self.archives()
+        hashes["linux/amd64"] = "0" * 64
+        app = self.tmp / "app"
+        with self.assertRaisesRegex(CIError, "Mihomo executable for linux/amd64: SHA-256 .* want the pinned 0{64}"):
+            release.place_kernel("linux", "amd64", app_dir=app, hashes=hashes, version="v9.9.9", digests=digests, cache=cache)
+        self.assertFalse((app / "resources").exists())
+
+    def test_a_windows_archive_must_hold_exactly_its_executable(self):
+        import release
+
+        for members in ([("mihomo.exe", self.WIN)], [("mihomo-windows-amd64.exe", self.WIN), ("extra.exe", self.WIN)]):
+            with self.subTest(members=[m[0] for m in members]):
+                path = self.write("w.zip", zipped(members))
+                with self.assertRaisesRegex(CIError, "want \\['mihomo-windows-amd64.exe'\\]"):
+                    release.unpack_executable(path, "windows", "amd64")
+
+    def test_downloaded_when_the_cache_lacks_it(self):
+        import release
+
+        cache, digests, hashes = self.archives()
+        name = release.archive_name("darwin", "arm64", "v9.9.9")
+        data = (cache / name).read_bytes()
+        (cache / name).unlink()
+        urls = []
+
+        def opener(url, timeout):
+            urls.append(url)
+            return io.BytesIO(data)
+
+        path = release.fetch_archive("darwin", "arm64", version="v9.9.9", digests=digests, cache=cache, opener=opener)
+        self.assertEqual(urls, ["https://github.com/MetaCubeX/mihomo/releases/download/v9.9.9/mihomo-darwin-arm64-v9.9.9.gz"])
+        self.assertEqual(path.read_bytes(), data)
+        # Cached now: no second download.
+        release.fetch_archive("darwin", "arm64", version="v9.9.9", digests=digests, cache=cache, opener=None)
+        self.assertEqual(len(urls), 1)
+        self.assertEqual([p.name for p in cache.iterdir() if p.name.startswith(".download-")], [])
+
+    def test_unknown_target(self):
+        import release
+
+        with self.assertRaisesRegex(CIError, "no pinned Mihomo archive"):
+            release.fetch_archive("plan9", "amd64", version="v1", digests={}, cache=self.tmp)
+
+
+class PackageContents(TempDir):
+    """The kernel, the license texts and the release program inside a package."""
+
+    def setUp(self):
+        super().setUp()
+        import release
+
+        self.release = release
+        self.kernel = b"kernel bytes"
+        self.hashes = {"linux/amd64": digest(self.kernel)}
+        self.licenses = {"GPL-3.0.txt": digest(b"gpl"), "THIRD_PARTY.txt": digest(b"third")}
+
+    def files(self, **change):
+        files = {"bin/mihomo": self.kernel, "licenses/GPL-3.0.txt": b"gpl", "licenses/THIRD_PARTY.txt": b"third", "icon.png": b"png"}
+        files.update(change)
+        return {k: (lambda v=v: v) for k, v in files.items() if v is not None}
+
+    def check(self, files, program=b"release program"):
+        return self.release.check_contents(files, "linux", "amd64", lambda: program, hashes=self.hashes, licenses=self.licenses)
+
+    def test_a_good_package(self):
+        self.assertEqual(self.check(self.files()), {"kernel": "bin/mihomo", "kernel_sha256": digest(self.kernel), "licenses": ["GPL-3.0.txt", "THIRD_PARTY.txt"]})
+
+    def test_what_fails(self):
+        cases = {
+            "no kernel": (self.files(**{"bin/mihomo": None}), b"p", "no bin/mihomo"),
+            "another kernel": (self.files(**{"bin/mihomo": b"other"}), b"p", "SHA-256"),
+            "a license missing": (self.files(**{"licenses/GPL-3.0.txt": None}), b"p", "no licenses/GPL-3.0.txt"),
+            "a license changed": (self.files(**{"licenses/THIRD_PARTY.txt": b"edited"}), b"p", "differs"),
+        }
+        for variable in self.release.OVERRIDE_VARIABLES:
+            cases[variable] = (self.files(), b"...\x00" + variable.encode() + b"\x00...", variable)
+        for name, (files, program, message) in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(CIError, message):
+                self.check(files, program)
+
+    def test_the_files_of_the_linux_packages(self):
+        archive = self.write("a.tar.gz", tar_gz([("a", b"program"), ("bin/mihomo", self.kernel), ("licenses/GPL-3.0.txt", b"gpl")]))
+        files = self.release.tar_gz_files(archive)
+        self.assertEqual(sorted(files), ["a", "bin/mihomo", "licenses/GPL-3.0.txt"])
+        self.assertEqual(files["bin/mihomo"](), self.kernel)
+        inner = io.BytesIO(tar_gz([("./opt/a/a", b"program"), ("./opt/a/bin/mihomo", self.kernel), ("./usr/share/applications/a.desktop", b"x")]))
+        self.assertEqual(sorted(self.release.tar_files(inner, "opt/a/")), ["a", "bin/mihomo"])
+
+    def test_the_files_of_an_installation(self):
+        (self.tmp / "bin").mkdir()
+        self.write("bin/mihomo", self.kernel)
+        self.write("licenses/GPL-3.0.txt", b"gpl")
+        files = self.release.tree_files(self.tmp)
+        self.assertEqual(sorted(files), ["bin/mihomo", "licenses/GPL-3.0.txt"])
+        self.assertEqual(files["licenses/GPL-3.0.txt"](), b"gpl")
+
+    def test_the_licenses_to_ship_are_the_apps(self):
+        found = self.release.license_files()
+        self.assertEqual(sorted(found), ["GPL-3.0.txt", "THIRD_PARTY.txt", "lucide-ISC.txt", "mihomo-v1.19.34.txt"])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "THIRD_PARTY.txt").write_text("x")
+            with self.assertRaisesRegex(CIError, "GPL-3.0.txt are required"):
+                self.release.license_files(tmp)
+
+
+class ReleaseBuild(unittest.TestCase):
+    """The release program's dependency rules, on given input and on the real build."""
+
+    def setUp(self):
+        import release
+
+        self.release = release
+
+    def test_forbidden_packages(self):
+        given = ["fmt", "testing", "testing/fstest", "github.com/jumpsre/ainm/tests/e2e/client", "github.com/jumpsre/ainm/packages/clientcore",
+                 "github.com/egoist/mygo/plugins/automation", "github.com/egoist/mygo/plugins/automationx", "github.com/egoist/mygo"]
+        self.assertEqual(self.release.forbidden_packages(given), ["github.com/egoist/mygo/plugins/automation", "github.com/jumpsre/ainm/tests/e2e/client", "testing"])
+
+    def test_test_build_files(self):
+        files = {
+            "on.go": "//go:build desktop || e2e\n\npackage shell\n",
+            "auto.go": "// comment\n//go:build e2e\n\npackage main\n",
+            "off.go": "//go:build !desktop && !e2e\n\npackage shell\n",
+            "plain.go": "package shell\n",
+            "other.go": "//go:build linux && desktopx\n\npackage shell\n",
+            "late.go": "package shell\n\n//go:build desktop\n",
+        }
+        self.assertEqual(self.release.test_build_files(files), ["auto.go", "on.go"])
+
+    def test_licenses_per_module_and_version(self):
+        entries = self.release.third_party_entries("intro\n\n==== a.com/x v1.0.0 ====\ntext\n==== b.com/y v2.0.0 ====\n")
+        self.assertEqual(entries, {"a.com/x": "v1.0.0", "b.com/y": "v2.0.0"})
+        modules = {("a.com/x", "v1.0.0"), ("b.com/y", "v2.1.0"), ("c.com/z", "v0.1.0"), ("github.com/jumpsre/ainm/packages/clientcore", "v0.0.0")}
+        self.assertEqual(self.release.missing_licenses(modules, entries), ["b.com/y v2.1.0", "c.com/z v0.1.0"])
+
+    def test_the_real_release_build_of_every_target(self):
+        for goos, goarch, _, _ in lib.TARGETS.values():
+            with self.subTest(f"{goos}/{goarch}"):
+                imports, files = self.release.check_release_files(goos, goarch)
+                self.assertIn("github.com/jumpsre/ainm/packages/clientcore", imports)
+                self.assertIn("main.go", files)
+
+    def test_the_real_license_list_of_this_machines_target(self):
+        # Each CI runner checks its own target the same way (desktop.py);
+        # the license list's own test covers the other targets.
+        modules = self.release.check_release_licenses(*desktop.native_target().replace("macos", "darwin").split("-"))
+        self.assertIn("github.com/egoist/mygo", {m for m, _ in modules})
+        self.assertFalse([m for m, _ in modules if m.startswith("github.com/jumpsre/")])
+
+    def test_a_test_build_would_be_refused(self):
+        # With the e2e tag the automation plugin and the override file are in:
+        # the same queries see both.
+        imports = self.release.go_list(["-tags", "e2e", "-deps", "-f", "{{.ImportPath}}", "."], "linux", "amd64").split()
+        self.assertIn(self.release.AUTOMATION, self.release.forbidden_packages(imports))
+        files = self.release.go_list(["-tags", "e2e", "-f", "{{.Dir}} {{join .GoFiles \" \"}}", "./internal/shell"], "linux", "amd64")
+        self.assertIn("overrides_on.go", files)
+        self.assertNotIn("overrides_off.go", files)
+
+
+class Screenshots(TempDir):
+    def test_written_into_the_output(self):
+        import devkit_build
+
+        def run(argv, cwd, env):
+            self.assertEqual(argv, devkit_build.SCREENSHOT_TEST)
+            self.assertEqual(cwd, ROOT)
+            d = Path(env["AINM_SCREENSHOT_DIR"])
+            self.assertEqual(d, (self.tmp / "screenshots").resolve())
+            for name in ("console-dark-zh.png", "login-light-en.png"):
+                (d / name).write_bytes(b"\x89PNG")
+            return subprocess.CompletedProcess(argv, 0)
+
+        self.assertEqual(devkit_build.screenshots(self.tmp, run=run), 2)
+        self.assertEqual(devkit_build.SCREENSHOT_TEST[:5], ["go", "-C", "apps/desktop", "test", "./internal/ui"])
+        self.assertIn("^TestScreenshots$", devkit_build.SCREENSHOT_TEST)
+        self.assertEqual(devkit_build.SCREENSHOT_TARGET, "linux-amd64")
+
+    def test_what_fails(self):
+        import devkit_build
+
+        def failing(argv, cwd, env):
+            return subprocess.CompletedProcess(argv, 1)
+
+        def nothing(argv, cwd, env):
+            return subprocess.CompletedProcess(argv, 0)
+
+        def not_png(argv, cwd, env):
+            (Path(env["AINM_SCREENSHOT_DIR"]) / "x.txt").write_text("x")
+            return subprocess.CompletedProcess(argv, 0)
+
+        for name, run in {"failing": failing, "nothing": nothing, "not png": not_png}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as out, self.assertRaises(CIError):
+                devkit_build.screenshots(out, run=run)
+
+    def test_the_screenshot_test_exists(self):
+        source = (ROOT / "apps" / "desktop" / "internal" / "ui" / "screens_test.go").read_text(encoding="utf-8")
+        self.assertIn("func TestScreenshots(t *testing.T)", source)
+        self.assertIn('os.Getenv("AINM_SCREENSHOT_DIR")', source)
+
+    def test_only_linux_amd64_hands_screenshots_over(self):
+        import devkit_build
+
+        saved = devkit_build.desktop.main, devkit_build.desktop.native_target, devkit_build.ensure_go, devkit_build.screenshots
+        try:
+            devkit_build.ensure_go = lambda: None
+            calls = []
+            devkit_build.screenshots = lambda out: calls.append(out) or 1
+            for target in lib.TARGETS:
+                with self.subTest(target), tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as artifact:
+                    devkit_build.desktop.native_target = lambda t=target: t
+                    old = devkit_build.desktop.ARTIFACT_DIR
+                    devkit_build.desktop.ARTIFACT_DIR = Path(artifact)
+                    devkit_build.desktop.main = lambda argv: (Path(artifact) / "manifest.json").write_text("{}")
+                    try:
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            devkit_build.main(["devkit_build.py", out])
+                    finally:
+                        devkit_build.desktop.ARTIFACT_DIR = old
+                    self.assertTrue((Path(out) / "manifest.json").is_file())
+            self.assertEqual(len(calls), 1)
+        finally:
+            devkit_build.desktop.main, devkit_build.desktop.native_target, devkit_build.ensure_go, devkit_build.screenshots = saved
 
 
 if __name__ == "__main__":
