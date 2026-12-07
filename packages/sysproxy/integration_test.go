@@ -242,7 +242,14 @@ func proxyChild(action, path string) error {
 	if err != nil {
 		return err
 	}
-	return self.Kill()
+	if err := self.Kill(); err != nil {
+		return err
+	}
+	// Signal delivery can lag behind Kill returning on macOS. A pending
+	// timer keeps the runtime from reporting a deadlock while we wait.
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 func child(t *testing.T, action, path string) error {
 	t.Helper()
