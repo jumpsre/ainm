@@ -81,7 +81,7 @@ M0 的演示程序被真正的客户端取代：
 - IP 被回收时显示横幅而不是问题卡，选定 IP 前不能连接；
 - `Verdict` 的直接映射与诊断卡的顺序；
 - 托盘模型（3.9）；
-- 全部 `ErrorCode`、`EndReason`、`ProblemCode`、`ConnectStep` 都有文案键：`TestCodesCovered` 对照显式常量清单；
+- 全部 `ErrorCode`、`EndReason`、`ProblemCode`、`ConnectStep` 都有文案键：`TestTablesCoverKnownConsts`（`consts_test.go`）按显式常量清单检查各文案表；`TestCodesCovered`（`sources_test.go`，带标签）解析 `port` 源码，确认该清单与文案表没有遗漏；
 - 包只依赖 `port` 与标准库：`deps_test.go`，带标签，调用 Go 工具链。
 
 ### 2. 令牌
@@ -106,7 +106,7 @@ M0 的演示程序被真正的客户端取代：
 - **登录：** 各错误码、限流倒计时、设备上限、公钥确认与"使用内置服务器"、会话结束原因、凭据库不可用时的说明。
 - **改密：** 两次不一致时不调用核心；`VALIDATION_FAILED` 与 `INVALID_CREDENTIALS` 的提示位置。
 - **整页状态的操作。**
-- **切换 IP：** 每次都先确认。
+- **切换 IP：** 每次都先确认，从控制台选择器和托盘入口（`App.RequestSwitch`）发起都一样（`TestSwitchConfirms`）。
 - **系统代理：** 开关两个方向都调用核心；各横幅的操作。
 - **导出：** 先预览后保存。
 - **文案与外观：** 中英文的键集合相同、无缺失；三种主题都能渲染；紧凑布局。
@@ -131,7 +131,7 @@ M0 的演示程序被真正的客户端取代：
 - **凭据库：**
   - `TestSecretRoundTrip`：适配器在两个进程间写入、读取、删除；
   - `TestNoSecretService`：没有会话总线时报告不可用；
-  - `TestSmokeWithoutCredentialStore`：没有会话总线时程序照常启动。
+  - `TestSmokeWithoutCredentialStore`：没有会话总线时，启动自检照常通过。自检路径本身不打开凭据库；正式启动路径在没有会话总线时的整体表现没有单独的测试（见第 6 节 P2）。
 - **SIGTERM：** `TestSigtermQuits` 中程序关闭核心并以 0 退出。连接中退出时内核与代理的情况由第 5 条第 5 步验证。
 - **覆盖变量：** 测试构建中生效（全链路就是靠它们运行的）。发布构建中不存在：`internal/shell/sources_test.go`，以及 PK 对安装包内程序的字符串扫描。
 - **本机测试：** 本机 `go test -short` 不运行这类测试，也没有跳过；本机检查命令在出现 `--- SKIP` 时失败。
