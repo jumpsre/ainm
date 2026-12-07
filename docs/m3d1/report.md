@@ -44,7 +44,7 @@ M3d 在 DevKit 中标记为放弃，以便批准本阶段；它的提交、审�
 3. 第 3 次重跑检查后通过，自动审核通过。
 
 **M3d1-PK 的登记：** 自动审核结论为 PASS，但把三类项目列为"未验证"，DevKit 因此拒绝登记：
-- macOS Runner 上的真实签名、安装包内文件是否与签名后的文件一致、安装后自检，这些验收条件 3 明确交给交付时的 CI；
+- macOS Runner 上的真实签名、安装包内文件是否与签名后的文件一致、安装后自检，这些由 M3d1-PK 任务的第 3 条验收条件明确交给交付时的 CI；
 - Windows 构建路径，除构建环境的参数外没有改动；
 - 审核方式本身。
 
@@ -104,7 +104,7 @@ SH 的检查（vet 含 desktop、e2e 标签；`test -short` 无跳过；`GOWORK=
 - **正式 Developer ID 签名（发布前必须处理）：** MyGo 的正式构建会在编译之后，带时间戳重签应用包内全部代码，届时内核的哈希无法在编译程序时得知。需在建立签名与公证流程时另定做法：
   - 让 MyGo 保留预先签好的内核；
   - 或在 macOS 上改为校验团队签名，并与哈希并用。
-- **P3：** manifest 的字段名为 `kernel.official_sha256`、`kernel.shipped_sha256` 与 `kernel.signed_for_macos`，与任务目标中写的 `official_kernel_sha256` 不同，含义一致，已在 `ci/README.md` 说明。
+- **P3：** manifest 的字段名为 `kernel.official_sha256`、`kernel.shipped_sha256` 与 `kernel.signed_for_macos`，与任务目标中写的 `official_kernel_sha256` 不同，含义一致；`ci/README.md` 说明了前两个字段，`signed_for_macos` 只在 `ci/desktop.py` 中。
 - **P3：** `main()` 把签名后的哈希传给安装包与安装目录核对这一段由阅读代码确认，没有单独的单元测试。
 - **P3：** 校验用 `codesign --verify --strict`，比计划写的 `--verify` 更严格；若被拒绝，目标失败且原因见日志。
 - M3d 报告中的全部遗留照旧有效（`docs/m3d/report.md` 第 6 节），包括内置服务器为占位地址、GPL-3.0 的法务复核。
