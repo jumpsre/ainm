@@ -1214,5 +1214,109 @@ class Screenshots(TempDir):
             devkit_build.desktop.main, devkit_build.desktop.native_target, devkit_build.ensure_go, devkit_build.screenshots = saved
 
 
+class MacOSKernel(TempDir):
+    """On macOS the kernel is signed before the build and the signed file's
+    hash is written into the program (docs/plan/M3d1-plan.md 2.1)."""
+
+    def setUp(self):
+        super().setUp()
+        import release
+
+        self.release = release
+
+    def fake_codesign(self, fail=None, calls=None):
+        def run(argv, capture_output, text):
+            if calls is not None:
+                calls.append(argv)
+            if argv[1] == "--force":
+                Path(argv[-1]).write_bytes(Path(argv[-1]).read_bytes() + b"signature")
+            code = 1 if fail and argv[1] == fail else 0
+            return subprocess.CompletedProcess(argv, code, "", "refused" if code else "")
+        return run
+
+    def test_sign_kernel(self):
+        kernel = self.write("mihomo", b"official kernel")
+        calls = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = self.release.sign_kernel(kernel, run=self.fake_codesign(calls=calls))
+        self.assertEqual(calls, [["codesign", "--force", "--sign", "-", str(kernel)], ["codesign", "--verify", "--strict", str(kernel)]])
+        self.assertEqual(got, digest(b"official kernelsignature"))
+        for step in ("--force", "--verify"):
+            with self.subTest(failing=step), self.assertRaisesRegex(CIError, "codesign " + step), contextlib.redirect_stdout(io.StringIO()):
+                self.release.sign_kernel(self.write("k", b"x"), run=self.fake_codesign(fail=step))
+
+    def test_ldflags(self):
+        h = "a" * 64
+        var = "github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash"
+        self.assertEqual(self.release.SIGNED_HASH_VAR, var)
+        self.assertEqual(self.release.ldflags_with_signed_hash(None, h), f"-X {var}={h}")
+        self.assertEqual(self.release.ldflags_with_signed_hash(" -X a.b=c ", h), f"-X a.b=c -X {var}={h}")
+        for bad in ("", "A" * 64, "a" * 63, None):
+            with self.subTest(bad=bad), self.assertRaises(CIError):
+                self.release.ldflags_with_signed_hash("", bad)
+
+    def test_build_environment(self):
+        h = "b" * 64
+        with unittest.mock.patch.dict(os.environ, {"MYGO_LDFLAGS": "-X x.y=z"}):
+            env = desktop.build_env("darwin", h)
+            self.assertEqual(env["MYGO_LDFLAGS"], f"-X x.y=z -X {self.release.SIGNED_HASH_VAR}={h}")
+            self.assertEqual(desktop.build_env("linux")["MYGO_LDFLAGS"], "-X x.y=z")
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("MYGO_LDFLAGS", None)
+            self.assertNotIn("MYGO_LDFLAGS", desktop.build_env("linux"))
+            self.assertEqual(desktop.build_env("linux")["GOWORK"], "off")
+
+    def test_build_signs_only_on_macos_and_builds_with_the_signed_hash(self):
+        official = self.release.executable_hashes()
+        for target, (goos, goarch, _, _) in lib.TARGETS.items():
+            if goos == "windows":
+                continue  # NSIS is looked up for Windows; the rule is the same as Linux
+            with self.subTest(target):
+                kernel = self.write(f"{target}/mihomo", b"kernel of " + target.encode())
+                signs, envs = [], []
+                patches = [
+                    unittest.mock.patch.object(desktop, "reset_dir", lambda p: None),
+                    unittest.mock.patch.object(desktop.release, "check_release_build", lambda *a: None),
+                    unittest.mock.patch.object(desktop.release, "place_kernel", lambda *a: kernel),
+                    unittest.mock.patch.object(desktop, "run", lambda argv, cwd, env: envs.append(env)),
+                    unittest.mock.patch.object(desktop, "find_packages", lambda out, t: ["pkg"]),
+                ]
+                with contextlib.ExitStack() as stack:
+                    for patch in patches:
+                        stack.enter_context(patch)
+                    packages, k = desktop.build(target, sign=lambda path: signs.append(path) or "c" * 64)
+                self.assertEqual(packages, ["pkg"])
+                self.assertEqual(k["official_sha256"], official[f"{goos}/{goarch}"])
+                ldflags = envs[0].get("MYGO_LDFLAGS", "")
+                if goos == "darwin":
+                    self.assertEqual(signs, [kernel])
+                    self.assertEqual(k["shipped_sha256"], "c" * 64)
+                    self.assertTrue(k["signed_for_macos"])
+                    self.assertIn(f"{self.release.SIGNED_HASH_VAR}={'c' * 64}", ldflags)
+                else:
+                    self.assertEqual(signs, [])
+                    self.assertEqual(k["shipped_sha256"], official[f"{goos}/{goarch}"])
+                    self.assertFalse(k["signed_for_macos"])
+                    self.assertNotIn(self.release.SIGNED_HASH_VAR, ldflags)
+
+    def test_the_installation_is_checked_against_the_shipped_kernel(self):
+        signed = b"signed kernel"
+        app = self.tmp / "AI Network Manager.app" / "Contents"
+        (app / "MacOS").mkdir(parents=True)
+        exe = app / "MacOS" / "AI Network Manager"
+        exe.write_bytes(b"program")
+        resources = app / "Resources"
+        (resources / "bin").mkdir(parents=True)
+        (resources / "bin" / "mihomo").write_bytes(signed)
+        (resources / "licenses").mkdir()
+        for name in self.release.license_files():
+            (resources / "licenses" / name).write_bytes((self.release.LICENSES_DIR / name).read_bytes())
+        got = desktop.check_installed(exe, "macos-arm64", digest(signed))
+        self.assertEqual(got["kernel_sha256"], digest(signed))
+        # The official hash no longer matches the signed file: refused.
+        with self.assertRaisesRegex(CIError, "SHA-256"):
+            desktop.check_installed(exe, "macos-arm64", self.release.executable_hashes()["darwin/arm64"])
+
+
 if __name__ == "__main__":
     unittest.main()

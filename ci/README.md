@@ -37,6 +37,21 @@ run; MyGo ships that directory only with its own target, merged into the
 resource directory. The hashes are read from the Go sources, so the
 program and its packaging cannot disagree.
 
+**On macOS, the signed kernel.** Signing rewrites an executable, and MyGo
+signs every unsigned one in an app bundle, so the official amd64 kernel
+(unsigned upstream) would no longer match its hash. After the two checks
+above, `desktop.py` therefore signs the placed kernel itself (`codesign
+--force --sign -`, then `codesign --verify --strict`; either failing fails
+the target), hashes the signed file and builds the program with
+`MYGO_LDFLAGS="-X …/internal/shell.signedKernelHash=<hash>"` (added after
+any MYGO_LDFLAGS already set). MyGo keeps a validly signed file as it is in
+an ad hoc build, so the package ships exactly that file, and the package,
+installation and self-check below are held to that hash. The manifest
+records both, as `kernel.official_sha256` and `kernel.shipped_sha256`.
+Linux and Windows are unchanged (docs/plan/M3d1-plan.md 2.1). A release
+signed with a Developer ID is not covered yet: MyGo's production build
+re-signs all code after compiling.
+
 **The license texts** of `apps/desktop/resources/licenses` (GPL-3.0 of
 Mihomo and its version's source, Lucide, every Go module), which MyGo
 ships in the resource directory.
@@ -45,7 +60,8 @@ ships in the resource directory.
 itself is read; for every package, on the runner, the installation too
 (the resource directory is next to the program, or `Contents/Resources`
 in a macOS bundle):
-- `bin/mihomo` (`bin/mihomo.exe`) has the pinned hash;
+- `bin/mihomo` (`bin/mihomo.exe`) has the pinned hash (on macOS, the
+  signed kernel's);
 - every license file is there, identical to the repository's;
 - the program contains none of the test builds' variables
   (`AINM_DATA_DIR`, `AINM_SECRET_SERVICE`, `AINM_KERNEL`,

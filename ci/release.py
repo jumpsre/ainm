@@ -174,6 +174,34 @@ def place_kernel(goos, goarch, app_dir=APP_DIR, hashes=None, **fetch):
     return path
 
 
+# The program's variable for the signed kernel's hash (macOS), written at
+# build time with -ldflags -X (docs/plan/M3d1-plan.md section 2.1).
+SIGNED_HASH_VAR = "github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash"
+
+
+def sign_kernel(path, run=subprocess.run):
+    """Signs the placed kernel ad hoc, as a macOS bundle needs, checks the
+    signature and returns the signed file's SHA-256.
+
+    MyGo signs code among the resources that has no signature, which
+    rewrites it; code that is validly signed it leaves as it is in an ad hoc
+    build. Signing here, before the build, makes the file the package ships
+    the one hashed now."""
+    for argv in (["codesign", "--force", "--sign", "-", str(path)], ["codesign", "--verify", "--strict", str(path)]):
+        print("+", " ".join(argv), flush=True)
+        done = run(argv, capture_output=True, text=True)
+        require(done.returncode == 0, f"{argv[0]} {argv[1]}: exit code {done.returncode}: {(done.stderr or '').strip()}")
+    digest = sha256(path)
+    print(f"kernel: signed for macOS, SHA-256 {digest}", flush=True)
+    return digest
+
+
+def ldflags_with_signed_hash(existing, digest):
+    """MYGO_LDFLAGS with the signed kernel's hash added after what was there."""
+    require(re.fullmatch(r"[0-9a-f]{64}", digest or "") is not None, f"not a SHA-256: {digest!r}")
+    return " ".join(x for x in ((existing or "").strip(), f"-X {SIGNED_HASH_VAR}={digest}") if x)
+
+
 def sha256_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
