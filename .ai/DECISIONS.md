@@ -67,3 +67,7 @@
 产品经理批准 `docs/plan/M3d-plan.md`（决定 1–6 按建议），并确认客户端 M3d 补充设计稿；规范写入 `docs/design/10-ui-ux.md` 第 2.2.1、3 节，源文件在 `docs/design/client-v3/`，与设计稿的偏差逐条列在 3.12。冻结接口 `apps/desktop/port` 不改，以下两项按现有文字解读，记录在此：
 - 账号停用/到期：`AccountBlock` 文档说由 403 得知时原因为空。M3d-CF 在 403 后照旧立即进入 `SessionBlocked`，2 秒内收到 `account.disabled` / `account.expired` 事件时补上原因与时间。原因仍来自事件，含义兼容。
 - IP 被回收后 `Config.Selected` 为空，`Connect("")` 会选用默认分配；界面在这种情况下（且只在这种情况下）要求用户先选定 IP，避免未经确认的切换（M3d 决定 2）。
+
+## D-012 macOS 内核：签名后的哈希（2026-12-07）
+
+M3d 的 CI 发现：MyGo 在 macOS 上给应用包内未签名的可执行文件做 ad-hoc 签名，官方 amd64 内核因此改变，不再等于 M3d 4.1 表的哈希。产品经理在"签名后定哈希""忽略签名计算哈希""固定当前 ad-hoc 哈希"中选择第一项，并确认保留运行时哈希校验（代码签名校验在只有 ad-hoc 签名时防不住替换）：CI 校验官方两级哈希后，在 macOS 上自行签名内核，签名后的哈希在编译时写入程序；其他平台不变。正式 Developer ID 签名时 MyGo 会在编译后重签全部代码，届时的做法另定（见 `docs/plan/M3d1-plan.md` 第 2.1 节）。M3d 在 DevKit 中标记为放弃以批准 feature `M3d1`，其提交与审核记录保留。

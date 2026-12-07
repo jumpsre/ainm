@@ -1,6 +1,6 @@
 {
-  "feature": "M3d",
-  "requirements": "M3d 界面、集成与交付，按已确认的 docs/plan/M3d-plan.md（产品经理 2026-12-05 批准，决定 1–6 按建议；同日确认设计稿，见 docs/design/10-ui-ux.md 第 2.2.1、3 节与 docs/design/client-v3）：v3 客户端令牌；视图模型与全部页面（登录、强制改密、账号停用/到期、主控制台 8 状态与横幅、切换确认、命令行代理、诊断、流量、日志与导出、设置、托盘）、中英文与三种主题；组装真实核心、凭据库、托盘、单实例与启动自检升级；clientcore 修复停用原因与内核完整性步骤；CI 打包固定哈希的 Mihomo 与许可；测试机真实程序全链路。apps/desktop/port 不改；M4 项（应用、保护、严格模式、通知、设备列表、自动连接）不做。本机不开窗口、不改系统代理、不写凭据库；这类测试只在测试机（stack.py --desktop）与 CI 运行。",
+  "feature": "M3d1",
+  "requirements": "M3d.1 按已确认的 docs/plan/M3d1-plan.md（产品经理 2026-12-07 批准）：macOS 上内核在 MyGo 签名后哈希改变，保留哈希校验，改为 CI 在 MyGo 构建前自行 ad-hoc 签名内核并 codesign --verify，签名后的 SHA-256 经 MYGO_LDFLAGS -X 写入程序（shell.signedKernelHash），darwin 的 KernelHash() 优先用写入值、未写入时用 4.1 表的官方值，其他平台不变；CI 的两级官方哈希校验不变，macOS 安装包与安装目录核对签名后的哈希；修正 packages/sysproxy TestKilledWriter 子进程 SIGKILL 后返回的时序缺陷。M3d 的提交已在分支上，其 CI 门禁由本阶段 CI 一并证明。本机不开窗口、不改系统代理、不写凭据库。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -70,6 +70,7 @@
     "docs/m3a/report.md",
     "docs/m3b/report.md",
     "docs/m3c/report.md",
+    "docs/m3d/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -91,6 +92,7 @@
     "docs/plan/M3b-plan.md",
     "docs/plan/M3c-plan.md",
     "docs/plan/M3d-plan.md",
+    "docs/plan/M3d1-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
@@ -101,357 +103,80 @@
   ],
   "tasks": [
     {
-      "id": "M3d-CF",
+      "id": "M3d1-SX",
       "owner": "codex",
       "depends": [],
       "paths": [
-        "packages/clientcore"
+        "packages/sysproxy/integration_test.go"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3-plan.md",
+        "docs/plan/M3d1-plan.md",
         "docs/plan/M3d-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/design/10-ui-ux.md",
-        "apps/desktop/port/go.mod",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go",
-        "docs/plan/M3b-plan.md",
-        "docs/m3b/report.md",
+        "docs/m3d/report.md",
+        "docs/plan/M3c-plan.md",
         "docs/m3c/report.md",
-        "packages/contracts/openapi/client-v1.yaml",
-        "tests/e2e/client/stack.py",
-        "tests/e2e/client/stackfix/fixture.go",
-        "tests/e2e/client/stackfix/admin.go",
-        "tests/e2e/client/stackfix/stack_test.go"
+        "tests/e2e/client/stack.py"
       ],
-      "objective": "实现 docs/plan/M3d-plan.md 第 5 节决定 5 与第 6 节 M3d-CF，不改 apps/desktop/port。(1) 账号停用或服务到期：某个请求得到 403 ACCOUNT_DISABLED 或 SERVICE_EXPIRED 时，核心照旧立即进入 SessionBlocked（停止使用网络、恢复系统代理的顺序不变），Blocked 中原因暂按现有规则；随后最多 2 秒（以注入的 port.Clock 计时）内若事件流送达 account.disabled / account.expired 事件（client-v1），用事件中的管理员原因与时间更新 Blocked.Reason / ExpiredAt（快照随之更新）；2 秒后不再因此更新。等待期间不重复请求；等待期间发生 Logout、Login 或 Close 时取消等待，迟到的事件不得改变新的会话。这一行为与 snapshot.go 中 AccountBlock“由 403 得知时原因为空”的说明在含义上兼容（原因仍来自事件，见 .ai/DECISIONS.md），port 不改。(2) 内核完整性：内核文件 SHA-256 不符（ProblemKernelIntegrity）时，连接失败时的 ConnectionStatus.Step 为 start_kernel 而不是 validate_config。其余行为与 M3b、M3c 交付时一致。",
+      "objective": "按 docs/plan/M3d1-plan.md 第 2.2 节修正 packages/sysproxy/integration_test.go：proxyChild 在 full/partial 写入后向自身发送 SIGKILL，之后必须阻塞直到被结束（不得返回到 TestMain 而以 0 退出）；测试意图不变（写入后不经任何收尾即死亡）。GitHub CI 运行 47814759540 中两个 macOS 目标的 TestKilledWriter/full 以 'writer did not die at kill point: <nil>' 失败即此缺陷。只改该文件。",
       "acceptance": [
-        "以注入时钟的测试：先得到 403 后 2 秒内事件到达时 Blocked.Reason 更新为事件中的原因；超过 2 秒才到达的事件不再更新；SERVICE_EXPIRED 与 account.expired 同理；等待期间 Logout 后迟到的事件不改变状态；SessionBlocked 在 403 时立即进入（有测试）",
-        "真实服务栈测试（测试机）：后台带原因停用账号后，客户端最终的 Blocked.Reason 等于管理员填写的原因（有测试）",
-        "内核哈希不符时 Connect 失败，ConnectionStatus.Step 为 start_kernel、Problem 为 kernel_integrity（有测试）",
-        "apps/desktop/port 未修改；stack.py packages/clientcore --stack --users 8 在测试机通过且无跳过，Clash Verge 与 GNOME 设置读回原样"
+        "proxyChild 发出 SIGKILL 后不再返回（阻塞等待被结束），TestKilledWriter 的断言与意图不变",
+        "go -C packages/sysproxy vet ./... 通过；测试机 stack.py packages/sysproxy --tags sysproxy 通过且无跳过",
+        "macOS 上的运行结果由交付时的 CI 证明（不属于本任务的本地验收）"
       ],
       "checks": [
         [
           "go",
           "-C",
-          "packages/clientcore",
+          "packages/sysproxy",
           "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "packages/sysproxy",
+          "vet",
+          "-tags",
+          "sysproxy",
           "./..."
         ],
         [
           "python3",
           "tests/e2e/client/stack.py",
-          "packages/clientcore",
-          "--stack",
-          "--users",
-          "8"
+          "packages/sysproxy",
+          "--tags",
+          "sysproxy"
         ]
       ]
     },
     {
-      "id": "M3d-TK",
+      "id": "M3d1-SH",
       "owner": "claude",
       "depends": [],
       "paths": [
-        "packages/design-tokens"
+        "apps/desktop/internal/shell",
+        "apps/desktop/VERIFICATION.md"
       ],
       "context": [
         ".ai/PROJECT.md",
+        "docs/plan/M3d1-plan.md",
         "docs/plan/M3d-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/design/10-ui-ux.md",
-        "docs/design/client-v3/README.md",
-        "docs/design/client-v3/Console.dc.html"
-      ],
-      "objective": "按 docs/design/10-ui-ux.md 第 2.2.1 节在 packages/design-tokens 增加 client 组：tokens.json 的 client 分组包含 2.2.1 颜色表全部令牌（浅色、深色取值逐项一致，含半透明值、标为“同”的两主题相同值、action/action-2/action-3/action-ink、tray-*）以及 client 自己的圆角、字号、间距刻度；生成器输出 Go 常量（客户端使用）与 CSS 变量 --client-*（浅色、深色两套）；对比度测试按 2.2.1 列出的全部组合检查（半透明颜色先叠加到 bg 上）；README 说明 client 组。原有 11 个语义令牌、共享刻度（fontSize/space/radius）、css/tokens.css 中原有变量与 apps/admin-web 的生成主题都不变。",
-      "acceptance": [
-        "client 组的名称与取值与 10-ui-ux 2.2.1 逐项一致（测试逐项断言）",
-        "对比度测试覆盖 2.2.1 列出的全部组合并通过；把任一组合改为不达标颜色时测试失败（有测试）",
-        "生成物与 tokens.json 无漂移；共享令牌、共享刻度与 css/tokens.css 原有变量不变（有测试）；apps/admin-web 的测试（含主题生成物比对）仍通过",
-        "go -C packages/design-tokens vet 与 test 通过，无跳过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/design-tokens",
-          "vet",
-          "./..."
-        ],
-        [
-          "bash",
-          "-c",
-          "set -o pipefail; go -C packages/design-tokens test -count=1 -v ./... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "ci"
-        ],
-        [
-          "npm",
-          "--prefix",
-          "apps/admin-web",
-          "run",
-          "test"
-        ]
-      ]
-    },
-    {
-      "id": "M3d-VM",
-      "owner": "claude",
-      "depends": [],
-      "paths": [
-        "apps/desktop/internal/view"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/design/10-ui-ux.md",
-        "apps/desktop/port/go.mod",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go",
-        "docs/design/client-v3/README.md",
-        "docs/design/client-v3/Blocked.dc.html",
-        "docs/design/client-v3/BlockedLight.dc.html",
-        "docs/design/client-v3/ClientDark.dc.html",
-        "docs/design/client-v3/ClientDisconnected.dc.html",
-        "docs/design/client-v3/ClientSwitch.dc.html",
-        "docs/design/client-v3/Console.dc.html",
-        "docs/design/client-v3/ConsoleConfigInvalid.dc.html",
-        "docs/design/client-v3/ConsoleConnecting.dc.html",
-        "docs/design/client-v3/ConsoleDisconnecting.dc.html",
-        "docs/design/client-v3/ConsoleEnv.dc.html",
-        "docs/design/client-v3/ConsoleFailed.dc.html",
-        "docs/design/client-v3/ConsoleLight.dc.html",
-        "docs/design/client-v3/ConsoleMismatch.dc.html",
-        "docs/design/client-v3/ConsoleNarrow.dc.html",
-        "docs/design/client-v3/ConsoleOffline.dc.html",
-        "docs/design/client-v3/ConsoleReconnecting.dc.html",
-        "docs/design/client-v3/ConsoleRevoked.dc.html",
-        "docs/design/client-v3/ConsoleSwitchConfirm.dc.html",
-        "docs/design/client-v3/ConsoleSysproxyChanged.dc.html",
-        "docs/design/client-v3/ConsoleSysproxyFailed.dc.html",
-        "docs/design/client-v3/Diagnostics.dc.html",
-        "docs/design/client-v3/DiagnosticsDirect.dc.html",
-        "docs/design/client-v3/DiagnosticsLight.dc.html",
-        "docs/design/client-v3/Login.dc.html",
-        "docs/design/client-v3/LoginDeviceLimit.dc.html",
-        "docs/design/client-v3/LoginEnded.dc.html",
-        "docs/design/client-v3/LoginLight.dc.html",
-        "docs/design/client-v3/LoginRateLimited.dc.html",
-        "docs/design/client-v3/LoginTrust.dc.html",
-        "docs/design/client-v3/Logs.dc.html",
-        "docs/design/client-v3/LogsExport.dc.html",
-        "docs/design/client-v3/LogsLight.dc.html",
-        "docs/design/client-v3/Main.dc.html",
-        "docs/design/client-v3/Password.dc.html",
-        "docs/design/client-v3/PasswordLight.dc.html",
-        "docs/design/client-v3/Settings.dc.html",
-        "docs/design/client-v3/SettingsAbout.dc.html",
-        "docs/design/client-v3/SettingsAccount.dc.html",
-        "docs/design/client-v3/SettingsLight.dc.html",
-        "docs/design/client-v3/SettingsServer.dc.html",
-        "docs/design/client-v3/Traffic.dc.html",
-        "docs/design/client-v3/TrafficLight.dc.html",
-        "docs/design/client-v3/Tray.dc.html",
-        "docs/prd/01-PRD.md",
-        "docs/m3c/report.md"
-      ],
-      "objective": "在 apps/desktop/internal/view 实现快照到界面状态的纯逻辑，只依赖 apps/desktop/port 与标准库，不含文案与色值（输出文案键与 10-ui-ux 2.2.1 的颜色语义名）。覆盖 10-ui-ux 第 3 节全部可由快照决定的内容：3.3 的 8 个连接状态（含 blocked 定义）的主按钮键、可用性、外圈语义与状态说明（步骤、第 n/N 次与原因）；IP 被回收（config_invalid + allocation_revoked）与空分配的表达、选定前不可连接；横幅及其优先级与每种横幅的操作（标明对应的 port 方法与参数，包括“重试恢复”的两次调用）；保护结论映射 Verdict；诊断卡（顺序、结果、说明键）；出口 IP 区各情况（含 Egress 为空、egress_unknown）；本机端口与系统代理行；登录错误（3.4 表全部错误码，限流秒数、设备上限）；会话结束原因（全部 EndReason，系统代理是否已恢复）；整页状态；切换确认框两种文案与目标属性；命令行代理变量；直连分类规则（3.6）；设置各栏数据；托盘模型（3.9 的条目、顺序、可用性与图标状态）；时间、时长、速率、流量、剩余时间格式。需要上一份快照的推导（被回收 IP 的名称、步骤耗时、累计流量）以显式参数传入，函数保持纯。测试规则（M3d-plan 6.1）：不带构建标签的测试不得 t.Skip；调用 Go 工具链的测试只放在 //go:build !desktop && !e2e && !stack 的文件中（测试机没有 Go）；开窗口、托盘、凭据库的测试只放在 //go:build desktop 的文件中。",
-      "acceptance": [
-        "表驱动测试：8 个连接状态 × 横幅场景的主按钮键、可用性、外圈语义、选择器可用性与 10-ui-ux 3.3 一致",
-        "横幅按 3.3 优先级只输出一条，每种横幅的操作对应的 port 方法与参数正确（有测试）；IP 被回收（config_invalid + allocation_revoked）输出横幅而非问题卡且选定前连接不可用；其他情况下 Selected 为空时显示默认分配（IsDefault，否则第一个）为“将使用”且连接可用（有测试）",
-        "保护结论映射 Verdict 四个值；诊断卡顺序固定，coming_soon 不可点击，Running 时为检测中（有测试）",
-        "全部 port.ErrorCode、EndReason、ProblemCode、ConnectStep 常量都映射到文案键（测试从 port 源文件枚举常量并逐一核对；该测试只在 !desktop && !e2e && !stack 文件中）",
-        "托盘模型：已连接、未连接、过渡状态、失败、配置已失效、IP 被回收、首次登录后 Selected 为空、未登录各情况的条目、顺序、可用性与图标状态符合 3.9（有测试）",
-        "直连分类按 3.6 规则（有测试）",
-        "包只依赖 port 与标准库（go list -deps 测试，放在 !desktop && !e2e && !stack 文件中），不含文案字符串与色值",
-        "go -C apps/desktop vet ./... 与 internal/view 测试通过且无跳过；未修改 internal/view 以外的文件"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
-        ],
-        [
-          "bash",
-          "-c",
-          "set -o pipefail; go -C apps/desktop test -short -count=1 -v ./internal/view/... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
-        ]
-      ]
-    },
-    {
-      "id": "M3d-UI",
-      "owner": "claude",
-      "depends": [
-        "M3d-VM",
-        "M3d-TK"
-      ],
-      "paths": [
-        "apps/desktop/internal/ui"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/design/10-ui-ux.md",
-        "apps/desktop/port/go.mod",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go",
-        "docs/design/client-v3/README.md",
-        "docs/design/client-v3/Blocked.dc.html",
-        "docs/design/client-v3/BlockedLight.dc.html",
-        "docs/design/client-v3/ClientDark.dc.html",
-        "docs/design/client-v3/ClientDisconnected.dc.html",
-        "docs/design/client-v3/ClientSwitch.dc.html",
-        "docs/design/client-v3/Console.dc.html",
-        "docs/design/client-v3/ConsoleConfigInvalid.dc.html",
-        "docs/design/client-v3/ConsoleConnecting.dc.html",
-        "docs/design/client-v3/ConsoleDisconnecting.dc.html",
-        "docs/design/client-v3/ConsoleEnv.dc.html",
-        "docs/design/client-v3/ConsoleFailed.dc.html",
-        "docs/design/client-v3/ConsoleLight.dc.html",
-        "docs/design/client-v3/ConsoleMismatch.dc.html",
-        "docs/design/client-v3/ConsoleNarrow.dc.html",
-        "docs/design/client-v3/ConsoleOffline.dc.html",
-        "docs/design/client-v3/ConsoleReconnecting.dc.html",
-        "docs/design/client-v3/ConsoleRevoked.dc.html",
-        "docs/design/client-v3/ConsoleSwitchConfirm.dc.html",
-        "docs/design/client-v3/ConsoleSysproxyChanged.dc.html",
-        "docs/design/client-v3/ConsoleSysproxyFailed.dc.html",
-        "docs/design/client-v3/Diagnostics.dc.html",
-        "docs/design/client-v3/DiagnosticsDirect.dc.html",
-        "docs/design/client-v3/DiagnosticsLight.dc.html",
-        "docs/design/client-v3/Login.dc.html",
-        "docs/design/client-v3/LoginDeviceLimit.dc.html",
-        "docs/design/client-v3/LoginEnded.dc.html",
-        "docs/design/client-v3/LoginLight.dc.html",
-        "docs/design/client-v3/LoginRateLimited.dc.html",
-        "docs/design/client-v3/LoginTrust.dc.html",
-        "docs/design/client-v3/Logs.dc.html",
-        "docs/design/client-v3/LogsExport.dc.html",
-        "docs/design/client-v3/LogsLight.dc.html",
-        "docs/design/client-v3/Main.dc.html",
-        "docs/design/client-v3/Password.dc.html",
-        "docs/design/client-v3/PasswordLight.dc.html",
-        "docs/design/client-v3/Settings.dc.html",
-        "docs/design/client-v3/SettingsAbout.dc.html",
-        "docs/design/client-v3/SettingsAccount.dc.html",
-        "docs/design/client-v3/SettingsLight.dc.html",
-        "docs/design/client-v3/SettingsServer.dc.html",
-        "docs/design/client-v3/Traffic.dc.html",
-        "docs/design/client-v3/TrafficLight.dc.html",
-        "docs/design/client-v3/Tray.dc.html",
-        "docs/m3c/report.md"
-      ],
-      "objective": "在 apps/desktop/internal/ui 用 MyGo 原生界面（github.com/egoist/mygo/ui）实现 10-ui-ux 第 3 节的全部页面与对话框（登录及高级选项、公钥确认、会话结束原因、强制改密、账号停用/到期整页、主控制台及紧凑布局、横幅、切换确认框、命令行代理面板、诊断、流量、日志与导出预览、设置四栏、导航、顶栏、用户菜单），布局与文案原文以 docs/design/client-v3 为准、行为与例外以 10-ui-ux 第 3 节（含 3.12 偏差）为准。界面状态全部来自 internal/view；动作只调用 port.Core。中英文文案表覆盖 internal/view 输出的全部键；令牌经 packages/design-tokens 的 client 组映射为 MyGo 主题（深色、浅色、跟随系统）；3.11 的元素键作为导出常量。对外入口供组装代码调用：参数包括 port.Core、版本信息（客户端、内核）、随包许可文本的读取、保存文件（返回路径或取消）、打开路径、内置服务器地址；回调或方法包括外部请求切换到某分配（托盘用，打开确认框）、导航到某页、退出请求。本包不创建真实核心、不打开真实窗口、不访问凭据库或网络。页面测试用 MyGo 内存测试器，port.Core 的另一端是只在 _test.go 中定义的记录器；截图测试总是把每个页面在两种主题、两种语言下的 PNG 写到 t.TempDir()，设置 AINM_SCREENSHOT_DIR 时另存一份到该目录。测试规则（M3d-plan 6.1）：不带构建标签的测试不得 t.Skip；调用 Go 工具链的测试只放在 //go:build !desktop && !e2e && !stack 的文件中（测试机没有 Go）；开窗口、托盘、凭据库的测试只放在 //go:build desktop 的文件中。 令牌以 M3d-TK 完成后的 packages/design-tokens（tokens.json、README、生成的 Go 常量）为准。",
-      "acceptance": [
-        "登录：3.4 表中每个错误码的提示；限流倒计时且按钮不可用；设备上限显示台数；Trust=pending 时公钥确认框，确认调用 ConfirmServer（全部指纹）、取消调用 SetServer(内置地址)；会话结束各原因的信息条；凭据库不可用时不显示记住登录并显示说明（内存测试器测试）",
-        "强制改密：两次不一致时提示且不调用 ChangePassword；VALIDATION_FAILED 与 INVALID_CREDENTIALS 的提示位置正确；成功后进入主界面（有测试）",
-        "整页状态只有导出与退出（系统代理未能恢复时另有重试恢复）（有测试）",
-        "切换 IP：从下拉与外部切换请求（托盘）发起都先显示确认框，取消不调用，确认后才调用 SelectAllocation；未连接时为“选择出口 IP？”文案（有测试）",
-        "系统代理开关两个方向都调用 SetSystemProxyEnabled；每种横幅的操作调用视图模型给出的方法（含重试恢复的两次调用）（有测试）",
-        "导出：先显示预览，保存经入口的保存文件参数，写出的 JSON 含 3.7 列出的内容且不含测试快照中放入的哨兵令牌、密码与节点地址（有测试）",
-        "中英文文案表包含 internal/view 输出的全部键且无空值（测试枚举）；深色、浅色、跟随系统都能渲染全部页面；紧凑布局（960×640）下诊断卡 3 列、导航为图标栏（有测试）",
-        "3.11 列出的元素键在对应页面都可由内存测试器找到（有测试）",
-        "截图测试每次都运行并写出全部页面 × 两主题 × 两语言的 PNG（有测试，无跳过）",
-        "源码扫描测试：internal/ui 不引用 mygo.Secrets、net/http、App.Run；go list -deps（不含测试）不含 testing 或测试模块（该测试在 !desktop && !e2e && !stack 文件中）",
-        "go -C apps/desktop vet ./... 与 internal 下测试在本机通过且无跳过；未修改 internal/ui 以外的文件"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
-        ],
-        [
-          "bash",
-          "-c",
-          "set -o pipefail; go -C apps/desktop test -short -count=1 -v ./internal/... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
-        ]
-      ]
-    },
-    {
-      "id": "M3d-SH",
-      "owner": "claude",
-      "depends": [
-        "M3d-UI",
-        "M3d-CF"
-      ],
-      "paths": [
-        "apps/desktop/main.go",
-        "apps/desktop/main_test.go",
-        "apps/desktop/app.go",
-        "apps/desktop/app_test.go",
-        "apps/desktop/smoke.go",
-        "apps/desktop/smoke_test.go",
-        "apps/desktop/smoke_window_test.go",
-        "apps/desktop/theme.go",
-        "apps/desktop/i18n.go",
-        "apps/desktop/unit_test.go",
-        "apps/desktop/demo.go",
-        "apps/desktop/netstat.go",
-        "apps/desktop/netstat_linux.go",
-        "apps/desktop/netstat_linux_test.go",
-        "apps/desktop/netstat_other.go",
-        "apps/desktop/automation_e2e.go",
-        "apps/desktop/desktop_test.go",
-        "apps/desktop/.gitignore",
-        "apps/desktop/go.mod",
-        "apps/desktop/go.sum",
-        "apps/desktop/mygo.json",
-        "apps/desktop/resources",
-        "apps/desktop/VERIFICATION.md",
-        "apps/desktop/internal/shell"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/design/10-ui-ux.md",
-        "apps/desktop/port/go.mod",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go",
-        "docs/plan/M3b-plan.md",
-        "docs/plan/M3c-plan.md",
-        "docs/m3b/report.md",
-        "docs/m3c/report.md",
-        "docs/architecture/04-mihomo-integration.md",
+        "docs/m3d/report.md",
         "docs/security/11-security.md",
-        "docs/m0/capability-matrix.md",
-        "docs/plan/M0-plan.md",
         "packages/mihomo/release.go",
         "tests/e2e/client/stack.py",
         "tests/e2e/client/stackfix/fixture.go",
         "tests/e2e/client/stackfix/admin.go",
         "tests/e2e/client/stackfix/stack_test.go"
       ],
-      "objective": "按 docs/plan/M3d-plan.md 第 2.1 节组装、第 4.1 与 4.2 节，把 internal/ui 接到真实核心；新代码放在 apps/desktop/internal/shell，根目录只保留入口等必要文件。clientcore.New 的 port.Options：DataDir 为 MyGo 用户数据目录下的 core 子目录；MyGo Secrets 适配 port.SecretStore（ErrSecretNotFound 映射；errors.ErrUnsupported 时 Secrets 为 nil）；内核路径 <PathResources>/bin/mihomo[.exe]，哈希为 4.1 表的常量（internal/shell）；内置服务器 https://ainm.invalid 与一把占位公钥（生成后丢弃私钥，VERIFICATION.md 说明）；设备信息；ManageSystemProxy 为真。4.2 的覆盖变量（AINM_DATA_DIR、AINM_SECRET_SERVICE、AINM_KERNEL、AINM_EXPORT_PATH）只在 desktop || e2e 构建中编译；automation_e2e.go 以 //go:build e2e 引入 github.com/egoist/mygo/plugins/automation。单实例（第二实例把窗口带到前台）；窗口 1200×760、最小 960×640、记住位置与大小（不可见时移回主屏）；关闭隐藏到托盘，托盘不可用时改为最小化；托盘菜单与图标状态来自 internal/view 的托盘模型，图标（盾牌线条加状态点，3.9 的尺寸与深浅两套，可用代码生成）与提示文字；托盘切换 IP 调用 UI 入口的外部切换请求；退出（托盘、用户菜单、SIGTERM、系统注销）先断开并恢复系统代理再退出。随包许可文本放在 resources/licenses（Mihomo GPL-3.0 全文与源码地址、Lucide ISC、其他依赖），供关于页与安装包使用。启动自检升级（--devkit-smoke-test）：真实核心以临时目录作数据目录、Secrets 为 nil、ManageSystemProxy 为假，不取单实例锁、不设置窗口 StateKey；SQLite 迁移、首帧、内核哈希、经 packages/mihomo 以 mihomo -t -d <临时目录> 校验一份内置最小配置；不访问网络、不写用户数据与凭据库、不改系统设置。desktop || e2e 构建中单实例锁名称附加数据目录的哈希。托盘图标以 embed 嵌入程序（普通 go build 的测试程序也能显示）。删除 M0 演示（demo.go）与网卡计数（netstat*.go）。go.mod 为 clientcore 及其引用的本仓库模块（含 tests/e2e/client）加 replace，GOWORK=off 也能构建；.gitignore 忽略 resources/*-*/。M0 的 smoke_window_test 改为 desktop 标签并使用 AINM_DESKTOP_BIN（不调用 go build）。测试规则（M3d-plan 6.1）：不带构建标签的测试不得 t.Skip；调用 Go 工具链的测试只放在 //go:build !desktop && !e2e && !stack 的文件中（测试机没有 Go）；开窗口、托盘、凭据库的测试只放在 //go:build desktop 的文件中。 clientcore 的模块依赖以 M3d-CF 完成后的 packages/clientcore/go.mod 为准。",
+      "objective": "按 docs/plan/M3d1-plan.md 第 2.1 节第 4 步修改 apps/desktop/internal/shell：增加包级变量 signedKernelHash（由 -ldflags -X github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash=<hex> 写入）；KernelHash() 在 darwin 上，写入值为 64 位小写十六进制时返回它，写入值非空但格式无效时返回空（拒绝启动内核），未写入时返回 kernelHashes 中的官方值；其他平台始终返回 kernelHashes 的值，忽略写入值；kernelHashes 与 M3d 4.1 表保持一致不变；取值规则以纯函数实现并在本机测试覆盖（含六个目标与各种写入值）；VERIFICATION.md 说明 macOS 的内核哈希来源（CI 签名后写入）及正式 Developer ID 签名为遗留。",
       "acceptance": [
-        "程序使用 clientcore.New 的真实核心、用户数据目录下的 core 子目录与 4.1 的哈希常量；四个覆盖变量只在 desktop || e2e 构建中存在（不带标签的 go list/源码测试断言，放在 !desktop && !e2e && !stack 文件中）",
-        "测试机（stack.py apps/desktop --desktop --tags desktop）：真实程序启动自检通过，输出必须含 system tray created，自检前后凭据库条目列表不变；自检在临时目录完成 SQLite 迁移、首帧、内核哈希、mihomo -t，未写 AINM_DATA_DIR 以外的位置；内核哈希不符时自检失败",
-        "测试机：凭据库适配器在两个进程间写入、读取、删除往返（AINM_SECRET_SERVICE）；DBUS_SESSION_BUS_ADDRESS 指向运行目录中不存在的套接字时（测试机上 Secret Service 可被 D-Bus 自动启动，故不用 dbus-run-session）报告不可用，程序照常启动且不提供记住登录；运行后凭据库条目列表、GNOME 代理设置与 Clash Verge 读回原样",
-        "收到 SIGTERM 时程序关闭核心（port.Close）并以 0 退出，不留下内核进程（有测试，测试机；连接状态下的系统代理恢复由 E2E 第 5 步验证）",
-        "demo.go 与 netstat*.go 已删除；不带 e2e 标签时依赖中不含 plugins/automation，带 e2e 时含（测试断言）",
-        "本机 go -C apps/desktop test -short ./... 通过且无跳过，不运行开窗口、托盘或凭据库测试；GOWORK=off 时 go build 成功",
-        "go -C apps/desktop vet ./... 及 -tags desktop、-tags e2e 的 vet 均通过；未修改 internal/view 与 internal/ui"
+        "darwin：写入有效值时 KernelHash 返回该值，写入无效值时返回空，未写入时返回 4.1 官方值；其他平台始终返回 4.1 值；本机测试覆盖六个目标",
+        "kernelHashes 与 M3d 计划 4.1 表一致（既有测试通过）；发布构建依赖与覆盖变量的既有断言不受影响",
+        "go -C apps/desktop vet（含 desktop、e2e 标签）与 test -short 通过且无跳过；测试机 stack.py apps/desktop --desktop --tags desktop 通过"
       ],
       "checks": [
         [
@@ -506,29 +231,28 @@
       ]
     },
     {
-      "id": "M3d-PK",
+      "id": "M3d1-PK",
       "owner": "claude",
       "depends": [
-        "M3d-SH"
+        "M3d1-SH"
       ],
       "paths": [
         "ci"
       ],
       "context": [
         ".ai/PROJECT.md",
+        "docs/plan/M3d1-plan.md",
         "docs/plan/M3d-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
+        "docs/m3d/report.md",
         "docs/plan/14-cicd.md",
-        "docs/m0/capability-matrix.md",
-        "docs/m3b/report.md",
-        "docs/m3c/report.md",
-        "docs/prd/01-PRD.md"
+        "packages/mihomo/release.go"
       ],
-      "objective": "按 docs/plan/M3d-plan.md 第 2.1 节打包、第 4.1 节与第 5 节决定 2 修改 ci：构建前下载本平台的 Mihomo 发布包，先按 packages/mihomo 的发布包哈希校验，解压为 apps/desktop/resources/<goos>-<goarch>/bin/mihomo[.exe] 后再断言可执行文件哈希等于 4.1 表，不一致即失败；安装包含 resources/licenses 的许可文本；desktop.py 解包核对安装包内的内核哈希与许可文件并输出结果，--build-only 在开始前清空自己的输出目录，可在同一目录连续运行；六个目标安装后运行升级后的启动自检；发布依赖检查：按包依赖，apps/desktop 不带标签时不含 testing、本仓库 tests/ 下的包与 plugins/automation；按文件（不带标签的 go list -f {{.GoFiles}}），不含测试构建的覆盖文件，且发布程序二进制中没有 AINM_DATA_DIR、AINM_SECRET_SERVICE、AINM_KERNEL、AINM_EXPORT_PATH 字符串；发布构建依赖的每个模块（go list -deps -f {{.Module}}）在 apps/desktop/resources/licenses 中都有许可条目；linux-amd64 的 devkit_build 运行 internal/ui 的截图测试，设置 AINM_SCREENSHOT_DIR 到构建输出中的 screenshots 目录，使截图随 CI 产物上传；ci/README.md 更新。",
+      "objective": "按 docs/plan/M3d1-plan.md 第 2.1 节第 2、3、5 步修改 ci：place_kernel 两级官方哈希校验不变；仅 darwin 目标在 MyGo 构建之前对放置的内核执行 codesign --force --sign -，随后 codesign --verify 必须成功，计算签名后的 SHA-256；构建环境的 MYGO_LDFLAGS 追加 -X github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash=<该值>（保留已有 MYGO_LDFLAGS）；check_contents 对 darwin 的安装包/安装目录期望该签名后的值，其他平台期望 4.1 表的值，均不变地核对许可与覆盖变量；manifest 记录 kernel_sha256 与（darwin）official_kernel_sha256；签名或验证失败即目标失败；签名步骤可注入以便单元测试；ci/README.md 更新。",
       "acceptance": [
-        "ci 单元测试覆盖：发布包哈希不符失败、可执行文件哈希不符失败、资源路径按目标、许可文件存在、发布依赖断言（testing、tests/、automation、覆盖文件与变量名、许可条目完整）、截图目录设置；python3 -m unittest discover -s ci 通过",
-        "本机 python3 ci/desktop.py linux-amd64 --build-only 连续运行两次都通过；输出中显示 .deb 与 .tar.gz 内的 Mihomo 可执行文件哈希等于 4.1 表的 linux/amd64 值、许可文件存在",
-        "六个目标在 GitHub CI 上的安装与启动自检、截图产物由交付时的 CI 证明（不属于本任务的本地验收）"
+        "ci 单元测试覆盖：只在 darwin 签名与注入、签名或 verify 失败即失败、注入值与安装包核对值一致、已有 MYGO_LDFLAGS 保留、其他平台的构建环境与期望哈希不变；python3 -m unittest discover -s ci 通过",
+        "本机 python3 ci/desktop.py linux-amd64 --build-only 连续两次通过，输出与 M3d 相同的 linux/amd64 内核哈希与许可文件",
+        "两个 macOS 目标的签名、核对与安装后启动自检由交付时的 CI 证明（不属于本任务的本地验收）"
       ],
       "checks": [
         [
@@ -557,48 +281,33 @@
       ]
     },
     {
-      "id": "M3d-E2E",
+      "id": "M3d1-RP",
       "owner": "claude",
       "depends": [
-        "M3d-PK"
+        "M3d1-SX",
+        "M3d1-PK"
       ],
       "paths": [
-        "tests/e2e/client/app"
+        "docs/m3d1"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3-plan.md",
+        "docs/plan/M3d1-plan.md",
         "docs/plan/M3d-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/design/10-ui-ux.md",
-        "apps/desktop/port/go.mod",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go",
-        "docs/plan/M3b-plan.md",
-        "docs/m3b/report.md",
-        "docs/m3c/report.md",
-        "docs/design/client-v3/README.md",
-        "tests/e2e/client/stack.py",
-        "tests/e2e/client/stackfix/fixture.go",
-        "tests/e2e/client/stackfix/admin.go",
-        "tests/e2e/client/stackfix/stack_test.go"
+        "docs/m3d/report.md",
+        "docs/m3c/report.md"
       ],
-      "objective": "按 docs/plan/M3d-plan.md 第 5 节决定 4 与第 7 节验收 5，在 tests/e2e/client/app（文件带 //go:build stack && e2e，测试名以 TestApp 开头）实现真实程序的全链路：启动 AINM_DESKTOP_BIN（-tags stack,e2e 构建），环境中设置 MYGO_AUTOMATION 为 $TMPDIR 下的短路径套接字（Unix 套接字路径不超过 108 字节）、AINM_DATA_DIR 为 $TMPDIR 下的目录、AINM_KERNEL、AINM_SECRET_SERVICE（来自 stack.py）、AINM_EXPORT_PATH；按 MyGo automation 协议（JSON 行）以 10-ui-ux 3.11 的元素键像用户一样操作，按第 7 节第 5 条的七步执行并断言：改服务器与公钥确认（指纹按 fixture 的 signing_keys 计算）、登录（记住）、强制改密；连接前用 gsettings 设一组带哨兵值的手动代理，连接后界面出口 IP 与经本机端口访问回显服务一致、gsettings 指向本机端口；全部重新检测与导出（扫描导出文件不含：用户新旧密码；连接期间从 AINM_DATA_DIR 中的内核配置读取的节点 UUID 与代理密码；节点端口，按“:端口”或完整 JSON 数字匹配；用 gdbus 从测试服务名下读取的 refresh 令牌）；经确认框切换后出口改变，断开后逐键恢复为哨兵值；再次连接后 SIGTERM，程序与内核退出且代理已恢复为哨兵值，再启动仍为已登录；stackfix 停用账号（带原因）后界面整页显示该原因；退出登录后测试服务名下 refresh 与 cache 条目已删除、只剩 <安装 ID>/device 一条（设备密钥按 port 保留，由 stack.py 最终清理）；运行前记录 ~/.config、~/.cache 与 ~/.config/mihomo 中与本程序有关的目录，运行后比较一致。只用标准库与 stackfix；不改 stack.py、stackfix 与其他包。",
+      "objective": "编写 docs/m3d1/report.md：起因（CI 运行 47814759540 的两处失败与原因）、方案、逐条对照 docs/plan/M3d1-plan.md 第 4 节验收条件给出依据；说明 M3d 在 DevKit 中标记为放弃的原因及其 CI 门禁由本阶段 CI 证明；遗留（正式 Developer ID 签名后的内核哈希）；未验证项按 REVIEW-STANDARD 分类；不夸大。",
       "acceptance": [
-        "stack.py tests/e2e/client --stack --desktop --program apps/desktop --tags e2e --run TestApp --users 2 在测试机通过且无跳过：第 7 节验收 5 的七步均有断言（界面读取值与回显服务、gsettings 逐键读回、导出文件扫描、SIGTERM 后读回、重启后已登录、管理员原因文本、退出后凭据库只剩设备密钥）",
-        "运行后测试机 GNOME 代理设置、凭据库条目列表与 Clash Verge 读回原样，无进程残留（stack.py 输出）；~/.config、~/.cache、~/.config/mihomo 中与本程序有关的目录运行前后一致（测试断言）",
-        "go -C tests/e2e/client vet -tags stack,e2e ./... 通过；既有 tests/e2e/client 链路测试（stack 标签）不受影响"
+        "报告逐条对照第 4 节验收条件并给出依据；起因与遗留如实；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大",
+        "测试机全链路回归 stack.py tests/e2e/client --stack --desktop --program apps/desktop --tags e2e --run TestApp --users 2 通过"
       ],
       "checks": [
         [
-          "go",
-          "-C",
-          "tests/e2e/client",
-          "vet",
-          "-tags",
-          "stack,e2e",
-          "./..."
+          "test",
+          "-s",
+          "docs/m3d1/report.md"
         ],
         [
           "python3",
@@ -614,48 +323,6 @@
           "TestApp",
           "--users",
           "2"
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "tests/e2e/client",
-          "--stack",
-          "--users",
-          "6"
-        ]
-      ]
-    },
-    {
-      "id": "M3d-RP",
-      "owner": "claude",
-      "depends": [
-        "M3d-E2E"
-      ],
-      "paths": [
-        "docs/m3d"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/m3c/report.md"
-      ],
-      "objective": "编写 docs/m3d/report.md：逐条对照 docs/plan/M3d-plan.md 第 7 节验收条件给出依据（测试名、stack.py 运行记录、截图位置）；列出交付提交；人工验收清单（第 7 节第 10 条）；未验证项按 REVIEW-STANDARD 分类；遗留问题分级；不夸大。",
-      "acceptance": [
-        "报告逐条对照第 7 节验收条件并给出依据；人工验收清单完整；未验证项按 REVIEW-STANDARD 第 2 节的类别说明；不夸大"
-      ],
-      "checks": [
-        [
-          "test",
-          "-s",
-          "docs/m3d/report.md"
-        ],
-        [
-          "go",
-          "-C",
-          "apps/desktop/port",
-          "vet",
-          "./..."
         ]
       ]
     }
