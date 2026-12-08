@@ -75,3 +75,7 @@ M3d 的 CI 发现：MyGo 在 macOS 上给应用包内未签名的可执行文件
 ## D-013 客户端内置正式服务器，版本 0.1.1（2026-12-08）
 
 服务端部署后，产品经理在管理后台核对签名公钥指纹一致，批准 `docs/plan/M3e-plan.md`：发布构建内置 `https://ainm-client-api.aihubfun.com` 与公钥 KID `54446a2a-621b-4848-ae57-10d8e30f5984`（指纹 `3dbb2475…f130e97b`）；测试构建按 M3 决定 12 仍内置不可解析的占位地址。交付后快进 main，发布 v0.1.1 正式 Release（产品经理已授权）。客户端 API 经 Cloudflare 代理是产品经理的选择，Cloudflare 能看到解密后的客户端流量。
+
+## D-014 管理后台导航改版：方案 A（2026-12-08）
+
+产品经理认为后台菜单没有层级感，在设计稿 https://claude.ai/artifact/FU2QuWP17KiBC4uRUoJXrh 的两个方案中选定方案 A（分组 + 图标，浅色侧栏），并批准 `docs/plan/M3f-plan.md`：只改外框，"我的账号"移入底部账号菜单，主题与语言改为顶栏弹出菜单；交付后只替换节点上的 `admin-dist`，不发布客户端。

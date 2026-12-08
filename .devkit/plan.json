@@ -1,6 +1,6 @@
 {
-  "feature": "M3e",
-  "requirements": "M3e（v0.1.1）按已确认的 docs/plan/M3e-plan.md（产品经理 2026-12-08 批准）：发布构建的客户端内置正式服务器 https://ainm-client-api.aihubfun.com 与其 Ed25519 签名公钥（KID 54446a2a-621b-4848-ae57-10d8e30f5984，指纹 3dbb247532a5c361e580f502ddab6be1006a1aaea5a0fb2953d98ec5f130e97b，产品经理已核对）；带 desktop 或 e2e 标签的测试构建仍内置占位地址 https://ainm.invalid 与占位公钥（M3 决定 12），由 overrides 提供，发布构建中不存在；版本号 0.1.1；交付后经授权快进 main 并发布 v0.1.1 正式 Release。本机不开窗口、不改系统代理、不写凭据库；客户端测试只在测试机运行。",
+  "feature": "M3f",
+  "requirements": "M3f 按已确认的 docs/plan/M3f-plan.md（产品经理 2026-12-08 批准）与 docs/design/10-ui-ux.md 第 4.1.1 节：管理后台外框改版（方案 A）——侧栏品牌区、分组标题、带内联 SVG 图标的菜单项、当前页指示条与 aria-current、底部账号卡片与账号菜单（我的账号、退出登录）；顶栏面包屑、主题与语言的单选弹出菜单；颜色取设计令牌，深色主题适配；手机抽屉；无障碍（aria-haspopup/expanded、方向键、Esc、焦点回归、axe 无违规）。不改页面内容、接口、契约、权限逻辑与客户端，不新增依赖。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -72,6 +72,7 @@
     "docs/m3c/report.md",
     "docs/m3d/report.md",
     "docs/m3d1/report.md",
+    "docs/m3e/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -95,6 +96,7 @@
     "docs/plan/M3d-plan.md",
     "docs/plan/M3d1-plan.md",
     "docs/plan/M3e-plan.md",
+    "docs/plan/M3f-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
@@ -105,126 +107,102 @@
   ],
   "tasks": [
     {
-      "id": "M3e-SV",
+      "id": "M3f-FE",
       "owner": "claude",
       "depends": [],
       "paths": [
-        "apps/desktop/internal/shell",
-        "apps/desktop/mygo.json",
-        "apps/desktop/VERIFICATION.md"
+        "apps/admin-web",
+        "tests/e2e/web"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3e-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/M3-plan.md",
+        "docs/plan/M3f-plan.md",
+        "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m3d/report.md",
-        "docs/m3d1/report.md",
-        "tests/e2e/client/stack.py"
+        "packages/contracts/openapi/admin-v1.yaml",
+        "tests/e2e/run.py",
+        "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3e-plan.md 第 2.1–2.3 节修改 apps/desktop：发布构建（无 desktop、e2e 标签）的 shell.BuiltinServer 为 2.1 表的地址与公钥（KID、公钥、指纹逐字一致）；测试构建（desktop 或 e2e 标签）的 BuiltinServer 仍为占位地址 https://ainm.invalid 与占位公钥 placeholder-2026-12，经 overrides_on.go 提供，发布构建不编译占位值；Version 与 mygo.json 的 version 改为 0.1.1；测试：两种构建各自的内置值、指纹等于公钥 base64url 解码后的 SHA-256、带工具链的测试读取计划 2.1 表核对发布值并构建发布程序确认二进制含正式地址且不含 ainm.invalid 与 placeholder-2026-12；VERIFICATION.md 的“内置服务器”一节改写为两种构建各自内置的服务器。",
+      "objective": "按 docs/plan/M3f-plan.md 第 2 节与 docs/design/10-ui-ux.md 第 4.1.1 节改版 apps/admin-web 的外框（src/layout 及其所需的组件、图标与文案）：侧栏品牌区、分组标题、带内联 SVG 图标的菜单项（不新增依赖）、当前页浅主色底与左侧 3px 指示条及 aria-current=\"page\"、底部账号卡片（首字母头像、显示名、角色）及账号菜单（我的账号链接、退出登录按钮；我的账号不再出现在系统分组）；顶栏面包屑（无分组的详情页归入其列表页分组）、主题与语言按钮各弹出单选菜单（效果与现在相同：localStorage、data-theme、lang）；弹出菜单 aria-haspopup/aria-expanded、方向键、Enter、Esc 与点击外部关闭、焦点回到按钮；颜色只用设计令牌；手机宽度为菜单按钮加抽屉（内容同侧栏，含账号卡片），触控目标不小于 44px。权限过滤与路由不变。更新单元测试（既有导航权限、403、404、抽屉、偏好断言只调整定位方式，不删断言；新增层级、aria-current、面包屑、账号菜单、弹出菜单键盘与焦点的测试）与 tests/e2e/web/console.spec.mjs（退出登录、我的账号经账号菜单；在设置 E2E_SCREENSHOTS 目录时为 light、dark、phone 三种布局各保存一张外框截图）。",
       "acceptance": [
-        "发布构建内置地址与公钥等于计划 2.1 表，指纹由测试按公钥重新计算核对；发布程序二进制含正式地址，不含 ainm.invalid 与 placeholder-2026-12",
-        "desktop/e2e 标签构建内置占位地址与占位公钥；测试机 stack.py apps/desktop --desktop --tags desktop 通过",
-        "Version 与 mygo.json 均为 0.1.1（既有一致性测试通过）；启动自检不访问服务器（既有设计不变）",
-        "go -C apps/desktop vet（含 desktop、e2e 标签）与 test -short 通过且无跳过；GOWORK=off 构建通过"
+        "侧栏品牌区、分组标题、图标菜单项、当前页指示条与 aria-current、顶栏面包屑由单元测试断言",
+        "主题与语言切换效果不变，我的账号与退出登录在账号菜单中可用，弹出菜单键盘操作与焦点回归有单元测试",
+        "既有导航权限、403、404、抽屉测试继续通过且断言未删",
+        "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 在 light、dark、phone 三种布局通过且 axe 无违规、手机无横向滚动"
       ],
       "checks": [
         [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
         ],
         [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "-tags",
-          "desktop",
-          "./..."
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
         ],
         [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "-tags",
-          "e2e",
-          "./..."
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
         ],
         [
-          "bash",
-          "-c",
-          "set -o pipefail; go -C apps/desktop test -short -count=1 -v ./... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
         ],
         [
-          "env",
-          "GOWORK=off",
-          "go",
-          "-C",
-          "apps/desktop",
-          "build",
-          "-o",
-          "/dev/null",
-          "."
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
         ],
         [
           "python3",
-          "tests/e2e/client/stack.py",
-          "apps/desktop",
-          "--desktop",
-          "--tags",
-          "desktop"
+          "tests/e2e/run.py"
         ]
       ]
     },
     {
-      "id": "M3e-RP",
+      "id": "M3f-RP",
       "owner": "claude",
       "depends": [
-        "M3e-SV"
+        "M3f-FE"
       ],
       "paths": [
-        "docs/m3e"
+        "docs/m3f"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3e-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/M3-plan.md",
+        "docs/plan/M3f-plan.md",
+        "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "docs/m3d/report.md",
-        "docs/m3d1/report.md"
+        "packages/contracts/openapi/admin-v1.yaml",
+        "tests/e2e/run.py",
+        "tests/e2e/README.md"
       ],
-      "objective": "编写 docs/m3e/report.md：目标与内容、逐条对照 docs/plan/M3e-plan.md 第 4 节验收条件给出依据（CI 与发布在写作时如实标为未验证，以 devctl 交付记录与 Release 为准）；遗留（正式签名、GPL 法务复核、部署方式整理进仓库）；未验证项按 REVIEW-STANDARD 分类；不夸大。",
+      "objective": "编写 docs/m3f/report.md 并放入 docs/m3f/screenshots/ 下由真实端到端运行（E2E_SCREENSHOTS）得到的 light、dark、phone 外框截图：逐条对照 docs/plan/M3f-plan.md 第 4 节验收条件给出依据（CI 与部署在写作时如实标为未验证）；遗留；未验证项按 REVIEW-STANDARD 分类；不夸大。",
       "acceptance": [
-        "报告逐条对照第 4 节验收条件并给出依据；遗留如实；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大",
-        "测试机全链路回归 stack.py tests/e2e/client --stack --desktop --program apps/desktop --tags e2e --run TestApp --users 2 通过"
+        "报告逐条对照第 4 节验收条件并给出依据，附三种布局的截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
       ],
       "checks": [
         [
           "test",
           "-s",
-          "docs/m3e/report.md"
+          "docs/m3f/report.md"
         ],
         [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "tests/e2e/client",
-          "--stack",
-          "--desktop",
-          "--program",
-          "apps/desktop",
-          "--tags",
-          "e2e",
-          "--run",
-          "TestApp",
-          "--users",
-          "2"
+          "bash",
+          "-c",
+          "ls docs/m3f/screenshots/*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
