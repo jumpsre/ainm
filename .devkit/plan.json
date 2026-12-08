@@ -1,6 +1,6 @@
 {
-  "feature": "M3d1",
-  "requirements": "M3d.1 按已确认的 docs/plan/M3d1-plan.md（产品经理 2026-12-07 批准）：macOS 上内核在 MyGo 签名后哈希改变，保留哈希校验，改为 CI 在 MyGo 构建前自行 ad-hoc 签名内核并 codesign --verify，签名后的 SHA-256 经 MYGO_LDFLAGS -X 写入程序（shell.signedKernelHash），darwin 的 KernelHash() 优先用写入值、未写入时用 4.1 表的官方值，其他平台不变；CI 的两级官方哈希校验不变，macOS 安装包与安装目录核对签名后的哈希；修正 packages/sysproxy TestKilledWriter 子进程 SIGKILL 后返回的时序缺陷。M3d 的提交已在分支上，其 CI 门禁由本阶段 CI 一并证明。本机不开窗口、不改系统代理、不写凭据库。",
+  "feature": "M3e",
+  "requirements": "M3e（v0.1.1）按已确认的 docs/plan/M3e-plan.md（产品经理 2026-12-08 批准）：发布构建的客户端内置正式服务器 https://ainm-client-api.aihubfun.com 与其 Ed25519 签名公钥（KID 54446a2a-621b-4848-ae57-10d8e30f5984，指纹 3dbb247532a5c361e580f502ddab6be1006a1aaea5a0fb2953d98ec5f130e97b，产品经理已核对）；带 desktop 或 e2e 标签的测试构建仍内置占位地址 https://ainm.invalid 与占位公钥（M3 决定 12），由 overrides 提供，发布构建中不存在；版本号 0.1.1；交付后经授权快进 main 并发布 v0.1.1 正式 Release。本机不开窗口、不改系统代理、不写凭据库；客户端测试只在测试机运行。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -71,6 +71,7 @@
     "docs/m3b/report.md",
     "docs/m3c/report.md",
     "docs/m3d/report.md",
+    "docs/m3d1/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -93,6 +94,7 @@
     "docs/plan/M3c-plan.md",
     "docs/plan/M3d-plan.md",
     "docs/plan/M3d1-plan.md",
+    "docs/plan/M3e-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
@@ -103,80 +105,30 @@
   ],
   "tasks": [
     {
-      "id": "M3d1-SX",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "packages/sysproxy/integration_test.go"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3d1-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/m3d/report.md",
-        "docs/plan/M3c-plan.md",
-        "docs/m3c/report.md",
-        "tests/e2e/client/stack.py"
-      ],
-      "objective": "按 docs/plan/M3d1-plan.md 第 2.2 节修正 packages/sysproxy/integration_test.go：proxyChild 在 full/partial 写入后向自身发送 SIGKILL，之后必须阻塞直到被结束（不得返回到 TestMain 而以 0 退出）；测试意图不变（写入后不经任何收尾即死亡）。GitHub CI 运行 47814759540 中两个 macOS 目标的 TestKilledWriter/full 以 'writer did not die at kill point: <nil>' 失败即此缺陷。只改该文件。",
-      "acceptance": [
-        "proxyChild 发出 SIGKILL 后不再返回（阻塞等待被结束），TestKilledWriter 的断言与意图不变",
-        "go -C packages/sysproxy vet ./... 通过；测试机 stack.py packages/sysproxy --tags sysproxy 通过且无跳过",
-        "macOS 上的运行结果由交付时的 CI 证明（不属于本任务的本地验收）"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/sysproxy",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "packages/sysproxy",
-          "vet",
-          "-tags",
-          "sysproxy",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/sysproxy",
-          "--tags",
-          "sysproxy"
-        ]
-      ]
-    },
-    {
-      "id": "M3d1-SH",
+      "id": "M3e-SV",
       "owner": "claude",
       "depends": [],
       "paths": [
         "apps/desktop/internal/shell",
+        "apps/desktop/mygo.json",
         "apps/desktop/VERIFICATION.md"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3d1-plan.md",
+        "docs/plan/M3e-plan.md",
         "docs/plan/M3d-plan.md",
+        "docs/plan/M3-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/m3d/report.md",
-        "docs/security/11-security.md",
-        "packages/mihomo/release.go",
-        "tests/e2e/client/stack.py",
-        "tests/e2e/client/stackfix/fixture.go",
-        "tests/e2e/client/stackfix/admin.go",
-        "tests/e2e/client/stackfix/stack_test.go"
+        "docs/m3d1/report.md",
+        "tests/e2e/client/stack.py"
       ],
-      "objective": "按 docs/plan/M3d1-plan.md 第 2.1 节第 4 步修改 apps/desktop/internal/shell：增加包级变量 signedKernelHash（由 -ldflags -X github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash=<hex> 写入）；KernelHash() 在 darwin 上，写入值为 64 位小写十六进制时返回它，写入值非空但格式无效时返回空（拒绝启动内核），未写入时返回 kernelHashes 中的官方值；其他平台始终返回 kernelHashes 的值，忽略写入值；kernelHashes 与 M3d 4.1 表保持一致不变；取值规则以纯函数实现并在本机测试覆盖（含六个目标与各种写入值）；VERIFICATION.md 说明 macOS 的内核哈希来源（CI 签名后写入）及正式 Developer ID 签名为遗留。",
+      "objective": "按 docs/plan/M3e-plan.md 第 2.1–2.3 节修改 apps/desktop：发布构建（无 desktop、e2e 标签）的 shell.BuiltinServer 为 2.1 表的地址与公钥（KID、公钥、指纹逐字一致）；测试构建（desktop 或 e2e 标签）的 BuiltinServer 仍为占位地址 https://ainm.invalid 与占位公钥 placeholder-2026-12，经 overrides_on.go 提供，发布构建不编译占位值；Version 与 mygo.json 的 version 改为 0.1.1；测试：两种构建各自的内置值、指纹等于公钥 base64url 解码后的 SHA-256、带工具链的测试读取计划 2.1 表核对发布值并构建发布程序确认二进制含正式地址且不含 ainm.invalid 与 placeholder-2026-12；VERIFICATION.md 的“内置服务器”一节改写为两种构建各自内置的服务器。",
       "acceptance": [
-        "darwin：写入有效值时 KernelHash 返回该值，写入无效值时返回空，未写入时返回 4.1 官方值；其他平台始终返回 4.1 值；本机测试覆盖六个目标",
-        "kernelHashes 与 M3d 计划 4.1 表一致（既有测试通过）；发布构建依赖与覆盖变量的既有断言不受影响",
-        "go -C apps/desktop vet（含 desktop、e2e 标签）与 test -short 通过且无跳过；测试机 stack.py apps/desktop --desktop --tags desktop 通过"
+        "发布构建内置地址与公钥等于计划 2.1 表，指纹由测试按公钥重新计算核对；发布程序二进制含正式地址，不含 ainm.invalid 与 placeholder-2026-12",
+        "desktop/e2e 标签构建内置占位地址与占位公钥；测试机 stack.py apps/desktop --desktop --tags desktop 通过",
+        "Version 与 mygo.json 均为 0.1.1（既有一致性测试通过）；启动自检不访问服务器（既有设计不变）",
+        "go -C apps/desktop vet（含 desktop、e2e 标签）与 test -short 通过且无跳过；GOWORK=off 构建通过"
       ],
       "checks": [
         [
@@ -231,83 +183,33 @@
       ]
     },
     {
-      "id": "M3d1-PK",
+      "id": "M3e-RP",
       "owner": "claude",
       "depends": [
-        "M3d1-SH"
+        "M3e-SV"
       ],
       "paths": [
-        "ci"
+        "docs/m3e"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3d1-plan.md",
+        "docs/plan/M3e-plan.md",
         "docs/plan/M3d-plan.md",
+        "docs/plan/M3-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/m3d/report.md",
-        "docs/plan/14-cicd.md",
-        "packages/mihomo/release.go"
+        "docs/m3d1/report.md"
       ],
-      "objective": "按 docs/plan/M3d1-plan.md 第 2.1 节第 2、3、5 步修改 ci：place_kernel 两级官方哈希校验不变；仅 darwin 目标在 MyGo 构建之前对放置的内核执行 codesign --force --sign -，随后 codesign --verify 必须成功，计算签名后的 SHA-256；构建环境的 MYGO_LDFLAGS 追加 -X github.com/jumpsre/ainm/apps/desktop/internal/shell.signedKernelHash=<该值>（保留已有 MYGO_LDFLAGS）；check_contents 对 darwin 的安装包/安装目录期望该签名后的值，其他平台期望 4.1 表的值，均不变地核对许可与覆盖变量；manifest 记录 kernel_sha256 与（darwin）official_kernel_sha256；签名或验证失败即目标失败；签名步骤可注入以便单元测试；ci/README.md 更新。",
+      "objective": "编写 docs/m3e/report.md：目标与内容、逐条对照 docs/plan/M3e-plan.md 第 4 节验收条件给出依据（CI 与发布在写作时如实标为未验证，以 devctl 交付记录与 Release 为准）；遗留（正式签名、GPL 法务复核、部署方式整理进仓库）；未验证项按 REVIEW-STANDARD 分类；不夸大。",
       "acceptance": [
-        "ci 单元测试覆盖：只在 darwin 签名与注入、签名或 verify 失败即失败、注入值与安装包核对值一致、已有 MYGO_LDFLAGS 保留、其他平台的构建环境与期望哈希不变；python3 -m unittest discover -s ci 通过",
-        "本机 python3 ci/desktop.py linux-amd64 --build-only 连续两次通过，输出与 M3d 相同的 linux/amd64 内核哈希与许可文件",
-        "两个 macOS 目标的签名、核对与安装后启动自检由交付时的 CI 证明（不属于本任务的本地验收）"
-      ],
-      "checks": [
-        [
-          "python3",
-          "-m",
-          "unittest",
-          "discover",
-          "-s",
-          "ci",
-          "-p",
-          "test_*.py",
-          "-v"
-        ],
-        [
-          "python3",
-          "ci/desktop.py",
-          "linux-amd64",
-          "--build-only"
-        ],
-        [
-          "python3",
-          "ci/desktop.py",
-          "linux-amd64",
-          "--build-only"
-        ]
-      ]
-    },
-    {
-      "id": "M3d1-RP",
-      "owner": "claude",
-      "depends": [
-        "M3d1-SX",
-        "M3d1-PK"
-      ],
-      "paths": [
-        "docs/m3d1"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3d1-plan.md",
-        "docs/plan/M3d-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/m3d/report.md",
-        "docs/m3c/report.md"
-      ],
-      "objective": "编写 docs/m3d1/report.md：起因（CI 运行 47814759540 的两处失败与原因）、方案、逐条对照 docs/plan/M3d1-plan.md 第 4 节验收条件给出依据；说明 M3d 在 DevKit 中标记为放弃的原因及其 CI 门禁由本阶段 CI 证明；遗留（正式 Developer ID 签名后的内核哈希）；未验证项按 REVIEW-STANDARD 分类；不夸大。",
-      "acceptance": [
-        "报告逐条对照第 4 节验收条件并给出依据；起因与遗留如实；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大",
+        "报告逐条对照第 4 节验收条件并给出依据；遗留如实；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大",
         "测试机全链路回归 stack.py tests/e2e/client --stack --desktop --program apps/desktop --tags e2e --run TestApp --users 2 通过"
       ],
       "checks": [
         [
           "test",
           "-s",
-          "docs/m3d1/report.md"
+          "docs/m3e/report.md"
         ],
         [
           "python3",

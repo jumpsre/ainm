@@ -1,8 +1,8 @@
 # 当前研发上下文
-当前功能：M3d.1 macOS 内核签名后的哈希与 CI 修正（feature `M3d1`，产品经理 2026-12-07 批准）。计划 `docs/plan/M3d1-plan.md`。起因：M3d（`f24781c`，本地已验证）推送后 CI 运行 47814759540 中 macOS amd64 安装包内核哈希因 MyGo 签名而改变，两个 macOS 目标的 sysproxy `TestKilledWriter/full` 时序失败。M3d 在 DevKit 中标记为放弃（提交与记录保留），其 CI 门禁由 M3d1 的 CI 一并证明。M3d 交付报告 `docs/m3d/report.md`。测试平台 `tests/e2e/client/stack.py`：客户端测试只在测试机 global-proxy@192.168.0.108 上运行；`--desktop` 提供 GNOME 会话显示、`AINM_DESKTOP_BIN` 与本次运行专用的凭据库服务 `AINM_SECRET_SERVICE`。
-当前计划/基线：`.devkit/plan.json`，4 个任务：M3d1-SX（Codex），M3d1-SH、PK、RP（Claude）。提交前先 `git diff --cached --check`。
+当前功能：M3e 客户端内置正式服务器（v0.1.1，feature `M3e`，产品经理 2026-12-08 批准）。计划 `docs/plan/M3e-plan.md`。发布构建内置 `https://ainm-client-api.aihubfun.com` 与服务端签名公钥（指纹已由产品经理核对）；测试构建仍为占位地址。交付后经授权快进 main 并发布 v0.1.1 正式 Release。测试平台 `tests/e2e/client/stack.py`：客户端测试只在测试机 global-proxy@192.168.0.108 上运行；`--desktop` 提供 GNOME 会话显示、`AINM_DESKTOP_BIN` 与本次运行专用的凭据库服务 `AINM_SECRET_SERVICE`。
+当前计划/基线：`.devkit/plan.json`，2 个任务：M3e-SV、M3e-RP（Claude）。提交前先 `git diff --cached --check`。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
-已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）、M3a（2711492，CI 47337399484）、M3b（1241f47，CI 47462015072）、M3c（607662f，CI 47492194432）、M3d（f24781c，本地已验证；CI 由 M3d1 证明）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
+已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）、M3a（2711492，CI 47337399484）、M3b（1241f47，CI 47462015072）、M3c（607662f，CI 47492194432）、M3d（f24781c，CI 由 M3d1 证明）、M3d1（7c243c9，CI 47852799041；已快进 main 并发布 v0.1.0）。服务端已于 2026-12-08 部署到 37.60.238.178（三个域名经 Cloudflare 代理）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
 审核口径：`docs/plan/REVIEW-STANDARD.md`。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。
