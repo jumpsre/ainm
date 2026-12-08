@@ -1,6 +1,6 @@
 {
-  "feature": "M3f",
-  "requirements": "M3f 按已确认的 docs/plan/M3f-plan.md（产品经理 2026-12-08 批准）与 docs/design/10-ui-ux.md 第 4.1.1 节：管理后台外框改版（方案 A）——侧栏品牌区、分组标题、带内联 SVG 图标的菜单项、当前页指示条与 aria-current、底部账号卡片与账号菜单（我的账号、退出登录）；顶栏面包屑、主题与语言的单选弹出菜单；颜色取设计令牌，深色主题适配；手机抽屉；无障碍（aria-haspopup/expanded、方向键、Esc、焦点回归、axe 无违规）。不改页面内容、接口、契约、权限逻辑与客户端，不新增依赖。",
+  "feature": "M3g",
+  "requirements": "M3g 按已确认的 docs/plan/M3g-plan.md（产品经理 2026-12-08 批准，D-015）与 docs/design/10-ui-ux.md 第 4.1.1、4.2.1 节：管理后台体验修整第一批——侧栏间距修订使超级管理员在 1440×900 放下全部菜单、当前项滚入可视区、手机抽屉品牌区/单独滚动列表/固定账号卡片、账号菜单与卡片同宽；Menu 扩展（尺寸、危险项、aria-disabled 禁用项带可见原因、分隔线、portal 固定定位）；表格表头与 nowrap 列不换行；RowActions（桌面超过 2 个平铺 1 个其余进更多，手机全部进操作菜单，危险操作样式）；同步记录以说明文字代替禁用按钮；登录原因 loginLogs.reason.* 翻译、重置密码与双因素验证改名、英文数量句改写；手机顶栏图标按钮与单行面包屑、详情页三级面包屑。不改接口、契约、后端、权限逻辑与客户端，不新增依赖。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -73,6 +73,7 @@
     "docs/m3d/report.md",
     "docs/m3d1/report.md",
     "docs/m3e/report.md",
+    "docs/m3f/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -97,6 +98,7 @@
     "docs/plan/M3d1-plan.md",
     "docs/plan/M3e-plan.md",
     "docs/plan/M3f-plan.md",
+    "docs/plan/M3g-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
@@ -107,7 +109,7 @@
   ],
   "tasks": [
     {
-      "id": "M3f-FE",
+      "id": "M3g-FE",
       "owner": "claude",
       "depends": [],
       "paths": [
@@ -116,19 +118,20 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3f-plan.md",
+        "docs/plan/M3g-plan.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
         "packages/contracts/openapi/admin-v1.yaml",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3f-plan.md 第 2 节与 docs/design/10-ui-ux.md 第 4.1.1 节改版 apps/admin-web 的外框（src/layout 及其所需的组件、图标与文案）：侧栏品牌区、分组标题、带内联 SVG 图标的菜单项（不新增依赖）、当前页浅主色底与左侧 3px 指示条及 aria-current=\"page\"、底部账号卡片（首字母头像、显示名、角色）及账号菜单（我的账号链接、退出登录按钮；我的账号不再出现在系统分组）；顶栏面包屑（无分组的详情页归入其列表页分组）、主题与语言按钮各弹出单选菜单（效果与现在相同：localStorage、data-theme、lang）；弹出菜单 aria-haspopup/aria-expanded、方向键、Enter、Esc 与点击外部关闭、焦点回到按钮；颜色只用设计令牌；手机宽度为菜单按钮加抽屉（内容同侧栏，含账号卡片），触控目标不小于 44px。权限过滤与路由不变。更新单元测试（既有导航权限、403、404、抽屉、偏好断言只调整定位方式，不删断言；新增层级、aria-current、面包屑、账号菜单、弹出菜单键盘与焦点的测试）与 tests/e2e/web/console.spec.mjs（退出登录、我的账号经账号菜单；在设置 E2E_SCREENSHOTS 目录时为 light、dark、phone 三种布局各保存一张外框截图）。",
+      "objective": "按 docs/plan/M3g-plan.md 第 2 节与 docs/design/10-ui-ux.md 第 4.1.1、4.2.1 节修整 apps/admin-web：2.1 侧栏间距（分组 16px、标题下 4px、项间 0、项高 40px）、当前项通过设置列表容器 scrollTop 滚入可视区、手机抽屉（Dialog 的 side 形态面板不滚动、内容区 flex-1 min-h-0，品牌区含关闭按钮，对话框名称仍为 AI Network Manager）、账号菜单与卡片同宽；2.2 Menu 扩展（触发按钮尺寸、危险项、aria-disabled 禁用项与 aria-describedby 可见原因且相同原因只显示一次、role=separator 分隔线被方向键跳过、portal 到 body 的 fixed 定位与向上展开、外部点击判断含 portal）；2.3 表头 whitespace-nowrap、Column.nowrap、RowActions（label/name/danger/disabledReason/onSelect；桌面超过 2 个平铺第一个其余进更多，手机 md:hidden 的操作菜单；表格按钮桌面 32px；危险操作低强调样式；每行触发按钮唯一无障碍名称；新增更多与菜单图标）按计划表应用到各页，3x-ui 面板同步列 items-start；2.4 同步来源的节点与凭据以说明文字代替禁用按钮并处理 nodes.synced/credentials.synced 键；2.5 loginLogs.reason.<代码> 六个代码中英文、重置密码与双因素验证三个键、英文数值占位符句子改写；2.6 手机顶栏（图标按钮、不换行 56px、只显示最后一级）、桌面面包屑不收缩、用户详情与批量导入三级面包屑（名称未知时两级，id 变化时清空）。更新单元测试与 tests/e2e/web/console.spec.mjs 以满足第 4 节（只调整定位方式不删断言；同步记录断言按 2.4 改写；E2E_SCREENSHOTS 时按第 3 节的位置调用 shoot()）。只用设计令牌与合约允许的刻度，类名不写任意值；需突破约束时停止报告。",
       "acceptance": [
-        "侧栏品牌区、分组标题、图标菜单项、当前页指示条与 aria-current、顶栏面包屑由单元测试断言",
-        "主题与语言切换效果不变，我的账号与退出登录在账号菜单中可用，弹出菜单键盘操作与焦点回归有单元测试",
-        "既有导航权限、403、404、抽屉测试继续通过且断言未删",
-        "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 在 light、dark、phone 三种布局通过且 axe 无违规、手机无横向滚动"
+        "4.1 侧栏：1440×900 浅色深色下系统设置与账号按钮完全在视口内，1440×600 下系统设置页当前项可见，手机抽屉账号按钮在视口内且名称不变，账号菜单与卡片同宽（端到端）；当前项滚动位置被设置（单元测试）",
+        "4.2 Menu 禁用项、相同原因只显示一次、分隔线、危险项、portal 外部点击的单元测试；表头与 nowrap 列类名；RowActions 平铺与收纳规则及 md 显隐类；所有行操作 name 包含 label 且最低数量不降；端到端 IP 资源池按钮同一水平线、最后一行更多菜单完整可见、手机经操作菜单完成编辑",
+        "4.3 同步来源节点与凭据无编辑停用删除按钮并显示说明，手工记录不受影响；4.4 六个登录原因翻译、改名三个键、英文无数值占位符紧跟复数名词、语言包键一致且无无用文案",
+        "4.5 三级面包屑与名称未知时两级、切换用户不残留、手机按钮无障碍名称不变（单元测试），手机顶栏 56px、名称单行、IP 资源池名称不截断（端到端）；4.6 既有测试继续通过、axe 含打开的更多菜单无严重或致命问题、控制台无横向滚动、危险色在 surface-2 上对比度达 4.5:1",
+        "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 在 light、dark、phone 三种布局通过"
       ],
       "checks": [
         [
@@ -172,37 +175,37 @@
       ]
     },
     {
-      "id": "M3f-RP",
+      "id": "M3g-RP",
       "owner": "claude",
       "depends": [
-        "M3f-FE"
+        "M3g-FE"
       ],
       "paths": [
-        "docs/m3f"
+        "docs/m3g"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3f-plan.md",
+        "docs/plan/M3g-plan.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
         "packages/contracts/openapi/admin-v1.yaml",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "编写 docs/m3f/report.md 并放入 docs/m3f/screenshots/ 下由真实端到端运行（E2E_SCREENSHOTS）得到的 light、dark、phone 外框截图：逐条对照 docs/plan/M3f-plan.md 第 4 节验收条件给出依据（CI 与部署在写作时如实标为未验证）；遗留；未验证项按 REVIEW-STANDARD 分类；不夸大。",
+      "objective": "编写 docs/m3g/report.md，并在 docs/m3g/screenshots/ 放入修整前（M3f 版本）与修整后（真实端到端运行 E2E_SCREENSHOTS）的对照截图，位置按 docs/plan/M3g-plan.md 第 3 节：逐条对照第 4 节验收条件给出依据（CI 与部署在写作时如实标为未验证）；记录与设计的偏差和遗留；未验证项按 REVIEW-STANDARD 分类；不夸大。",
       "acceptance": [
-        "报告逐条对照第 4 节验收条件并给出依据，附三种布局的截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
+        "报告逐条对照第 4 节验收条件并给出依据，附修整前后对照截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
       ],
       "checks": [
         [
           "test",
           "-s",
-          "docs/m3f/report.md"
+          "docs/m3g/report.md"
         ],
         [
           "bash",
           "-c",
-          "ls docs/m3f/screenshots/*.png | wc -l | grep -qv '^0$'"
+          "ls docs/m3g/screenshots/*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
