@@ -15,6 +15,7 @@ import { diffRows, valueText } from "./audit/diff";
 import { LoginLogsPage } from "./audit/LoginLogsPage";
 import { CredentialsPage } from "./credentials/CredentialsPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { rowAction } from "../test/actions";
 
 const superAdmin = session(["audit:read", "audit:export", "admin:manage", "system:read", "system:write", "credential:read", "credential:write", "node:read"], ["super_admin"]);
 const opsAdmin = session(["audit:read", "system:read"], ["ops_admin"]);
@@ -81,7 +82,20 @@ describe("before and after of an audit record", () => {
   });
 });
 
+/** Every row's menu button has a name of its own (docs/plan/M3g-plan.md 2.3). */
+function expectDistinctMenus(table: HTMLElement) {
+  const names = within(table).getAllByRole("button").filter((b) => b.getAttribute("aria-haspopup") === "menu").map((b) => b.getAttribute("aria-label"));
+  expect(names.length).toBeGreaterThan(1);
+  expect(new Set(names).size, names.join(" / ")).toBe(names.length);
+}
+
 describe("audit log", () => {
+  it("names each row's actions apart, also among rows of the same action", async () => {
+    fakeServer({ "GET /audit-logs": () => page([entry({ action: "user.login", occurred_at: "2026-12-02T01:00:00Z" }), entry({ action: "user.login", occurred_at: "2026-12-02T02:00:00Z" })]) });
+    renderPage(<AuditPage />, { session: opsAdmin });
+    expectDistinctMenus(await screen.findByRole("table", { name: "Audit log" }));
+  });
+
   it("has the loading, error, empty and no-access states", async () => {
     await expectStates(<AuditPage />, "/audit-logs", "Nothing has been recorded yet");
   });
@@ -116,7 +130,7 @@ describe("audit log", () => {
     const ue = userEvent.setup();
     renderPage(<AuditPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Audit log" });
-    await ue.click(screen.getByRole("button", { name: "Details of user.update" }));
+    await ue.click(await rowAction(ue, "Details of user.update"));
     const drawer = screen.getByRole("dialog", { name: "Details" });
     expect(drawer).toHaveTextContent("req-9");
     const diff = within(drawer).getByRole("table", { name: "Before and after" });
@@ -136,7 +150,7 @@ describe("audit log", () => {
     expect((window as unknown as { __pwned?: boolean }).__pwned).toBeUndefined();
 
     await ue.click(within(drawer).getByRole("button", { name: "Close" }));
-    await ue.click(screen.getByRole("button", { name: "Details of user.login" }));
+    await ue.click(await rowAction(ue, "Details of user.login"));
     expect(within(screen.getByRole("dialog", { name: "Details" })).getByText("This record has no before or after state.")).toBeInTheDocument();
   });
 
@@ -226,6 +240,22 @@ describe("sign-in log", () => {
     await ue.selectOptions(screen.getByLabelText("Result"), "failure");
     await waitFor(() => expect(asked[asked.length - 1]).toEqual({ subject_type: "user", result: "failure", page_size: "20" }));
   });
+
+  it("says why a sign-in failed in words, in both languages, and shows a reason it does not know as it is", async () => {
+    const reasons = ["INVALID_CREDENTIALS", "ACCOUNT_DISABLED", "TOTP_INVALID", "SERVICE_EXPIRED", "DEVICE_LIMIT_REACHED", "DEVICE_DISABLED", "SOMETHING_NEW"];
+    const logs: Schemas["LoginLog"][] = reasons.map((reason, n) => ({ id: id(), occurred_at: "2026-12-02T01:00:00Z", subject_type: "user", login_name: `who-${n}`, result: "failure", reason, source_ip: "198.51.100.8" }));
+    fakeServer({ "GET /login-logs": () => page(logs) });
+    renderPage(<LoginLogsPage />, { session: opsAdmin });
+    const table = await screen.findByRole("table", { name: "Sign-in log" });
+    const reasonOf = (reason: string) => within(table).getByText(`who-${reasons.indexOf(reason)}`).closest("tr")!;
+    expect(reasonOf("INVALID_CREDENTIALS")).toHaveTextContent("Wrong username or password");
+    expect(reasonOf("DEVICE_LIMIT_REACHED")).toHaveTextContent("Device limit reached");
+    expect(reasonOf("SOMETHING_NEW")).toHaveTextContent("SOMETHING_NEW");
+    for (const reason of reasons.slice(0, -1)) {
+      expect(reasonOf(reason)).not.toHaveTextContent(reason);
+      for (const catalog of Object.values(catalogs)) expect((catalog as Record<string, string>)[`loginLogs.reason.${reason}`], reason).toBeTruthy();
+    }
+  });
 });
 
 describe("admins and roles", () => {
@@ -267,7 +297,11 @@ describe("admins and roles", () => {
     expect(row("nina")).toHaveTextContent("Network admin");
     expect(row("omar")).toHaveTextContent("Disabled");
     expect(row("omar")).toHaveTextContent("Not set up yet");
-    expect(within(row("omar")).getByRole("button", { name: "Enable omar" })).toBeInTheDocument();
+    // The first action in the row, the rest under More: enabling omar is one of them.
+    expect(within(row("omar")).getByRole("button", { name: "Change roles of omar" })).toBeInTheDocument();
+    await userEvent.click(within(row("omar")).getByRole("button", { name: "More actions: omar" }));
+    expect(screen.getByRole("menuitem", { name: "Enable omar" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     expect(await screen.findByText("admin:manage user:write")).toBeInTheDocument();
     expect(screen.getByText("Every change on this page asks you to confirm it's you, unless you did so in the last five minutes.")).toBeInTheDocument();
   });
@@ -308,7 +342,7 @@ describe("admins and roles", () => {
     const ue = userEvent.setup();
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
-    await ue.click(screen.getByRole("button", { name: "Change roles of nina" }));
+    await ue.click(await rowAction(ue, "Change roles of nina"));
     const form = screen.getByRole("dialog", { name: "Roles of nina" });
     expect(within(form).getByRole("switch", { name: "Network admin" })).toBeChecked();
     await ue.click(within(form).getByRole("switch", { name: "Operations admin" }));
@@ -324,7 +358,7 @@ describe("admins and roles", () => {
     const ue = userEvent.setup();
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
-    await ue.click(screen.getByRole("button", { name: "Change roles of tester" }));
+    await ue.click(await rowAction(ue, "Change roles of tester"));
     const form = screen.getByRole("dialog", { name: "Roles of tester" });
     await ue.click(within(form).getByRole("switch", { name: "Super admin" }));
     await ue.click(within(form).getByRole("switch", { name: "Read-only auditor" }));
@@ -332,7 +366,7 @@ describe("admins and roles", () => {
     expect(await within(form).findByRole("alert")).toHaveTextContent("At least one enabled super admin must remain.");
     await ue.click(within(form).getByRole("button", { name: "Cancel" }));
 
-    await ue.click(screen.getByRole("button", { name: "Disable tester" }));
+    await ue.click(await rowAction(ue, "Disable tester"));
     await ue.click(within(screen.getByRole("dialog", { name: "Disable tester?" })).getByRole("button", { name: "Disable" }));
     expect(await screen.findByText("At least one enabled super admin must remain.")).toBeInTheDocument();
 
@@ -341,7 +375,8 @@ describe("admins and roles", () => {
     expect(zh).toBe("必须至少保留一个启用的超级管理员。");
     useToastStore.setState({ toasts: [] });
     useLangStore.setState({ choice: "zh" });
-    await ue.click(await screen.findByRole("button", { name: catalogs.zh["admins.disable.of"].replace("{username}", "tester") }));
+    await ue.click(await screen.findByRole("button", { name: catalogs.zh["common.more.of"].replace("{subject}", "tester") }));
+    await ue.click(screen.getByRole("menuitem", { name: catalogs.zh["admins.disable.of"].replace("{username}", "tester") }));
     await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: catalogs.zh["devices.disable"] }));
     expect(await screen.findByText(zh)).toBeInTheDocument();
   });
@@ -367,18 +402,18 @@ describe("admins and roles", () => {
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
 
-    await ue.click(screen.getByRole("button", { name: "Disable nina" }));
+    await ue.click(await rowAction(ue, "Disable nina"));
     expect(server.keys()).not.toContain(`POST /admins/${nina.id}/disable`);
     await ue.click(within(screen.getByRole("dialog", { name: "Disable nina?" })).getByRole("button", { name: "Disable" }));
     expect(await screen.findByText("nina is disabled.")).toBeInTheDocument();
-    await ue.click(screen.getByRole("button", { name: "Enable omar" }));
+    await ue.click(await rowAction(ue, "Enable omar"));
     await ue.click(within(screen.getByRole("dialog", { name: "Enable omar?" })).getByRole("button", { name: "Enable" }));
     expect(await screen.findByText("omar is enabled.")).toBeInTheDocument();
 
-    await ue.click(screen.getByRole("button", { name: "Reset credentials of nina" }));
-    const confirm = screen.getByRole("dialog", { name: "Reset the credentials of nina?" });
+    await ue.click(await rowAction(ue, "Reset password and two-factor sign-in of nina"));
+    const confirm = screen.getByRole("dialog", { name: "Reset the password and two-factor sign-in of nina?" });
     expect(confirm).toHaveTextContent("the authenticator is removed and the admin is signed out everywhere");
-    await ue.click(within(confirm).getByRole("button", { name: "Reset credentials" }));
+    await ue.click(within(confirm).getByRole("button", { name: "Reset password and two-factor sign-in" }));
     await reauth(ue);
     expect(await screen.findByTestId("one-time-secret")).toHaveTextContent("Reset-Admin-1190");
     expect(server.keys().filter((k) => k === `POST /admins/${nina.id}/reset-credentials`)).toHaveLength(2);
@@ -407,7 +442,7 @@ describe("admins and roles", () => {
     await waitFor(() => expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled());
     await ue.click(within(form).getByRole("button", { name: "Cancel" }));
 
-    await ue.click(screen.getByRole("button", { name: "Change roles of nina" }));
+    await ue.click(await rowAction(ue, "Change roles of nina"));
     form = screen.getByRole("dialog", { name: "Roles of nina" });
     await ue.click(within(form).getByRole("switch", { name: "Operations admin" }));
     await ue.click(within(form).getByRole("button", { name: "Save" }));
@@ -427,7 +462,7 @@ describe("admins and roles", () => {
     const ue = userEvent.setup();
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
-    await ue.click(screen.getByRole("button", { name: "Disable nina" }));
+    await ue.click(await rowAction(ue, "Disable nina"));
     await ue.click(within(screen.getByRole("dialog", { name: "Disable nina?" })).getByRole("button", { name: "Disable" }));
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     await ue.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -535,6 +570,13 @@ describe("my account", () => {
     expect(screen.getByLabelText("New password")).toHaveValue("long-enough-1");
   });
 
+  it("names the actions of two sessions from one address apart", async () => {
+    const again: Schemas["AdminSession"] = { ...other, id: id(), created_at: "2026-12-02T00:00:00Z" };
+    fakeServer({ "GET /auth/sessions": () => ({ body: { items: [here, other, again] } }) });
+    renderPage(<AccountPage />, { session: opsAdmin });
+    expectDistinctMenus(await screen.findByRole("table", { name: "Where you are signed in" }));
+  });
+
   it("lists the sessions, and ends another one after a confirmation but not the one in use", async () => {
     const server = fakeServer({ ...sessions, [`DELETE /auth/sessions/${other.id}`]: () => ({ status: 204 }) });
     const ue = userEvent.setup();
@@ -544,7 +586,7 @@ describe("my account", () => {
     expect(within(row("198.51.100.7")).getByText("This session")).toBeInTheDocument();
     expect(within(row("198.51.100.7")).queryByRole("button")).not.toBeInTheDocument();
     expect(row("203.0.113.99")).toHaveTextContent("Safari on macOS");
-    await ue.click(within(row("203.0.113.99")).getByRole("button", { name: "End session" }));
+    await ue.click(within(row("203.0.113.99")).getByRole("button", { name: "End session from 203.0.113.99" }));
     expect(server.keys()).not.toContain(`DELETE /auth/sessions/${other.id}`);
     await ue.click(within(screen.getByRole("dialog", { name: "End the session from 203.0.113.99?" })).getByRole("button", { name: "End session" }));
     expect(await screen.findByText("The session was ended.")).toBeInTheDocument();

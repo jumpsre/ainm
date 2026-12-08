@@ -5,6 +5,7 @@ import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions, SyncedNote } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
 import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, SelectField, Table, TextField, type Column, type Tone } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
@@ -92,7 +93,7 @@ export function CredentialsPage() {
       // Asking to see a secret first says that it is recorded; the server then asks for a fresh confirmation of identity.
       cell: (c) => <SecretField canReveal={canReveal} onReveal={() => new Promise<string>((resolve, reject) => setRevealing({ credential: c, resolve, reject }))} />,
     },
-    { key: "source", header: t("credentials.source"), cell: (c) => <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>, from: "lg" },
+    { key: "source", header: t("credentials.source"), cell: (c) => <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>, from: "lg", nowrap: true },
     {
       key: "upstream",
       header: t("credentials.upstream"),
@@ -114,16 +115,19 @@ export function CredentialsPage() {
     {
       key: "actions",
       header: t("common.actions"),
-      cell: (c) => (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setEditing(c)} disabledReason={guard ?? (c.source === "manual" ? undefined : t("credentials.synced"))} aria-label={t("credentials.edit.of", { label: c.label })}>
-            {t("common.edit")}
-          </Button>
-          <Button onClick={() => setRemoving(c)} disabledReason={guard ?? (c.source === "manual" ? undefined : t("credentials.synced"))} aria-label={t("credentials.delete.of", { label: c.label })}>
-            {t("common.delete")}
-          </Button>
-        </div>
-      ),
+      nowrap: true,
+      cell: (c) =>
+        c.source === "manual" ? (
+          <RowActions
+            subject={c.label}
+            actions={[
+              { label: t("common.edit"), name: t("credentials.edit.of", { label: c.label }), disabledReason: guard, onSelect: () => setEditing(c) },
+              { label: t("common.delete"), name: t("credentials.delete.of", { label: c.label }), danger: true, disabledReason: guard, onSelect: () => setRemoving(c) },
+            ]}
+          />
+        ) : (
+          <SyncedNote />
+        ),
     },
   ];
 

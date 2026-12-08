@@ -12,6 +12,7 @@ import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { AllocationStatusBadge, DeviceStatusBadge, UserStatusBadge } from "./shared";
 import { UserFormDialog } from "./UserForm";
+import { useCrumb } from "../../layout/crumb";
 
 type User = Schemas["User"];
 type Device = Schemas["Device"];
@@ -228,6 +229,8 @@ export function UserDetailPage() {
   const t = useT();
   const { id = "" } = useParams();
   const query = useQuery({ queryKey: ["/users", id], queryFn: ({ signal }) => api.get<User>(`/users/${id}`, { signal }) });
+  // The breadcrumb ends with the user once they are known.
+  useCrumb(query.data?.username);
   // Held here, above the data: a failed refresh of the page must not take
   // the one-time password away before the admin has seen it.
   const [password, setPassword] = useState<string | null>(null);

@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
-import { NavLink, matchPath, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, matchPath, useLocation } from "react-router-dom";
 import { useAuthStore } from "../auth/store";
 import { Button, Drawer, Menu, cn, useToastStore } from "../components/ui";
 import { effectiveLang, useLangStore, useT, type LangChoice, type MessageKey } from "../i18n";
 import { groupLabels, groupOrder, type NavGroup, type PageEntry } from "../pages/registry";
 import { useThemeStore, type ThemeChoice } from "../theme/theme";
+import { useCrumbStore } from "./crumb";
 import { Icon, type IconName } from "./icons";
 
 /** The pages the signed-in admin may open, grouped for the navigation. */
@@ -33,10 +34,10 @@ function NavList({ pages, touch, onNavigate }: { pages: PageEntry[]; touch?: boo
   const t = useT();
   const permissions = useAuthStore((s) => s.session?.permissions ?? []);
   return (
-    <nav aria-label={t("nav.label")} className="flex flex-col gap-6">
+    <nav aria-label={t("nav.label")} className="flex flex-col gap-4">
       {visibleNav(pages, permissions).map(({ group, items }) => (
-        <div key={group} className="flex flex-col gap-1">
-          <div className="px-3 pb-2 text-xs font-semibold tracking-wider text-(--color-fg-muted)">{t(groupLabels[group])}</div>
+        <div key={group} className="flex flex-col">
+          <div className="px-3 pb-1 text-xs font-semibold tracking-wider text-(--color-fg-muted)">{t(groupLabels[group])}</div>
           {items.map((item) => (
             <NavLink
               key={item.path}
@@ -68,13 +69,19 @@ function NavList({ pages, touch, onNavigate }: { pages: PageEntry[]; touch?: boo
   );
 }
 
+function Logo() {
+  return (
+    <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--color-primary) text-(--on-primary)">
+      <Icon name="globe" />
+    </span>
+  );
+}
+
 function Brand() {
   const t = useT();
   return (
     <div className="flex items-center gap-3 border-b border-(--color-border) px-4 py-4">
-      <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-md bg-(--color-primary) text-(--on-primary)">
-        <Icon name="globe" />
-      </span>
+      <Logo />
       <div className="flex flex-col">
         <span className="text-base font-bold">{t("app.name")}</span>
         <span className="text-xs text-(--color-fg-muted)">{t("app.subtitle")}</span>
@@ -95,7 +102,8 @@ function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <Menu
       className="m-3"
-      align="start"
+      buttonClassName="w-full"
+      matchWidth
       placement="above"
       trigger={
         <span className="flex w-full items-center gap-3 py-1 text-left">
@@ -127,11 +135,32 @@ function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/**
+ * The scroll position of a box that shows the whole of an item inside it,
+ * with room around it, moving as little as it can; the box's own position
+ * when it already does.
+ */
+export function scrollToShow(box: { scrollTop: number; clientHeight: number }, item: { offsetTop: number; offsetHeight: number }, room = 0) {
+  if (item.offsetTop - room < box.scrollTop) return Math.max(0, item.offsetTop - room);
+  if (item.offsetTop + item.offsetHeight + room > box.scrollTop + box.clientHeight) return item.offsetTop + item.offsetHeight + room - box.clientHeight;
+  return box.scrollTop;
+}
+
 function Sidebar({ pages, touch, onNavigate }: { pages: PageEntry[]; touch?: boolean; onNavigate?: () => void }) {
+  const { pathname } = useLocation();
+  const list = useRef<HTMLDivElement>(null);
+  // The current page stays in view when the list is taller than the screen.
+  // Only the list moves: scrollIntoView would move the page around it too.
+  useEffect(() => {
+    const box = list.current;
+    const item = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    // The room is the list's own padding, so the item does not touch the edge.
+    if (box && item) box.scrollTop = scrollToShow(box, item, 16);
+  }, [pathname]);
   return (
     // Only the list scrolls: the account menu stays at the foot, in view.
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+      <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4">
         <NavList pages={pages} touch={touch} onNavigate={onNavigate} />
       </div>
       <AccountMenu onNavigate={onNavigate} />
@@ -148,7 +177,7 @@ function Preferences() {
   const lang = useLangStore();
   const current = langNames[effectiveLang(lang.choice)];
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-2">
       <Menu
         label={`${t("common.theme")}: ${t(`theme.${theme.choice}`)}`}
         trigger={<Icon name={themeIcons[theme.choice]} />}
@@ -159,7 +188,8 @@ function Preferences() {
         trigger={
           <>
             <Icon name="language" size={16} />
-            <span>{current}</span>
+            {/* On a phone the icon alone: the button is still named by the language. */}
+            <span className="hidden md:inline">{current}</span>
           </>
         }
         items={(["auto", "en", "zh"] as const satisfies LangChoice[]).map((c) => ({
@@ -175,20 +205,41 @@ function Preferences() {
 
 function Breadcrumb({ pages }: { pages: PageEntry[] }) {
   const t = useT();
-  const here = locate(pages, useLocation().pathname);
-  if (!here) return <div className="flex-1" />;
+  const { pathname } = useLocation();
+  const crumb = useCrumbStore();
+  const here = locate(pages, pathname);
+  if (!here) return <div className="min-w-0 flex-1" />;
+  // A detail page names what it shows; the list it belongs to is then one step up.
+  const page = pages.find((p) => matchPath({ path: p.path, end: true }, pathname));
+  const last = page?.crumb ? t(page.crumb) : crumb.path === pathname ? crumb.name : null;
+  const list = last ? pages.find((p) => p.group && p.label === here.label) : undefined;
   return (
     <nav aria-label={t("nav.breadcrumb")} className="min-w-0 flex-1">
-      <ol className="m-0 flex list-none items-center gap-2 p-0 text-base">
+      <ol className="m-0 flex min-w-0 list-none items-center gap-2 p-0 text-base">
+        {/* On a phone only the last step: the group and the list are in the menu. */}
         {here.group ? (
-          <li className="flex items-center gap-2 text-(--color-fg-muted)">
+          <li className="hidden shrink-0 items-center gap-2 whitespace-nowrap text-(--color-fg-muted) md:flex">
             {t(groupLabels[here.group])}
             <Icon name="chevronRight" size={14} />
           </li>
         ) : null}
-        <li aria-current="page" className="truncate font-semibold">
-          {t(here.label)}
-        </li>
+        {last && list ? (
+          <>
+            <li className="hidden shrink-0 items-center gap-2 whitespace-nowrap md:flex">
+              <Link to={list.path} className="text-(--color-fg-muted)">
+                {t(here.label)}
+              </Link>
+              <Icon name="chevronRight" size={14} className="text-(--color-fg-muted)" />
+            </li>
+            <li aria-current="page" className="min-w-0 truncate font-semibold">
+              {last}
+            </li>
+          </>
+        ) : (
+          <li aria-current="page" className="min-w-0 truncate font-semibold">
+            {t(here.label)}
+          </li>
+        )}
       </ol>
     </nav>
   );
@@ -207,9 +258,9 @@ export function AppLayout({ pages, children }: { pages: PageEntry[]; children: R
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-14 flex-wrap items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-4 md:px-6">
-          <Button className="md:hidden" onClick={() => setDrawer(true)} aria-haspopup="dialog">
-            {t("common.menu")}
+        <header className="flex min-h-14 items-center gap-3 border-b border-(--color-border) bg-(--color-surface) px-4 md:px-6">
+          <Button className="shrink-0 px-3 md:hidden" onClick={() => setDrawer(true)} aria-haspopup="dialog" aria-label={t("common.menu")}>
+            <Icon name="menu" />
           </Button>
           <Breadcrumb pages={pages} />
           <Preferences />
@@ -217,7 +268,7 @@ export function AppLayout({ pages, children }: { pages: PageEntry[]; children: R
         <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
       </div>
 
-      <Drawer open={drawer} title={t("app.name")} onClose={() => setDrawer(false)}>
+      <Drawer fill open={drawer} title={t("app.name")} subtitle={t("app.subtitle")} leading={<Logo />} onClose={() => setDrawer(false)}>
         <Sidebar pages={pages} touch onNavigate={() => setDrawer(false)} />
       </Drawer>
     </div>

@@ -12,6 +12,7 @@ import { CredentialsPage } from "./credentials/CredentialsPage";
 import { IpImportPage } from "./ips/IpImportPage";
 import { IpsPage } from "./ips/IpsPage";
 import { NodesPage } from "./nodes/NodesPage";
+import { expectUnusable, rowAction } from "../test/actions";
 
 const READ = ["ip:read", "node:read", "credential:read", "allocation:read", "user:read"];
 const admin = session([...READ, "ip:write", "node:write", "credential:write", "credential:reveal", "allocation:write"], ["super_admin"]);
@@ -135,7 +136,7 @@ describe("IP pool", () => {
     const ue = userEvent.setup();
     renderPage(<IpsPage />, { session: admin, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
-    await ue.click(screen.getByRole("button", { name: "Edit 203.0.113.10" }));
+    await ue.click(await rowAction(ue, "Edit 203.0.113.10"));
     const dialog = screen.getByRole("dialog", { name: "Edit IP" });
     expect(within(dialog).queryByLabelText("IP address")).not.toBeInTheDocument();
     const label = within(dialog).getByLabelText("Client display name");
@@ -163,7 +164,7 @@ describe("IP pool", () => {
     const ue = userEvent.setup();
     renderPage(<IpsPage />, { session: admin, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
-    await ue.click(screen.getByRole("button", { name: "Change status of 203.0.113.11" }));
+    await ue.click(await rowAction(ue, "Change status of 203.0.113.11"));
     const dialog = screen.getByRole("dialog", { name: "Change the status of 203.0.113.11" });
     const options = within(within(dialog).getByLabelText("New status")).getAllByRole("option").map((o) => o.textContent);
     // The states the system sets are not offered.
@@ -185,10 +186,10 @@ describe("IP pool", () => {
     const ue = userEvent.setup();
     renderPage(<IpsPage />, { session: admin, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
-    await ue.click(screen.getByRole("button", { name: "Delete 203.0.113.11" }));
+    await ue.click(await rowAction(ue, "Delete 203.0.113.11"));
     await ue.click(within(screen.getByRole("dialog", { name: "Delete 203.0.113.11?" })).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("This is still in use and can't be removed.")).toBeInTheDocument();
-    await ue.click(screen.getByRole("button", { name: "Delete 203.0.113.10" }));
+    await ue.click(await rowAction(ue, "Delete 203.0.113.10"));
     expect(server.keys()).not.toContain(`DELETE /ips/${free.id}`);
     await ue.click(within(screen.getByRole("dialog", { name: "Delete 203.0.113.10?" })).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("The IP was deleted.")).toBeInTheDocument();
@@ -203,24 +204,24 @@ describe("IP pool", () => {
     const ue = userEvent.setup();
     renderPage(<IpsPage />, { session: readOnly, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
-    await ue.click(screen.getByRole("button", { name: "History of 203.0.113.11" }));
+    await ue.click(await rowAction(ue, "History of 203.0.113.11"));
     const drawer = screen.getByRole("dialog", { name: "Who held 203.0.113.11" });
     expect(await within(drawer).findByText("bob")).toBeInTheDocument();
     expect(within(drawer).getByText("Reason: left")).toBeInTheDocument();
     expect(within(drawer).getByText("In effect")).toBeInTheDocument();
     await ue.click(within(drawer).getByRole("button", { name: "Close" }));
-    await ue.click(screen.getByRole("button", { name: "History of 203.0.113.10" }));
+    await ue.click(await rowAction(ue, "History of 203.0.113.10"));
     expect(await screen.findByRole("heading", { name: "This IP was never allocated" })).toBeInTheDocument();
   });
 
   it("disables every change for a read-only role, with the reason", async () => {
     fakeServer(routes);
+    const ue = userEvent.setup();
     renderPage(<IpsPage />, { session: readOnly, path: "/ips" });
     await screen.findByRole("table", { name: "IP pool" });
     for (const name of ["Add IP", "Import many", "Edit 203.0.113.10", "Change status of 203.0.113.10", "Delete 203.0.113.10"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button, name).toBeDisabled();
-      expect(button, name).toHaveAccessibleDescription(READ_ONLY);
+      expectUnusable(await rowAction(ue, name), READ_ONLY, name);
+      await ue.keyboard("{Escape}");
     }
     expect(screen.queryByRole("link", { name: "Import many" })).not.toBeInTheDocument();
   });
@@ -251,13 +252,13 @@ describe("importing many IPs", () => {
     renderPage(<IpImportPage />, { session: admin, path: "/ips/import" });
     expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Paste the rows"), { target: { value: text } });
-    expect(screen.getByText("4 rows read")).toBeInTheDocument();
+    expect(screen.getByText("Rows read: 4")).toBeInTheDocument();
     await ue.click(screen.getByRole("button", { name: "Check" }));
 
     const report = await screen.findByRole("table", { name: "Pre-check report" });
     // Step two: a dry run was made of the rows that could be read, and nothing else.
     expect(posts).toEqual([{ dryRun: "true", items: [{ address: "203.0.113.30", label: "Tokyo 01", country: "JP" }, { address: "203.0.113.32" }, { address: "203.0.113.10" }] }]);
-    expect(screen.getByRole("status")).toHaveTextContent("2 rows can be imported, 2 cannot");
+    expect(screen.getByRole("status")).toHaveTextContent("Rows that can be imported: 2; rows that cannot: 2");
     expect(screen.getByText("Nothing has been stored yet. Only the rows that passed are imported when you confirm.")).toBeInTheDocument();
     const line = (n: number) => within(report).getAllByRole("row")[n]!;
     expect(line(1)).toHaveTextContent("1203.0.113.30Will be imported");
@@ -266,11 +267,11 @@ describe("importing many IPs", () => {
     expect(line(4)).toHaveTextContent("4203.0.113.10Rejectedalready in the pool");
 
     // Step three.
-    await ue.click(screen.getByRole("button", { name: "Import 2 rows" }));
+    await ue.click(screen.getByRole("button", { name: "Import the rows (2)" }));
     const done = await screen.findByRole("table", { name: "Import finished" });
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual({ dryRun: "false", items: [{ address: "203.0.113.30", label: "Tokyo 01", country: "JP" }, { address: "203.0.113.32" }] });
-    expect(screen.getByRole("status")).toHaveTextContent("2 rows imported, 2 not imported");
+    expect(screen.getByRole("status")).toHaveTextContent("Rows imported: 2; not imported: 2");
     expect(within(done).getAllByText("Imported")).toHaveLength(2);
     expect(within(done).getByText("already in the pool")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the IP pool" })).toHaveAttribute("href", "/ips");
@@ -284,7 +285,7 @@ describe("importing many IPs", () => {
     await ue.click(screen.getByRole("button", { name: "Check" }));
     await screen.findByRole("table", { name: "Pre-check report" });
     // Nothing passed, so there is nothing to confirm.
-    expect(screen.getByRole("button", { name: "Import 0 rows" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import the rows (0)" })).toBeDisabled();
     await ue.click(screen.getByRole("button", { name: "Back to edit" }));
     expect(screen.getByLabelText("Paste the rows")).toHaveValue("203.0.113.10");
     expect(posts.every((p) => p.dryRun === "true")).toBe(true);
@@ -296,7 +297,7 @@ describe("importing many IPs", () => {
     renderPage(<IpImportPage />, { session: admin, path: "/ips/import" });
     await ue.upload(screen.getByLabelText("Or upload a CSV file"), new File(["address,city\n203.0.113.40,Osaka\n"], "ips.csv", { type: "text/csv" }));
     await waitFor(() => expect(screen.getByLabelText("Paste the rows")).toHaveValue("address,city\n203.0.113.40,Osaka\n"));
-    expect(screen.getByText("1 rows read")).toBeInTheDocument();
+    expect(screen.getByText("Rows read: 1")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Paste the rows"), { target: { value: "address,secret\n203.0.113.40,x" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Unknown column: secret");
     expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
@@ -439,11 +440,11 @@ describe("nodes", () => {
     const ue = userEvent.setup();
     renderPage(<NodesPage />, { session: admin, path: "/nodes" });
     await screen.findByRole("table", { name: "Nodes" });
-    await ue.click(screen.getByRole("button", { name: "Edit us-west-01" }));
+    await ue.click(await rowAction(ue, "Edit us-west-01"));
     const dialog = screen.getByRole("dialog", { name: "Edit node" });
     expect(within(dialog).queryByLabelText("Protocol")).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("REALITY public key")).toHaveValue("pubkey123");
-    expect(within(dialog).getByText("3 IP resources are linked to this node. They are managed in the IP pool.")).toBeInTheDocument();
+    expect(within(dialog).getByText("IP resources linked to this node: 3. They are managed in the IP pool.")).toBeInTheDocument();
     await ue.clear(within(dialog).getByLabelText("Port"));
     await ue.type(within(dialog).getByLabelText("Port"), "8443");
     await ue.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -458,12 +459,12 @@ describe("nodes", () => {
     const ue = userEvent.setup();
     renderPage(<NodesPage />, { session: admin, path: "/nodes" });
     await screen.findByRole("table", { name: "Nodes" });
-    await ue.click(screen.getByRole("button", { name: "Enable jp-01" }));
+    await ue.click(await rowAction(ue, "Enable jp-01"));
     await ue.click(within(screen.getByRole("dialog", { name: "Enable jp-01?" })).getByRole("button", { name: "Enable" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.calls.find((c) => c.key === `PATCH /nodes/${off.id}`)!.body).toEqual({ version: 7, status: "enabled" });
 
-    await ue.click(screen.getByRole("button", { name: "Delete us-west-01" }));
+    await ue.click(await rowAction(ue, "Delete us-west-01"));
     const dialog = screen.getByRole("dialog", { name: "Delete us-west-01?" });
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
     expect(confirm).toBeDisabled();
@@ -499,19 +500,20 @@ describe("nodes", () => {
     expect(dialog).not.toHaveTextContent("11111111-2222-3333-4444-555555555555");
     expect(within(dialog).getByText("Nothing has been stored yet. Only the rows that passed are imported when you confirm.")).toBeInTheDocument();
 
-    await ue.click(within(dialog).getByRole("button", { name: "Import 1 links" }));
-    expect(await within(dialog).findByText("1 links imported, 1 not imported")).toBeInTheDocument();
+    await ue.click(within(dialog).getByRole("button", { name: "Import the links (1)" }));
+    expect(await within(dialog).findByText("Links imported: 1; not imported: 1")).toBeInTheDocument();
     expect(posts[1]).toEqual({ dryRun: "false", links: [good] });
     await ue.click(within(dialog).getByRole("button", { name: "Done" }));
   });
 
   it("disables every change for a read-only role", async () => {
     fakeServer(routes);
+    const ue = userEvent.setup();
     renderPage(<NodesPage />, { session: readOnly, path: "/nodes" });
     await screen.findByRole("table", { name: "Nodes" });
     for (const name of ["Add node", "Import links", "Edit us-west-01", "Disable us-west-01", "Delete us-west-01"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-      expect(screen.getByRole("button", { name }), name).toHaveAccessibleDescription(READ_ONLY);
+      expectUnusable(await rowAction(ue, name), READ_ONLY, name);
+      await ue.keyboard("{Escape}");
     }
   });
 });
@@ -558,7 +560,7 @@ describe("credentials", () => {
     // First: what showing it means. Nothing was asked of the server yet.
     const notice = screen.getByRole("dialog", { name: "Show the secret of ada-1?" });
     expect(notice).toHaveTextContent("Showing a secret is recorded in the audit log under your name.");
-    expect(notice).toHaveTextContent("The secret hides again after 30 seconds.");
+    expect(notice).toHaveTextContent("The secret hides again after 30 s.");
     expect(server.keys()).not.toContain(`POST /credentials/${one.id}/reveal-secret`);
     await ue.click(within(notice).getByRole("button", { name: "Show secret" }));
 
@@ -671,7 +673,7 @@ describe("credentials", () => {
     renderPage(<CredentialsPage />, { session: admin, path: "/credentials" });
     await screen.findByRole("table", { name: "Credentials" });
     const edit = async (typeSecret?: string) => {
-      await ue.click(screen.getByRole("button", { name: "Edit pool-2" }));
+      await ue.click(await rowAction(ue, "Edit pool-2"));
       const dialog = screen.getByRole("dialog", { name: "Edit credential" });
       expect(within(dialog).getByLabelText("New secret")).toHaveValue("");
       if (typeSecret) await ue.type(within(dialog).getByLabelText("New secret"), typeSecret);
@@ -691,7 +693,7 @@ describe("credentials", () => {
     const ue = userEvent.setup();
     renderPage(<CredentialsPage />, { session: admin, path: "/credentials" });
     await screen.findByRole("table", { name: "Credentials" });
-    await ue.click(screen.getByRole("button", { name: "Delete pool-2" }));
+    await ue.click(await rowAction(ue, "Delete pool-2"));
     const dialog = screen.getByRole("dialog", { name: "Delete pool-2?" });
     expect(dialog).toHaveTextContent("Deleting it here does not remove the account from the proxy server.");
     expect(server.keys()).not.toContain(`DELETE /credentials/${two.id}`);
@@ -729,10 +731,13 @@ describe("IP allocations", () => {
     expect(within(row("203.0.113.50")).getByText("In effect")).toBeInTheDocument();
     expect(within(row("203.0.113.51")).getByText("Waiting for upstream")).toBeInTheDocument();
     const callout = screen.getByRole("status");
-    expect(callout).toHaveTextContent("1 reclaimed allocations wait for the credential to be disabled upstream");
+    expect(callout).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 1");
     expect(callout).toHaveTextContent("the credential was removed from the user's configuration, but it still works on the proxy server. Disable it there, then confirm here. Only then is the IP released.");
-    // Each state has the actions that apply to it.
-    expect(within(row("203.0.113.50")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Set as default", "Replace", "Reclaim"]);
+    // Each state has the actions that apply to it: the first in the row, the rest under More, reclaiming last.
+    expect(within(row("203.0.113.50")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Replace", "More", "Actions"]);
+    await userEvent.click(within(row("203.0.113.50")).getByRole("button", { name: "More actions: 203.0.113.50" }));
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Set as default", "Reclaim"]);
+    await userEvent.keyboard("{Escape}");
     expect(within(row("203.0.113.51")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Confirm disabled upstream"]);
     view.unmount();
 
@@ -886,7 +891,7 @@ describe("IP allocations", () => {
     await ue.selectOptions(screen.getByLabelText("Status"), "active");
     await waitFor(() => expect(screen.queryByText("203.0.113.51")).not.toBeInTheDocument());
     // The waiting one is filtered out of the list, and still counted.
-    expect(screen.getByRole("status")).toHaveTextContent("1 reclaimed allocations wait");
+    expect(screen.getByRole("status")).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 1");
     await ue.click(screen.getByRole("button", { name: "Show them" }));
     expect(await screen.findByText("203.0.113.51")).toBeInTheDocument();
     expect(screen.getByLabelText("Status")).toHaveValue("revoking");
@@ -931,7 +936,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Reclaim 203.0.113.50" }));
+    await ue.click(await rowAction(ue, "Reclaim 203.0.113.50"));
     const dialog = screen.getByRole("dialog", { name: "Reclaim 203.0.113.50 from ada?" });
     expect(dialog).toHaveTextContent("It keeps working on the proxy server until someone disables it there, so the IP stays held until that is confirmed.");
     const confirm = within(dialog).getByRole("button", { name: "Reclaim" });
@@ -948,7 +953,7 @@ describe("IP allocations", () => {
     // The list says the same: the state, its meaning, and the one action left.
     expect(within(row("203.0.113.50")).getByText("Waiting for upstream")).toBeInTheDocument();
     expect(within(row("203.0.113.50")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.50" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("2 reclaimed allocations wait for the credential to be disabled upstream");
+    expect(screen.getByRole("status")).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 2");
     expect(screen.getByRole("status")).toHaveTextContent("Only then is the IP released.");
   });
 
@@ -957,7 +962,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Reclaim 203.0.113.50" }));
+    await ue.click(await rowAction(ue, "Reclaim 203.0.113.50"));
     const dialog = screen.getByRole("dialog");
     await ue.type(within(dialog).getByLabelText("Reason (kept in the audit log)"), "x");
     await ue.click(within(dialog).getByRole("button", { name: "Reclaim" }));
@@ -983,7 +988,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Set as default: 203.0.113.50" }));
+    await ue.click(await rowAction(ue, "Set as default: 203.0.113.50"));
     expect(await screen.findByText("203.0.113.50 is the default now.")).toBeInTheDocument();
     expect(server.keys()).toContain(`POST /allocations/${active.id}/set-default`);
   });
@@ -997,7 +1002,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Replace 203.0.113.50" }));
+    await ue.click(await rowAction(ue, "Replace 203.0.113.50"));
     const dialog = screen.getByRole("dialog", { name: "Replace 203.0.113.50 for ada" });
     const submit = within(dialog).getByRole("button", { name: "Replace" });
     expect(submit).toBeDisabled();
@@ -1019,11 +1024,18 @@ describe("IP allocations", () => {
 
   it("disables every change for a read-only role", async () => {
     fakeServer(lists);
+    const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: readOnly, path: "/allocations" });
     const table = await screen.findByRole("table", { name: "IP allocations" });
-    for (const button of [screen.getByRole("button", { name: "Allocate an IP" }), ...within(table).getAllByRole("button")]) {
-      expect(button).toBeDisabled();
-      expect(button).toHaveAccessibleDescription(READ_ONLY);
+    // The menus of a row open for anyone; what is in them is what cannot be used.
+    const menus = within(table).getAllByRole("button").filter((b) => b.getAttribute("aria-haspopup") === "menu");
+    for (const button of [screen.getByRole("button", { name: "Allocate an IP" }), ...within(table).getAllByRole("button").filter((b) => !menus.includes(b))]) {
+      expectUnusable(button, READ_ONLY);
+    }
+    for (const more of menus.filter((b) => b.getAttribute("aria-label")?.startsWith("More actions: "))) {
+      await ue.click(more);
+      for (const item of screen.getAllByRole("menuitem")) expectUnusable(item, READ_ONLY, item.getAttribute("aria-label") ?? "");
+      await ue.keyboard("{Escape}");
     }
   });
 });

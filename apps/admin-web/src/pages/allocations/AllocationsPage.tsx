@@ -7,6 +7,7 @@ import { useCan } from "../../auth/store";
 import { ReasonDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions } from "../../components/app/RowActions";
 import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Pagination, SelectField, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate } from "../../lib/format";
@@ -101,8 +102,8 @@ export function AllocationsPage() {
     },
     { key: "node", header: t("allocations.node"), cell: (a) => a.node_name, from: "md" },
     { key: "credential", header: t("allocations.credential"), cell: (a) => a.credential_label || "—", from: "lg" },
-    { key: "status", header: t("common.status"), cell: (a) => <AllocationStatusBadge status={a.status} /> },
-    { key: "expires", header: t("ips.expires"), cell: (a) => formatDate(lang, a.expires_at), from: "lg" },
+    { key: "status", header: t("common.status"), cell: (a) => <AllocationStatusBadge status={a.status} />, nowrap: true },
+    { key: "expires", header: t("ips.expires"), cell: (a) => formatDate(lang, a.expires_at), from: "lg", nowrap: true },
     {
       key: "actions",
       header: t("common.actions"),
@@ -144,19 +145,16 @@ export function AllocationsPage() {
         }
         if (a.status !== "active") return null;
         return (
-          <div className="flex flex-wrap gap-2">
-            {a.is_default ? null : (
-              <Button disabled={busy} onClick={() => void run(() => api.post(`/allocations/${a.id}/set-default`), t("allocations.setDefault.done", of))} disabledReason={guard} aria-label={t("allocations.setDefault.of", of)}>
-                {t("allocations.setDefault")}
-              </Button>
-            )}
-            <Button onClick={() => setReplacing(a)} disabledReason={guard} aria-label={t("allocations.replace.of", of)}>
-              {t("allocations.replace")}
-            </Button>
-            <Button onClick={() => setRevoking(a)} disabledReason={guard} aria-label={t("allocations.revoke.of", of)}>
-              {t("allocations.revoke")}
-            </Button>
-          </div>
+          <RowActions
+            subject={a.ip_address}
+            actions={[
+              { label: t("allocations.replace"), name: t("allocations.replace.of", of), disabledReason: guard, onSelect: () => setReplacing(a) },
+              ...(a.is_default
+                ? []
+                : [{ label: t("allocations.setDefault"), name: t("allocations.setDefault.of", of), disabled: busy, disabledReason: guard, onSelect: () => void run(() => api.post(`/allocations/${a.id}/set-default`), t("allocations.setDefault.done", of)) }]),
+              { label: t("allocations.revoke"), name: t("allocations.revoke.of", of), danger: true, disabledReason: guard, onSelect: () => setRevoking(a) },
+            ]}
+          />
         );
       },
     },

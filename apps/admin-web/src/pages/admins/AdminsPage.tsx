@@ -7,6 +7,7 @@ import { OneTimeSecretDialog } from "../../components/app/dialogs";
 import { FormDialog } from "../../components/app/FormDialog";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Switch, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
@@ -112,30 +113,31 @@ export function AdminsPage() {
         </span>
       ),
     },
-    { key: "status", header: t("common.status"), cell: (a) => (a.status === "active" ? <Badge tone="success">{t("users.status.active")}</Badge> : <Badge tone="danger">{t("users.status.disabled")}</Badge>) },
-    { key: "totp", header: t("admins.totp"), cell: (a) => t(a.totp_enabled ? "admins.totp.on" : "admins.totp.off"), from: "md" },
-    { key: "login", header: t("users.lastLogin"), cell: (a) => formatDateTime(lang, a.last_login_at), from: "lg" },
+    { key: "status", header: t("common.status"), cell: (a) => (a.status === "active" ? <Badge tone="success">{t("users.status.active")}</Badge> : <Badge tone="danger">{t("users.status.disabled")}</Badge>), nowrap: true },
+    { key: "totp", header: t("admins.totp"), cell: (a) => t(a.totp_enabled ? "admins.totp.on" : "admins.totp.off"), from: "md", nowrap: true },
+    { key: "login", header: t("users.lastLogin"), cell: (a) => formatDateTime(lang, a.last_login_at), from: "lg", nowrap: true },
     {
       key: "actions",
       header: t("common.actions"),
+      nowrap: true,
       cell: (a) => (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              setEditRoles(a.roles);
-              setEditing(a);
-            }}
-            aria-label={t("admins.roles.of", { username: a.username })}
-          >
-            {t("admins.roles.change")}
-          </Button>
-          <Button onClick={() => setPending({ op: a.status === "active" ? "disable" : "enable", admin: a })} aria-label={t(a.status === "active" ? "admins.disable.of" : "admins.enable.of", { username: a.username })}>
-            {t(a.status === "active" ? "devices.disable" : "devices.enable")}
-          </Button>
-          <Button onClick={() => setPending({ op: "reset", admin: a })} aria-label={t("admins.reset.of", { username: a.username })}>
-            {t("admins.reset")}
-          </Button>
-        </div>
+        <RowActions
+          subject={a.username}
+          actions={[
+            {
+              label: t("admins.roles.change"),
+              name: t("admins.roles.of", { username: a.username }),
+              onSelect: () => {
+                setEditRoles(a.roles);
+                setEditing(a);
+              },
+            },
+            a.status === "active"
+              ? { label: t("devices.disable"), name: t("admins.disable.of", { username: a.username }), danger: true, onSelect: () => setPending({ op: "disable", admin: a }) }
+              : { label: t("devices.enable"), name: t("admins.enable.of", { username: a.username }), onSelect: () => setPending({ op: "enable", admin: a }) },
+            { label: t("admins.reset"), name: t("admins.reset.of", { username: a.username }), danger: true, onSelect: () => setPending({ op: "reset", admin: a }) },
+          ]}
+        />
       ),
     },
   ];

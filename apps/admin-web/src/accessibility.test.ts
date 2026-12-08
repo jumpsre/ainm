@@ -76,6 +76,8 @@ describe("contrast", () => {
         check(`link on ${background}`, colors.primary!, colors[background]!);
         check(`error on ${background}`, colors.danger!, colors[background]!);
       }
+      // A dangerous item of a menu, under the pointer or the focus (10-ui-ux 4.2.1).
+      check("danger on surface-2", colors.danger!, colors["surface-2"]!);
       expect(low).toEqual([]);
     });
   }
@@ -125,6 +127,13 @@ describe("accessible names", () => {
               const shown = node.children.flatMap((child) => (ts.isJsxExpression(child) ? keysIn(child) : []));
               if (attribute && shown.length > 0) pairs.push({ file, shown, label: keysIn(attribute) });
             }
+            // A row action given as data (components/app/RowActions.tsx): its label is shown, its name names it.
+            if (ts.isObjectLiteralExpression(node)) {
+              const property = (key: string) => node.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === key);
+              const shown = property("label");
+              const named = property("name");
+              if (shown && named && keysIn(shown.initializer).length > 0) pairs.push({ file, shown: keysIn(shown.initializer), label: keysIn(named.initializer) });
+            }
             ts.forEachChild(node, visit);
           };
           visit(source);
@@ -132,7 +141,7 @@ describe("accessible names", () => {
       }
     };
     walk(resolve(root, "src"));
-    // The row actions of every list are found.
+    // The row actions of every list are found, written out or given as data.
     expect(pairs.length).toBeGreaterThanOrEqual(15);
 
     const offenders: string[] = [];

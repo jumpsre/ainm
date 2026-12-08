@@ -6,6 +6,7 @@ import { useCan } from "../../auth/store";
 import { FormDialog } from "../../components/app/FormDialog";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions } from "../../components/app/RowActions";
 import { Button, ConfirmDialog, Drawer, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate, formatDateTime } from "../../lib/format";
@@ -131,9 +132,9 @@ export function IpsPage() {
         </span>
       ),
     },
-    { key: "status", header: t("common.status"), cell: (ip) => <IpStatusBadge status={ip.status} /> },
+    { key: "status", header: t("common.status"), cell: (ip) => <IpStatusBadge status={ip.status} />, nowrap: true },
     { key: "place", header: t("ips.place"), cell: ipPlace, from: "md" },
-    { key: "type", header: t("ips.type"), cell: (ip) => t(`ips.type.${ip.ip_type}` as MessageKey), from: "lg" },
+    { key: "type", header: t("ips.type"), cell: (ip) => t(`ips.type.${ip.ip_type}` as MessageKey), from: "lg", nowrap: true },
     { key: "node", header: t("ips.node"), cell: (ip) => ip.node_name ?? "—", from: "md" },
     {
       key: "user",
@@ -147,25 +148,21 @@ export function IpsPage() {
           "—"
         ),
     },
-    { key: "expires", header: t("ips.expires"), cell: (ip) => formatDate(lang, ip.expires_at), from: "lg" },
+    { key: "expires", header: t("ips.expires"), cell: (ip) => formatDate(lang, ip.expires_at), from: "lg", nowrap: true },
     {
       key: "actions",
       header: t("common.actions"),
+      nowrap: true,
       cell: (ip) => (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setEditing(ip)} disabledReason={guard} aria-label={t("ips.edit.of", { address: ip.address })}>
-            {t("common.edit")}
-          </Button>
-          <Button onClick={() => setChanging(ip)} disabledReason={guard} aria-label={t("ips.status.of", { address: ip.address })}>
-            {t("ips.status.change")}
-          </Button>
-          <Button onClick={() => setHistory(ip)} aria-label={t("ips.history.of", { address: ip.address })}>
-            {t("ips.history")}
-          </Button>
-          <Button onClick={() => setRemoving(ip)} disabledReason={guard} aria-label={t("ips.delete.of", { address: ip.address })}>
-            {t("common.delete")}
-          </Button>
-        </div>
+        <RowActions
+          subject={ip.address}
+          actions={[
+            { label: t("common.edit"), name: t("ips.edit.of", { address: ip.address }), disabledReason: guard, onSelect: () => setEditing(ip) },
+            { label: t("ips.status.change"), name: t("ips.status.of", { address: ip.address }), disabledReason: guard, onSelect: () => setChanging(ip) },
+            { label: t("ips.history"), name: t("ips.history.of", { address: ip.address }), onSelect: () => setHistory(ip) },
+            { label: t("common.delete"), name: t("ips.delete.of", { address: ip.address }), danger: true, disabledReason: guard, onSelect: () => setRemoving(ip) },
+          ]}
+        />
       ),
     },
   ];

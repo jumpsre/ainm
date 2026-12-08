@@ -8,6 +8,7 @@ import { panel } from "../../test/data";
 import { renderPage } from "../../test/render";
 import { apiError, fakeServer, session } from "../../test/server";
 import { hostChanged, PanelsPage, panelUrlProblem } from "./PanelsPage";
+import { expectUnusable, rowAction } from "../../test/actions";
 
 const admin = session(["panel:read", "panel:write"], ["network_admin"]);
 const viewer = session(["panel:read"], ["auditor"]);
@@ -149,7 +150,7 @@ describe("3x-ui panels", () => {
     await ue.click(screen.getByRole("button", { name: "Register panel" }));
     expect(within(screen.getByRole("dialog", { name: "Register panel" })).getByLabelText("API token")).toHaveAccessibleDescription(expect.stringContaining(VERSIONS));
     await ue.click(within(screen.getByRole("dialog", { name: "Register panel" })).getByRole("button", { name: "Cancel" }));
-    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Edit tokyo-panel"));
     const token = within(screen.getByRole("dialog", { name: "Edit panel" })).getByLabelText("New API token");
     expect(token).toHaveAccessibleDescription(expect.stringContaining("Leave empty to keep the current token."));
     expect(token).toHaveAccessibleDescription(expect.stringContaining(VERSIONS));
@@ -161,7 +162,7 @@ describe("3x-ui panels", () => {
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
     expect(within(row("tokyo-panel")).queryByText(/inbounds skipped/)).not.toBeInTheDocument();
-    await ue.click(within(row("nara-panel")).getByText("3 inbounds skipped"));
+    await ue.click(within(row("nara-panel")).getByText("Inbounds skipped: 3"));
     const items = within(row("nara-panel")).getAllByRole("listitem").map((li) => li.textContent);
     expect(items).toEqual([
       "socks-in (#3, socks): its protocol has no account per client",
@@ -230,7 +231,7 @@ describe("3x-ui panels", () => {
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
     const edit = async (change: (form: HTMLElement) => Promise<void>) => {
-      await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+      await ue.click(await rowAction(ue, "Edit tokyo-panel"));
       const form = screen.getByRole("dialog", { name: "Edit panel" });
       expect(within(form).getByLabelText("New API token")).toHaveValue("");
       await change(form);
@@ -253,7 +254,7 @@ describe("3x-ui panels", () => {
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
     const HOST_CHANGED = "The address is on another host. Enter that panel's token: the current token is only ever sent to the host it was entered for.";
-    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Edit tokyo-panel"));
     let form = screen.getByRole("dialog", { name: "Edit panel" });
     const address = within(form).getByLabelText("Panel address");
     await ue.clear(address);
@@ -266,7 +267,7 @@ describe("3x-ui panels", () => {
     await ue.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // Only the path changes: the stored token is kept.
-    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Edit tokyo-panel"));
     form = screen.getByRole("dialog", { name: "Edit panel" });
     await ue.clear(within(form).getByLabelText("Panel address"));
     await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test:2053/new-path");
@@ -286,7 +287,7 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Edit tokyo-panel"));
     const form = screen.getByRole("dialog", { name: "Edit panel" });
     // The page sees no other host here (say the server resolves it differently); the server has the last word.
     await ue.clear(within(form).getByLabelText("Panel address"));
@@ -303,7 +304,7 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    await ue.click(screen.getByRole("button", { name: "Edit tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Edit tokyo-panel"));
     const form = screen.getByRole("dialog", { name: "Edit panel" });
     await ue.clear(within(form).getByLabelText("Panel address"));
     await ue.type(within(form).getByLabelText("Panel address"), "https://panel.example.test:2053/other");
@@ -331,7 +332,7 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Sync now: tokyo-panel"));
     const dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The stored token can no longer be read by the platform. Enter the panel's token again.");
     expect(within(dialog).queryByText(/inbounds skipped/)).not.toBeInTheDocument();
@@ -344,17 +345,17 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Sync now: tokyo-panel"));
     let dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent("2 inbounds are nodes (1 skipped). Credentials: 3 new, 1 changed, 0 no longer on the panel. 2 reclaimed allocations were released.");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Inbounds that are nodes: 2 (skipped: 1). Credentials: 3 new, 1 changed, 0 no longer on the panel. Reclaimed allocations released: 2.");
     // Which were skipped is shown at once.
     expect(within(dialog).getByRole("listitem")).toHaveTextContent("socks-in (#7, socks): its protocol has no account per client");
     await ue.click(within(dialog).getByRole("button", { name: "Done" }));
-    await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Sync now: tokyo-panel"));
     dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel refused the token, or the secret path of the address is wrong.");
     await ue.click(within(dialog).getByRole("button", { name: "Done" }));
-    await ue.click(screen.getByRole("button", { name: "Sync now: tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Sync now: tokyo-panel"));
     dialog = await screen.findByRole("dialog", { name: "Synchronisation of tokyo-panel" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent("The panel could not be read, and nothing was changed. The panel's answer is not in the format of the 3x-ui API. Check that the address is that of a 3x-ui panel.");
     // The list is asked for again each time, so the state shown is current.
@@ -366,13 +367,13 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    await ue.click(screen.getByRole("button", { name: "Disable tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Disable tokyo-panel"));
     const dialog = screen.getByRole("dialog", { name: "Stop synchronising tokyo-panel?" });
     expect(dialog).toHaveTextContent("Reclaimed allocations on it then have to be released by an admin's statement.");
     expect(server.keys()).not.toContain(`PATCH /panels/${tokyo.id}`);
     await ue.click(within(dialog).getByRole("button", { name: "Disable" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await ue.click(screen.getByRole("button", { name: "Enable old-panel" }));
+    await ue.click(await rowAction(ue, "Enable old-panel"));
     await ue.click(within(screen.getByRole("dialog", { name: "Synchronise old-panel again?" })).getByRole("button", { name: "Enable" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.calls.find((c) => c.key === `PATCH /panels/${tokyo.id}`)!.body).toEqual({ version: 1, enabled: false });
@@ -384,7 +385,7 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    await ue.click(screen.getByRole("button", { name: "Delete tokyo-panel" }));
+    await ue.click(await rowAction(ue, "Delete tokyo-panel"));
     const dialog = screen.getByRole("dialog", { name: "Delete tokyo-panel?" });
     expect(dialog).toHaveTextContent("Nothing is changed on the panel itself.");
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
@@ -398,11 +399,11 @@ describe("3x-ui panels", () => {
 
   it("is read-only for a role that may not change panels", async () => {
     fakeServer(routes);
+    const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: viewer });
     await screen.findByRole("table", { name: "3x-ui panels" });
     for (const name of ["Register panel", "Sync now: tokyo-panel", "Sync now: old-panel", "Edit tokyo-panel", "Disable tokyo-panel", "Delete tokyo-panel", "Enable old-panel"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-      expect(screen.getByRole("button", { name }), name).toHaveAccessibleDescription(READ_ONLY);
+      expectUnusable(await rowAction(ue, name), READ_ONLY, name);
     }
   });
 });

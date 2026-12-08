@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions, SyncedNote } from "../../components/app/RowActions";
 import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, TextField, type Column } from "../../components/ui";
 import { useT, type MessageKey } from "../../i18n";
 import { useAction, useWriteGuard } from "../../lib/useAction";
@@ -46,9 +47,6 @@ export function NodesPage() {
   const list = useCursorList<Node>("/nodes", { q: search });
   const refresh = () => queryClient.invalidateQueries();
 
-  // A node that comes from a panel changes when the panel does, not here.
-  const synced = (n: Node) => (n.source === "xui" ? t("nodes.synced") : undefined);
-
   const columns: Array<Column<Node>> = [
     {
       key: "name",
@@ -70,27 +68,30 @@ export function NodesPage() {
       cell: (n) => <Source node={n} />,
       from: "md",
     },
-    { key: "protocol", header: t("nodes.protocol"), cell: (n) => <Badge>{t(`nodes.protocol.${n.protocol}` as MessageKey)}</Badge> },
+    { key: "protocol", header: t("nodes.protocol"), cell: (n) => <Badge>{t(`nodes.protocol.${n.protocol}` as MessageKey)}</Badge>, nowrap: true },
     { key: "server", header: t("nodes.address"), cell: (n) => <span className="font-mono text-xs break-all">{`${n.server_address}:${n.server_port}`}</span>, from: "md" },
-    { key: "status", header: t("common.status"), cell: (n) => (n.status === "enabled" ? <Badge tone="success">{t("nodes.status.enabled")}</Badge> : <Badge>{t("nodes.status.disabled")}</Badge>) },
-    { key: "credentials", header: t("nav.credentials"), cell: (n) => n.credential_count, numeric: true, from: "lg" },
-    { key: "ips", header: t("nodes.ips"), cell: (n) => n.ip_count, numeric: true, from: "lg" },
+    { key: "status", header: t("common.status"), cell: (n) => (n.status === "enabled" ? <Badge tone="success">{t("nodes.status.enabled")}</Badge> : <Badge>{t("nodes.status.disabled")}</Badge>), nowrap: true },
+    { key: "credentials", header: t("nav.credentials"), cell: (n) => n.credential_count, numeric: true, nowrap: true, from: "lg" },
+    { key: "ips", header: t("nodes.ips"), cell: (n) => n.ip_count, numeric: true, nowrap: true, from: "lg" },
     {
       key: "actions",
       header: t("common.actions"),
-      cell: (n) => (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setEditing(n)} disabledReason={guard ?? synced(n)} aria-label={t("nodes.edit.of", { name: n.name })}>
-            {t("common.edit")}
-          </Button>
-          <Button onClick={() => setPending({ op: n.status === "enabled" ? "disable" : "enable", node: n })} disabledReason={guard ?? synced(n)} aria-label={t(n.status === "enabled" ? "nodes.disable.of" : "nodes.enable.of", { name: n.name })}>
-            {t(n.status === "enabled" ? "devices.disable" : "devices.enable")}
-          </Button>
-          <Button onClick={() => setPending({ op: "delete", node: n })} disabledReason={guard ?? synced(n)} aria-label={t("nodes.delete.of", { name: n.name })}>
-            {t("common.delete")}
-          </Button>
-        </div>
-      ),
+      nowrap: true,
+      cell: (n) =>
+        n.source === "xui" ? (
+          <SyncedNote />
+        ) : (
+          <RowActions
+            subject={n.name}
+            actions={[
+              { label: t("common.edit"), name: t("nodes.edit.of", { name: n.name }), disabledReason: guard, onSelect: () => setEditing(n) },
+              n.status === "enabled"
+                ? { label: t("devices.disable"), name: t("nodes.disable.of", { name: n.name }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "disable", node: n }) }
+                : { label: t("devices.enable"), name: t("nodes.enable.of", { name: n.name }), disabledReason: guard, onSelect: () => setPending({ op: "enable", node: n }) },
+              { label: t("common.delete"), name: t("nodes.delete.of", { name: n.name }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "delete", node: n }) },
+            ]}
+          />
+        ),
     },
   ];
 

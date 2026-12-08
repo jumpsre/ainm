@@ -4,6 +4,7 @@ import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions } from "../../components/app/RowActions";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
@@ -87,13 +88,15 @@ function Sessions() {
         </span>
       ),
     },
-    { key: "started", header: t("account.sessions.started"), cell: (s) => formatDateTime(lang, s.created_at), from: "md" },
-    { key: "seen", header: t("devices.lastSeen"), cell: (s) => formatDateTime(lang, s.last_seen_at) },
+    { key: "started", header: t("account.sessions.started"), cell: (s) => formatDateTime(lang, s.created_at), from: "md", nowrap: true },
+    { key: "seen", header: t("devices.lastSeen"), cell: (s) => formatDateTime(lang, s.last_seen_at), nowrap: true },
     {
       key: "actions",
       header: t("common.actions"),
       // The session in use is ended by signing out, not from this list.
-      cell: (s) => (s.current ? null : <Button onClick={() => setEnding(s)}>{t("account.sessions.end")}</Button>),
+      nowrap: true,
+      // Two sessions may come from one address: when each began tells them apart.
+      cell: (s) => (s.current ? null : <RowActions subject={`${s.source_ip} · ${formatDateTime(lang, s.created_at)}`} actions={[{ label: t("account.sessions.end"), name: t("account.sessions.end.of", { ip: s.source_ip }), danger: true, onSelect: () => setEnding(s) }]} />),
     },
   ];
   return (

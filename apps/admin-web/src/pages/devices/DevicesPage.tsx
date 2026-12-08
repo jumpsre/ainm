@@ -4,7 +4,8 @@ import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Button, ConfirmDialog, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
+import { RowActions } from "../../components/app/RowActions";
+import { ConfirmDialog, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
@@ -39,28 +40,25 @@ export function DevicesPage() {
       ),
     },
     { key: "os", header: t("devices.os"), cell: (d) => `${d.os} ${d.arch}`.trim(), from: "md" },
-    { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "lg" },
-    { key: "status", header: t("common.status"), cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
-    { key: "seen", header: t("devices.lastSeen"), cell: (d) => formatDateTime(lang, d.last_seen_at), from: "lg" },
+    { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "lg", nowrap: true },
+    { key: "status", header: t("common.status"), cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} />, nowrap: true },
+    { key: "seen", header: t("devices.lastSeen"), cell: (d) => formatDateTime(lang, d.last_seen_at), from: "lg", nowrap: true },
     {
       key: "actions",
       header: t("common.actions"),
+      nowrap: true,
       cell: (d) =>
         d.status === "unbound" ? null : (
-          <div className="flex flex-wrap gap-2">
-            {d.status === "disabled" ? (
-              <Button onClick={() => setPending({ op: "enable", device: d })} disabledReason={guard}>
-                {t("devices.enable")}
-              </Button>
-            ) : (
-              <Button onClick={() => setPending({ op: "disable", device: d })} disabledReason={guard}>
-                {t("devices.disable")}
-              </Button>
-            )}
-            <Button onClick={() => setPending({ op: "unbind", device: d })} disabledReason={guard}>
-              {t("devices.unbind")}
-            </Button>
-          </div>
+          <RowActions
+            // Devices of different users may share a name.
+            subject={`${d.name || "—"} · ${d.username}`}
+            actions={[
+              d.status === "disabled"
+                ? { label: t("devices.enable"), name: t("devices.enable.of", { name: d.name || d.username }), disabledReason: guard, onSelect: () => setPending({ op: "enable", device: d }) }
+                : { label: t("devices.disable"), name: t("devices.disable.of", { name: d.name || d.username }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "disable", device: d }) },
+              { label: t("devices.unbind"), name: t("devices.unbind.of", { name: d.name || d.username }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "unbind", device: d }) },
+            ]}
+          />
         ),
     },
   ];

@@ -13,6 +13,15 @@ type DialogProps = {
   /** A drawer slides in from the side instead of sitting in the middle. */
   side?: boolean;
   /**
+   * For a drawer: the content fills the height below the title, without
+   * padding, and decides itself what scrolls. Otherwise the content scrolls.
+   */
+  fill?: boolean;
+  /** For a drawer: shown before the title, such as a logo. */
+  leading?: ReactNode;
+  /** For a drawer: a line under the title. */
+  subtitle?: string;
+  /**
    * False for a dialog that must be answered with one of its own buttons:
    * Escape, the veil and the close button then do nothing.
    */
@@ -26,7 +35,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * and goes back to where it was when it closes. Escape, the close button
  * and a click on the veil close it. The page behind does not scroll.
  */
-export function Dialog({ open, title, onClose, children, footer, side, dismissible = true }: DialogProps) {
+export function Dialog({ open, title, onClose, children, footer, side, fill, leading, subtitle, dismissible = true }: DialogProps) {
   const t = useT();
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -91,30 +100,52 @@ export function Dialog({ open, title, onClose, children, footer, side, dismissib
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className={cn(
-          "flex max-h-full flex-col gap-4 overflow-y-auto bg-(--color-surface) p-6 text-(--color-fg) outline-none",
-          side ? "h-full w-72 max-w-full" : "w-full max-w-lg rounded-lg border border-(--color-border)",
+          "flex max-h-full flex-col bg-(--color-surface) text-(--color-fg) outline-none",
+          side ? "h-full w-72 max-w-full" : "w-full max-w-lg gap-4 overflow-y-auto rounded-lg border border-(--color-border) p-6",
         )}
       >
-        <div className="flex items-start gap-3">
-          <h2 id={titleId} className="m-0 flex-1 text-md font-semibold">
-            {title}
-          </h2>
-          {dismissible ? (
-            <Button variant="ghost" className="-my-2 -mr-2" aria-label={t("common.close")} onClick={() => close.current()}>
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </Button>
-          ) : null}
-        </div>
-        <div className="flex flex-col gap-4">{children}</div>
-        {footer ? <div className="flex flex-wrap justify-end gap-2">{footer}</div> : null}
+        {side ? (
+          <>
+            <div className="flex items-center gap-3 border-b border-(--color-border) px-4 py-3">
+              {leading}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <h2 id={titleId} className="m-0 text-base font-bold">
+                  {title}
+                </h2>
+                {subtitle ? <span className="text-xs text-(--color-fg-muted)">{subtitle}</span> : null}
+              </div>
+              {dismissible ? <CloseButton label={t("common.close")} onClick={() => close.current()} /> : null}
+            </div>
+            <div className={cn("flex min-h-0 flex-1 flex-col", !fill && "gap-4 overflow-y-auto p-6")}>{children}</div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-start gap-3">
+              <h2 id={titleId} className="m-0 flex-1 text-md font-semibold">
+                {title}
+              </h2>
+              {dismissible ? <CloseButton label={t("common.close")} onClick={() => close.current()} className="-my-2 -mr-2" /> : null}
+            </div>
+            <div className="flex flex-col gap-4">{children}</div>
+            {footer ? <div className="flex flex-wrap justify-end gap-2">{footer}</div> : null}
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-export function Drawer(props: Omit<DialogProps, "side">) {
+function CloseButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
+  return (
+    <Button variant="ghost" className={className} aria-label={label} onClick={onClick}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+    </Button>
+  );
+}
+
+export function Drawer(props: Omit<DialogProps, "side" | "footer">) {
   return <Dialog {...props} side />;
 }
 

@@ -74,6 +74,15 @@ describe("the contract", () => {
 });
 
 describe("the catalogs", () => {
+  it("say a number in English without a plural that is wrong for one (M3g)", () => {
+    // "1 rows read" is wrong; "Rows read: 1" is right for any number (docs/plan/M3g-plan.md 2.5, 4.4).
+    // The pattern of the plan: a placeholder followed by a word ending in s. A name followed by a verb
+    // ("{address} is") matches it too, without being a number before a noun.
+    const verbs = new Set(["is", "stays", "becomes", "as"]);
+    const wrong = Object.entries(en).flatMap(([key, text]) => [...text.matchAll(/\{[a-z]+\} ([A-Za-z]+s)\b/g)].filter((m) => !verbs.has(m[1]!)).map((m) => `${key}: ${m[0]}`));
+    expect(wrong).toEqual([]);
+  });
+
   it("have no message that nothing shows", () => {
     // The application's own code, where messages are asked for by key.
     const code = sourceFiles(resolve(root, "src"))

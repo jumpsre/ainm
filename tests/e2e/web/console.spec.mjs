@@ -52,6 +52,27 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
   };
   const dialog = (name) => page.getByRole("dialog", { name });
+  // A row action (10-ui-ux 4.2.1): a button in the row, or else in the row's More menu; on a phone
+  // every action is in the row's Actions menu.
+  const act = async (name, subject) => {
+    const shown = page.getByRole("button", { name, exact: true });
+    const menu = page.getByRole("button", { name: `${phone ? "Actions" : "More actions"}: ${subject}`, exact: true });
+    await expect(menu.or(shown).first()).toBeVisible();
+    // On a phone the row shows no action of its own, only the menu.
+    if (phone) await expect(shown).toBeHidden();
+    else if (await shown.isVisible()) return shown.click();
+    await menu.click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  // The page's top bar on a phone: one line, 56px, the page's name on one line too (10-ui-ux 4.1.1).
+  const oneLineHeader = async (whole) => {
+    const bar = await page.locator("header").boundingBox();
+    expect(Math.round(bar.height), "the top bar is 56px high").toBe(56);
+    const current = page.getByRole("navigation", { name: "Where you are" }).locator('[aria-current="page"]');
+    const { height, lineHeight, fits } = await current.evaluate((e) => ({ height: e.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(e).lineHeight), fits: e.scrollWidth <= e.clientWidth }));
+    expect(height, "the page's name takes one line").toBeLessThanOrEqual(lineHeight * 1.5);
+    if (whole) expect(fits, "a short page name is not cut off").toBe(true);
+  };
 
   // ---- First sign-in: one-time password, new password, authenticator, recovery codes.
   await page.goto("/");
@@ -99,18 +120,28 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // ---- The frame (10-ui-ux 4.1.1): where the admin is, and the account menu.
   const where = page.getByRole("navigation", { name: "Where you are" });
   await expect(where.getByText("Operations console")).toHaveAttribute("aria-current", "page");
-  await expect(where.getByText("Overview")).toBeVisible();
+  // The group too, except on a phone, where the page's name alone is shown (10-ui-ux 4.1.1).
+  if (phone) await expect(where.getByText("Overview")).toBeHidden();
+  else await expect(where.getByText("Overview")).toBeVisible();
   const accountMenu = async () => {
     // On a phone the account menu is at the foot of the drawer.
     if (phone) await page.getByRole("button", { name: "Menu" }).click();
-    const frame = phone ? page.getByRole("dialog") : page.locator("aside");
+    const frame = phone ? page.getByRole("dialog", { name: "AI Network Manager" }) : page.locator("aside");
     const account = frame.getByTestId("current-admin").locator("xpath=ancestor::button[1]");
-    // In view without scrolling: the list scrolls, the account menu stays at the foot.
-    if (!phone) await expect(account).toBeInViewport({ ratio: 1 });
+    // In view without scrolling, in the drawer too: the list scrolls, the account menu stays at the foot.
+    await expect(account).toBeInViewport({ ratio: 1 });
     await account.click();
     await expect(page.getByRole("menu")).toBeVisible();
+    // As wide as the account card above it.
+    const [card, menu] = [await account.boundingBox(), await page.getByRole("menu").boundingBox()];
+    expect(Math.abs(card.width - menu.width), "the account menu is as wide as the card").toBeLessThanOrEqual(1);
   };
   await shoot(page, layout, "console");
+  if (phone) await oneLineHeader(false);
+  else {
+    // The whole navigation fits a 1440×900 screen: its last item and the account menu are in view.
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "System settings" })).toBeInViewport({ ratio: 1 });
+  }
   if (phone) {
     await page.getByRole("button", { name: "Menu" }).click();
     const drawer = page.getByRole("dialog");
@@ -173,25 +204,49 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await page.getByLabel("Paste the rows").fill(`${names.ips[0]},Web ${layout} A,US\n${names.ips[1]},Web ${layout} B,US\nnot-an-address`);
   await page.getByLabel("Link every row to a node").selectOption({ label: names.node });
   await page.getByRole("button", { name: "Check" }).click();
-  await expect(page.getByRole("status")).toContainText("2 rows can be imported, 1 cannot");
+  await expect(page.getByRole("status")).toContainText("Rows that can be imported: 2; rows that cannot: 1");
   await expect(page.getByRole("table", { name: "Pre-check report" }).getByRole("row")).toHaveCount(4);
   expect((await api(`/ips?q=192.0.2.${n}`)).items, "the pre-check stored nothing").toEqual([]);
   await scan(page, "import pre-check");
-  await page.getByRole("button", { name: "Import 2 rows" }).click();
-  await expect(page.getByRole("status")).toContainText("2 rows imported, 1 not imported");
+  await page.getByRole("button", { name: "Import the rows (2)" }).click();
+  await expect(page.getByRole("status")).toContainText("Rows imported: 2; not imported: 1");
   expect((await api(`/ips?q=192.0.2.${n}`)).items.map((i) => i.address).sort()).toEqual(names.ips);
   await page.getByRole("link", { name: "Back to the IP pool" }).click();
 
   // The first one is marked available, as after a check of the line.
   const ip = names.ips[0];
   await page.getByLabel("Search").fill(ip);
-  await page.getByRole("button", { name: `Change status of ${ip}` }).click();
+  await act(`Change status of ${ip}`, ip);
   form = dialog(`Change the status of ${ip}`);
   await form.getByLabel("New status").selectOption("available");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form).toBeHidden();
   await expect(page.getByRole("row").filter({ hasText: ip }).getByText("Available")).toBeVisible();
+  // An edit from the row's actions: on a phone through its Actions menu.
+  await act(`Edit ${ip}`, ip);
+  form = dialog("Edit IP");
+  await form.getByLabel("City").fill(`City ${layout}`);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  expect((await api(`/ips?q=${ip}`)).items[0].city).toBe(`City ${layout}`);
   await scan(page, "IP pool");
+  if (phone) await oneLineHeader(true);
+  // Every row of the pool: the actions on one line, and a row's menu whole on the screen, the last row's too.
+  await page.getByLabel("Search").fill("");
+  const pool = page.getByRole("table", { name: "IP pool" });
+  await expect(pool.getByRole("row").filter({ hasText: names.ips[1] })).toBeVisible();
+  if (!phone) {
+    for (const r of await pool.getByRole("row").all()) {
+      const tops = await r.getByRole("button").evaluateAll((all) => [...new Set(all.filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().top)))]);
+      expect(tops.length, "the actions of a row are on one line").toBeLessThanOrEqual(1);
+    }
+  }
+  await pool.getByRole("row").last().getByRole("button", { name: phone ? /^Actions: / : /^More actions: / }).click();
+  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
+  await shoot(page, layout, "ips-row-menu");
+  await scan(page, "a row's actions menu");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
 
   // ---- A user, whose initial password is shown once.
   await open("Users");
@@ -208,6 +263,10 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await scan(page, "users");
   await page.getByRole("link", { name: names.user }).click();
   await expect(page.getByRole("heading", { name: names.user, level: 1 })).toBeVisible();
+  // The breadcrumb ends with the user, under a link to the list (on a phone, the user alone).
+  await expect(where.locator('[aria-current="page"]')).toHaveText(names.user);
+  if (!phone) await expect(where.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/users");
+  await shoot(page, layout, "user-breadcrumb");
   await scan(page, "user detail");
 
   // ---- Allocate the IP to the user through the wizard.
@@ -232,7 +291,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   expect((await api(`/ips?q=${ip}`)).items[0].status).toBe("allocated");
 
   // ---- Reclaim: the allocation waits for the upstream, and the IP is still held.
-  await page.getByRole("button", { name: `Reclaim ${ip}` }).click();
+  await act(`Reclaim ${ip}`, ip);
   const reclaim = dialog(`Reclaim ${ip} from ${names.user}?`);
   await expect(reclaim.getByRole("button", { name: "Reclaim" })).toBeDisabled();
   await reclaim.getByLabel("Reason (kept in the audit log)").fill(`browser run ${layout}`);
@@ -244,7 +303,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await scan(page, "after reclaim");
   await after.getByRole("button", { name: "Done" }).click();
   await expect(row.getByText("Waiting for upstream")).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "wait for the credential to be disabled upstream" })).toContainText("Only then is the IP released.");
+  await expect(page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" })).toContainText("Only then is the IP released.");
   let held = (await api(`/ips?q=${ip}`)).items[0];
   expect(held.status, "the IP is not released by reclaiming alone").toBe("allocated");
   expect((await api(`/allocations?ip_id=${held.id}`)).items.map((a) => a.status)).toEqual(["revoking"]);
@@ -264,7 +323,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
 
   // The audit log has the reclaim, with the reason that was typed.
   await open("Audit log");
-  await page.getByLabel("Action").fill("allocation.revoke");
+  await page.getByLabel("Action", { exact: true }).fill("allocation.revoke");
   await expect(page.getByRole("table", { name: "Audit log" }).getByText(account.username).first()).toBeVisible();
   await scan(page, "audit log");
 
@@ -298,23 +357,23 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(form).toBeHidden();
   expect(await page.content(), "the token is not on the page").not.toContain(xui.syncToken);
   const panelRow = page.getByRole("row").filter({ hasText: synced.panel });
-  await page.getByRole("button", { name: `Sync now: ${synced.panel}` }).click();
+  await act(`Sync now: ${synced.panel}`, synced.panel);
   const result = dialog(`Synchronisation of ${synced.panel}`);
-  await expect(result.getByRole("status")).toContainText("inbounds are nodes");
+  await expect(result.getByRole("status")).toContainText("Inbounds that are nodes");
   // The inbounds left out are listed at once, with why.
   await expect(result.getByRole("listitem").filter({ hasText: shared.remark })).toHaveText(sharedItem);
   await scan(page, "synchronisation result");
   await result.getByRole("button", { name: "Done" }).click();
   await expect(panelRow.getByText("Up to date")).toBeVisible();
   // The list stays with the panel, folded away until asked for.
-  await panelRow.getByText(/\d+ inbounds skipped/).click();
+  await panelRow.getByText(/Inbounds skipped: \d+/).click();
   await expect(panelRow.getByRole("listitem").filter({ hasText: shared.remark })).toHaveText(sharedItem);
   await scan(page, "3x-ui panels");
 
   // Moving the panel to another host asks for its token again: the stored one is not sent elsewhere.
   // (The API suites moved a panel of their own there earlier, so the record is compared, not expected empty.)
   const elsewhereBefore = recorded({ elsewhere: true }).length;
-  await page.getByRole("button", { name: `Edit ${synced.panel}` }).click();
+  await act(`Edit ${synced.panel}`, synced.panel);
   form = dialog("Edit panel");
   await form.getByLabel("Panel address").fill(xui.elsewhere);
   const hostChanged = form.getByText("The address is on another host. Enter that panel's token: the current token is only ever sent to the host it was entered for.");
@@ -336,16 +395,17 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   const nodeRow = page.getByRole("row").filter({ hasText: synced.inbound });
   await expect(nodeRow.getByText("3x-ui", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(nodeRow.getByText(synced.panel, { exact: true }).filter({ visible: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toBeDisabled();
-  await expect(page.getByRole("button", { name: `Edit ${synced.inbound}` })).toHaveAccessibleDescription("This node is synchronised from a 3x-ui panel and is changed there.");
-  await expect(page.getByRole("button", { name: `Delete ${synced.inbound}` })).toBeDisabled();
+  // No changes are offered for it: a note says where it is changed (10-ui-ux 4.2.1).
+  await expect(nodeRow.getByText("Synced from 3x-ui; change it in the panel")).toBeVisible();
+  await expect(nodeRow.getByRole("button")).toHaveCount(0);
+  await shoot(page, layout, "nodes-synced");
   await open("Credentials");
   const clientRow = page.getByRole("row").filter({ hasText: client.email });
   // Its state on the panel is shown at every width, phone included.
   await expect(clientRow.getByText("Working", { exact: true }).filter({ visible: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toBeDisabled();
-  await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toHaveAccessibleDescription("This credential is synchronised from the proxy panel and is changed there.");
-  await expect(page.getByRole("button", { name: `Delete ${client.email}` })).toBeDisabled();
+  await expect(clientRow.getByText("Synced from 3x-ui; change it in the panel")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Delete ${client.email}` })).toHaveCount(0);
   await scan(page, "synchronised credentials");
 
   // An IP on the synchronised node.
@@ -354,11 +414,11 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await page.getByLabel("Paste the rows").fill(`${synced.ip},Web ${layout} 3x-ui,US`);
   await page.getByLabel("Link every row to a node").selectOption({ label: synced.inbound });
   await page.getByRole("button", { name: "Check" }).click();
-  await page.getByRole("button", { name: "Import 1 rows" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "rows imported" })).toContainText("1 rows imported, 0 not imported");
+  await page.getByRole("button", { name: "Import the rows (1)" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Rows imported" })).toContainText("Rows imported: 1; not imported: 0");
   await page.getByRole("link", { name: "Back to the IP pool" }).click();
   await page.getByLabel("Search").fill(synced.ip);
-  await page.getByRole("button", { name: `Change status of ${synced.ip}` }).click();
+  await act(`Change status of ${synced.ip}`, synced.ip);
   form = dialog(`Change the status of ${synced.ip}`);
   await form.getByLabel("New status").selectOption("available");
   await form.getByRole("button", { name: "Save" }).click();
@@ -378,7 +438,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await wizard.getByRole("button", { name: "Allocate" }).click();
   await expect(page.getByText(`${synced.ip} is allocated to ${names.user}.`)).toBeVisible();
   const syncedRow = page.getByRole("row").filter({ hasText: synced.ip });
-  await page.getByRole("button", { name: `Reclaim ${synced.ip}` }).click();
+  await act(`Reclaim ${synced.ip}`, synced.ip);
   const reclaimSynced = dialog(`Reclaim ${synced.ip} from ${names.user}?`);
   await reclaimSynced.getByLabel("Reason (kept in the audit log)").fill(`browser run ${layout}, 3x-ui`);
   await reclaimSynced.getByRole("button", { name: "Reclaim" }).click();
@@ -395,7 +455,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // Ops disable the client in 3x-ui. A synchronisation (here started from the row) releases the IP.
   await setClientEnabled(client, false);
   await syncedRow.getByRole("button", { name: `Sync now: ${synced.panel}` }).click();
-  await expect(page.getByText(/reclaimed allocations were released\./)).toBeVisible();
+  await expect(page.getByText(/Reclaimed allocations released: \d+\./)).toBeVisible();
   await expect(syncedRow.getByText("Reclaimed")).toBeVisible();
   const freed = (await api(`/ips?q=${synced.ip}`)).items[0];
   expect(freed.status, "the IP is released by the synchronisation").toBe("available");
@@ -408,7 +468,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
 
   // Switch the panel off, so the next layout's run sees only its own panel.
   await open("3x-ui panels");
-  await page.getByRole("button", { name: `Disable ${synced.panel}` }).click();
+  await act(`Disable ${synced.panel}`, synced.panel);
   const stop = dialog(`Stop synchronising ${synced.panel}?`);
   await scan(page, "stop synchronising");
   await stop.getByRole("button", { name: "Disable" }).click();
@@ -444,7 +504,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(panelRow.getByText("Full-access token")).toHaveCount(0);
   expect(await page.content(), "the token is not on the page").not.toContain(legacy.syncToken);
   await scan(page, "3x-ui panels with a 3.4 panel");
-  await page.getByRole("button", { name: `Disable ${old}` }).click();
+  await act(`Disable ${old}`, old);
   await dialog(`Stop synchronising ${old}?`).getByRole("button", { name: "Disable" }).click();
   await expect(oldRow.getByText("Switched off")).toBeVisible();
 
@@ -496,6 +556,16 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await open(name);
     await expect(landmark).toBeVisible();
     await scan(page, name);
+  }
+  // On a shorter screen the list scrolls, and the page that opens is in view in it.
+  if (!phone) {
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await page.goto("/settings");
+    const current = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "System settings" });
+    await expect(current).toHaveAttribute("aria-current", "page");
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await shoot(page, layout, "sidebar-short-screen");
+    await page.setViewportSize({ width: 1440, height: 900 });
   }
   // My account is in the account menu.
   await accountMenu();

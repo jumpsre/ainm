@@ -24,6 +24,8 @@ const paths = {
   language: "M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6",
   chevronRight: "M9 6l6 6-6 6",
   chevronsUpDown: "M8 9l4-4 4 4M8 15l4 4 4-4",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  more: "M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2z",
 } as const;
 
 export type IconName = keyof typeof paths;

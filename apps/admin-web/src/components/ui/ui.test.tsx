@@ -4,7 +4,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { useLangStore } from "../../i18n";
-import { Button, ConfirmDialog, Dialog, EmptyState, ErrorState, ForbiddenState, Pagination, SECRET_VISIBLE_MS, SecretField, Skeleton, Table } from ".";
+import { Button, ConfirmDialog, Dialog, EmptyState, ErrorState, ForbiddenState, Menu, Pagination, SECRET_VISIBLE_MS, SecretField, Skeleton, Table, type MenuItem } from ".";
 
 beforeEach(() => useLangStore.setState({ choice: "en" }));
 
@@ -276,5 +276,108 @@ describe("SecretField", () => {
     rerender(<ConfirmDialog open title="Delete it?" body="b" confirmLabel="Delete" onConfirm={() => {}} onCancel={onCancel} />);
     await userEvent.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Table: what stays on one line (10-ui-ux 4.2.1)", () => {
+  it("keeps every header and the columns marked nowrap on one line, and lets the others wrap", () => {
+    render(
+      <Table
+        caption="Things"
+        rowKey={(r) => r.id}
+        rows={[{ id: "1", name: "A rather long name", state: "Active" }]}
+        columns={[
+          { key: "name", header: "Name", cell: (r) => r.name },
+          { key: "state", header: "State", cell: (r) => r.state, nowrap: true },
+        ]}
+      />,
+    );
+    for (const header of screen.getAllByRole("columnheader")) expect(header).toHaveClass("whitespace-nowrap");
+    // What does not fit scrolls sideways in a box the keyboard reaches.
+    expect(screen.getByRole("region", { name: "Things" })).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("cell", { name: "Active" })).toHaveClass("whitespace-nowrap");
+    expect(screen.getByRole("cell", { name: "A rather long name" })).not.toHaveClass("whitespace-nowrap");
+  });
+});
+
+describe("Menu: what cannot be used, what is dangerous, where it is drawn", () => {
+  const items = (picked: (what: string) => void, reasons: [string?, string?] = []): MenuItem[] => [
+    { kind: "action", label: "Edit", onSelect: () => picked("edit"), disabledReason: reasons[0] },
+    { kind: "separator" },
+    { kind: "action", label: "Delete", danger: true, onSelect: () => picked("delete"), disabledReason: reasons[1] },
+  ];
+
+  it("keeps an unusable item in the menu, says why in view and to screen readers, and does nothing when it is picked", async () => {
+    const picked = vi.fn();
+    const user = userEvent.setup();
+    render(<Menu label="More" trigger="More" items={items(picked, ["Not while it is in use."])} />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    const edit = screen.getByRole("menuitem", { name: "Edit" });
+    expect(edit).toHaveAttribute("aria-disabled", "true");
+    expect(edit).toHaveAccessibleDescription("Not while it is in use.");
+    expect(within(edit).getByText("Not while it is in use.")).toBeVisible();
+    await user.click(edit);
+    expect(picked).not.toHaveBeenCalled();
+    // Clicking inside the menu is not a click outside it: the menu stays.
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(picked).toHaveBeenCalledWith("delete");
+  });
+
+  it("says a reason shared by every unusable item once, at the top", async () => {
+    const user = userEvent.setup();
+    render(<Menu label="More" trigger="More" items={items(vi.fn(), ["Read only.", "Read only."])} />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getAllByText("Read only.")).toHaveLength(1);
+    for (const item of screen.getAllByRole("menuitem")) expect(item).toHaveAccessibleDescription("Read only.");
+  });
+
+  it("shows a dangerous item in the danger color, after a line the arrow keys pass over", async () => {
+    const user = userEvent.setup();
+    render(<Menu label="More" trigger="More" items={items(vi.fn())} />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveClass("text-(--color-danger)");
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveFocus();
+  });
+
+  it("is drawn on the page, outside a box that scrolls, and closes on a click outside", async () => {
+    const user = userEvent.setup();
+    render(
+      <div data-testid="box" className="overflow-x-auto">
+        <Menu label="More" trigger="More" items={items(vi.fn())} />
+      </div>,
+    );
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(within(screen.getByTestId("box")).queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("menu").parentElement).toBe(document.body);
+    expect(screen.getByRole("menu")).toHaveClass("fixed");
+    await user.click(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("stays inside a dialog around its button", async () => {
+    const user = userEvent.setup();
+    render(
+      <Dialog open title="Box" onClose={() => undefined}>
+        <Menu label="More" trigger="More" items={items(vi.fn())} />
+      </Dialog>,
+    );
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(within(screen.getByRole("dialog", { name: "Box" })).getByRole("menu")).toBeInTheDocument();
+  });
+
+  it("can be as wide as its button", async () => {
+    const user = userEvent.setup();
+    render(<Menu label="Account" trigger="Account" matchWidth items={items(vi.fn())} />);
+    const button = screen.getByRole("button", { name: "Account" });
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue({ left: 12, right: 234, top: 800, bottom: 850, width: 222, height: 50, x: 12, y: 800, toJSON: () => ({}) });
+    await user.click(button);
+    expect(screen.getByRole("menu").style.width).toBe("222px");
+    expect(screen.getByRole("menu").style.left).toBe("12px");
   });
 });

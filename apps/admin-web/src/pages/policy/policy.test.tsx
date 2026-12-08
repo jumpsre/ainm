@@ -238,7 +238,7 @@ describe("network policy page", () => {
     };
     await screen.findByLabelText("Proxy mode");
     const cases: Array<[string, string, string, string]> = [
-      ["Upstream DNS servers", "", "Enter 1 to 8 servers, one per line.", "1.1.1.1"],
+      ["Upstream DNS servers", "", "Enter the servers one per line: from 1 to 8.", "1.1.1.1"],
       ["Attempts", "101", "Enter a whole number from 0 to 100.", "7"],
       ["Waits between attempts (seconds)", "0, 5", "Enter 1 to 10 whole numbers from 1 to 600, separated by commas.", "2, 4"],
       ["A result stays valid for (seconds)", "59", "Enter a whole number from 60 to 86400.", "120"],

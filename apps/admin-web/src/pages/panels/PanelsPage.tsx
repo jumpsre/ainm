@@ -6,6 +6,7 @@ import { useCan } from "../../auth/store";
 import { FormDialog } from "../../components/app/FormDialog";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { RowActions } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
@@ -77,7 +78,7 @@ function SyncState({ panel }: { panel: Panel }) {
   const asOf = panel.last_sync_at ? t("panels.sync.asOf", { time: formatDateTime(lang, panel.last_sync_at) }) : t("panels.sync.neverOk");
   if (!panel.enabled) {
     return (
-      <span className="flex flex-col gap-1">
+      <span className="flex flex-col items-start gap-1">
         <Badge>{t("panels.sync.off")}</Badge>
         <span className="text-xs text-(--color-fg-muted)">{asOf}</span>
       </span>
@@ -86,7 +87,7 @@ function SyncState({ panel }: { panel: Panel }) {
   if (panel.last_sync_ok === null) return <Badge>{t("panels.sync.never")}</Badge>;
   if (!panel.last_sync_ok) {
     return (
-      <span className="flex flex-col gap-1">
+      <span className="flex flex-col items-start gap-1">
         <Badge tone="danger">{t("panels.sync.failing")}</Badge>
         <span className="text-xs">{panel.last_sync_error ? t(`error.${panel.last_sync_error}` as MessageKey) : null}</span>
         <span className="text-xs text-(--color-fg-muted)">{asOf}</span>
@@ -94,7 +95,7 @@ function SyncState({ panel }: { panel: Panel }) {
     );
   }
   return (
-    <span className="flex flex-col gap-1">
+    <span className="flex flex-col items-start gap-1">
       <Badge tone="success">{t("panels.sync.ok")}</Badge>
       <span className="text-xs text-(--color-fg-muted)">{formatDateTime(lang, panel.last_sync_at)}</span>
     </span>
@@ -248,38 +249,39 @@ export function PanelsPage() {
       key: "sync",
       header: t("panels.sync"),
       cell: (p) => (
-        <span className="flex flex-col gap-1">
+        <span className="flex flex-col items-start gap-1">
           <SyncState panel={p} />
           <SkippedList items={p.last_sync_skipped} />
         </span>
       ),
     },
-    { key: "version", header: t("panels.version"), cell: (p) => p.xui_version || "—", from: "lg" },
-    { key: "nodes", header: t("nav.nodes"), cell: (p) => p.node_count, numeric: true, from: "md" },
-    { key: "credentials", header: t("nav.credentials"), cell: (p) => p.credential_count, numeric: true, from: "md" },
+    { key: "version", header: t("panels.version"), cell: (p) => p.xui_version || "—", from: "lg", nowrap: true },
+    { key: "nodes", header: t("nav.nodes"), cell: (p) => p.node_count, numeric: true, nowrap: true, from: "md" },
+    { key: "credentials", header: t("nav.credentials"), cell: (p) => p.credential_count, numeric: true, nowrap: true, from: "md" },
     {
       key: "actions",
       header: t("common.actions"),
+      nowrap: true,
       cell: (p) => (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void sync(p)} disabled={syncing !== null} disabledReason={guard ?? (p.enabled ? undefined : t("panels.syncNow.off"))} aria-label={t("panels.syncNow.of", { name: p.name })}>
-            {t("panels.syncNow")}
-          </Button>
-          <Button
-            onClick={() => {
-              setTokenWanted(null);
-              setEditing(p);
-            }}
-            disabledReason={guard} aria-label={t("nodes.edit.of", { name: p.name })}>
-            {t("common.edit")}
-          </Button>
-          <Button onClick={() => setPending({ op: p.enabled ? "disable" : "enable", panel: p })} disabledReason={guard} aria-label={t(p.enabled ? "nodes.disable.of" : "nodes.enable.of", { name: p.name })}>
-            {t(p.enabled ? "devices.disable" : "devices.enable")}
-          </Button>
-          <Button onClick={() => setPending({ op: "delete", panel: p })} disabledReason={guard} aria-label={t("nodes.delete.of", { name: p.name })}>
-            {t("common.delete")}
-          </Button>
-        </div>
+        <RowActions
+          subject={p.name}
+          actions={[
+            { label: t("panels.syncNow"), name: t("panels.syncNow.of", { name: p.name }), disabled: syncing !== null, disabledReason: guard ?? (p.enabled ? undefined : t("panels.syncNow.off")), onSelect: () => void sync(p) },
+            {
+              label: t("common.edit"),
+              name: t("nodes.edit.of", { name: p.name }),
+              disabledReason: guard,
+              onSelect: () => {
+                setTokenWanted(null);
+                setEditing(p);
+              },
+            },
+            p.enabled
+              ? { label: t("devices.disable"), name: t("nodes.disable.of", { name: p.name }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "disable", panel: p }) }
+              : { label: t("devices.enable"), name: t("nodes.enable.of", { name: p.name }), disabledReason: guard, onSelect: () => setPending({ op: "enable", panel: p }) },
+            { label: t("common.delete"), name: t("nodes.delete.of", { name: p.name }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "delete", panel: p }) },
+          ]}
+        />
       ),
     },
   ];

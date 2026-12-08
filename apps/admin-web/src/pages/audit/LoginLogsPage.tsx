@@ -3,11 +3,18 @@ import type { Schemas } from "../../api/client";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { Badge, EmptyState, Pagination, SelectField, Table, type Column } from "../../components/ui";
-import { useLang, useT } from "../../i18n";
+import { catalogs, useLang, useT, type MessageKey, type Translate } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { useCursorList } from "../../lib/useCursorList";
 
 type Log = Schemas["LoginLog"];
+
+/** Why a sign-in failed, in words; a code the console does not know yet is shown as it is. */
+function reasonText(t: Translate, reason: string) {
+  if (!reason) return "—";
+  const key = `loginLogs.reason.${reason}`;
+  return key in catalogs.en ? t(key as MessageKey) : reason;
+}
 
 /** Every attempt to sign in, by admins and by users. */
 export function LoginLogsPage() {
@@ -19,12 +26,12 @@ export function LoginLogsPage() {
   const filtered = Boolean(subject || result);
 
   const columns: Array<Column<Log>> = [
-    { key: "time", header: t("audit.time"), cell: (l) => formatDateTime(lang, l.occurred_at) },
-    { key: "subject", header: t("loginLogs.subject"), cell: (l) => t(`login.subject.${l.subject_type}`) },
+    { key: "time", header: t("audit.time"), cell: (l) => formatDateTime(lang, l.occurred_at), nowrap: true },
+    { key: "subject", header: t("loginLogs.subject"), cell: (l) => t(`login.subject.${l.subject_type}`), nowrap: true },
     { key: "name", header: t("loginLogs.name"), cell: (l) => l.login_name },
-    { key: "result", header: t("import.result"), cell: (l) => <Badge tone={l.result === "success" ? "success" : "danger"}>{t(`login.result.${l.result}`)}</Badge> },
-    { key: "reason", header: t("loginLogs.reason"), cell: (l) => l.reason || "—", from: "md" },
-    { key: "ip", header: t("audit.sourceIp"), cell: (l) => l.source_ip, from: "md" },
+    { key: "result", header: t("import.result"), cell: (l) => <Badge tone={l.result === "success" ? "success" : "danger"}>{t(`login.result.${l.result}`)}</Badge>, nowrap: true },
+    { key: "reason", header: t("loginLogs.reason"), cell: (l) => reasonText(t, l.reason), from: "md" },
+    { key: "ip", header: t("audit.sourceIp"), cell: (l) => l.source_ip, from: "md", nowrap: true },
   ];
 
   return (

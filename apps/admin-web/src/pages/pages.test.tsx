@@ -10,6 +10,7 @@ import { DashboardPage } from "./dashboard/DashboardPage";
 import { DevicesPage } from "./devices/DevicesPage";
 import { UserDetailPage } from "./users/UserDetailPage";
 import { UsersPage } from "./users/UsersPage";
+import { expectUnusable } from "../test/actions";
 
 const admin = session(["dashboard:read", "user:read", "user:write", "device:read", "device:write", "allocation:read"], ["super_admin"]);
 const readOnly = session(["dashboard:read", "user:read", "device:read", "allocation:read"], ["auditor"]);
@@ -46,7 +47,7 @@ describe("operations console", () => {
   it("calls out reclaimed allocations that wait for the upstream, and only when there are some", async () => {
     fakeServer({ "GET /dashboard/summary": () => ({ body: summary({ allocations: { active: 9, revoking: 3, revoking_overdue: 0 } }) }) });
     const { unmount } = renderPage(<DashboardPage />, { session: admin });
-    expect(await screen.findByRole("heading", { name: "3 reclaimed allocations wait for the credential to be disabled upstream" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Reclaimed allocations waiting for the credential to be disabled upstream: 3" })).toBeInTheDocument();
     unmount();
 
     fakeServer({ "GET /dashboard/summary": () => ({ body: summary() }) });
@@ -557,12 +558,20 @@ describe("devices", () => {
     const table = await screen.findByRole("table", { name: "Devices" });
     const row = (name: string) => within(table).getByText(name).closest("tr")!;
     expect(within(row("Ada's laptop")).getByText("Online")).toBeInTheDocument();
-    expect(within(row("Ada's laptop")).getByRole("button", { name: "Disable" })).toBeInTheDocument();
-    expect(within(row("Old phone")).getByRole("button", { name: "Enable" })).toBeInTheDocument();
-    expect(within(row("Old phone")).getByRole("button", { name: "Unbind" })).toBeInTheDocument();
+    expect(within(row("Ada's laptop")).getByRole("button", { name: "Disable Ada's laptop" })).toBeInTheDocument();
+    expect(within(row("Old phone")).getByRole("button", { name: "Enable Old phone" })).toBeInTheDocument();
+    expect(within(row("Old phone")).getByRole("button", { name: "Unbind Old phone" })).toBeInTheDocument();
     expect(within(row("Sold tablet")).getByText("Unbound")).toBeInTheDocument();
     expect(within(row("Sold tablet")).queryByRole("button")).not.toBeInTheDocument();
     expect(within(row("Ada's laptop")).getByRole("link", { name: "ada" })).toHaveAttribute("href", `/users/${laptop.user_id}`);
+  });
+
+  it("names the actions of same-named devices of different users apart", async () => {
+    fakeServer({ "GET /devices": () => ({ body: { items: [device({ name: "Phone", username: "ada" }), device({ name: "Phone", username: "bob" })], next_cursor: null } }) });
+    renderPage(<DevicesPage />, { session: admin, path: "/devices" });
+    const table = await screen.findByRole("table", { name: "Devices" });
+    const names = within(table).getAllByRole("button").filter((b) => b.getAttribute("aria-haspopup") === "menu").map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["Actions: Phone · ada", "Actions: Phone · bob"]);
   });
 
   it("acts only after a confirmation", async () => {
@@ -570,7 +579,7 @@ describe("devices", () => {
     const ue = userEvent.setup();
     renderPage(<DevicesPage />, { session: admin, path: "/devices" });
     const table = await screen.findByRole("table", { name: "Devices" });
-    await ue.click(within(within(table).getByText("Ada's laptop").closest("tr")!).getByRole("button", { name: "Unbind" }));
+    await ue.click(within(within(table).getByText("Ada's laptop").closest("tr")!).getByRole("button", { name: "Unbind Ada's laptop" }));
     const dialog = screen.getByRole("dialog", { name: "Unbind Ada's laptop?" });
     expect(server.keys()).not.toContain(`POST /devices/${laptop.id}/unbind`);
     await ue.click(within(dialog).getByRole("button", { name: "Unbind" }));
@@ -583,7 +592,7 @@ describe("devices", () => {
     const ue = userEvent.setup();
     renderPage(<DevicesPage />, { session: admin, path: "/devices" });
     const table = await screen.findByRole("table", { name: "Devices" });
-    await ue.click(within(within(table).getByText("Ada's laptop").closest("tr")!).getByRole("button", { name: "Disable" }));
+    await ue.click(within(within(table).getByText("Ada's laptop").closest("tr")!).getByRole("button", { name: "Disable Ada's laptop" }));
     await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Disable" }));
     expect(await screen.findByText("That item no longer exists.")).toBeInTheDocument();
   });
@@ -603,10 +612,10 @@ describe("devices", () => {
     fakeServer(list);
     const { unmount } = renderPage(<DevicesPage />, { session: readOnly, path: "/devices" });
     const table = await screen.findByRole("table", { name: "Devices" });
-    for (const button of within(table).getAllByRole("button")) {
-      expect(button).toBeDisabled();
-      expect(button).toHaveAccessibleDescription(READ_ONLY);
-    }
+    // Every action shown in a row; the phone's Actions menu holds the same ones.
+    const menus = within(table).getAllByRole("button").filter((b) => b.getAttribute("aria-haspopup") === "menu");
+    expect(menus.length).toBeGreaterThan(0);
+    for (const button of within(table).getAllByRole("button").filter((b) => !menus.includes(b))) expectUnusable(button, READ_ONLY);
     unmount();
     fakeServer({ "GET /devices": () => ({ body: { items: [], next_cursor: null } }) });
     renderPage(<DevicesPage />, { session: admin, path: "/devices" });

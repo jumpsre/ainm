@@ -13,12 +13,12 @@ import { CredentialsPage } from "./credentials/CredentialsPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { NodesPage } from "./nodes/NodesPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { rowAction } from "../test/actions";
 
 const all = ["ip:read", "node:read", "node:write", "credential:read", "credential:write", "credential:reveal", "allocation:read", "allocation:write", "user:read", "panel:read", "panel:write", "dashboard:read", "system:read", "system:write"];
 const admin = session(all, ["super_admin"]);
 const page = <T,>(items: T[]) => ({ body: { items, next_cursor: null } });
-const SYNCED_NODE = "This node is synchronised from a 3x-ui panel and is changed there.";
-const SYNCED_CREDENTIAL = "This credential is synchronised from the proxy panel and is changed there.";
+const SYNCED = "Synced from 3x-ui; change it in the panel";
 
 beforeEach(() => {
   useLangStore.setState({ choice: "en" });
@@ -33,6 +33,7 @@ describe("nodes from a panel", () => {
     const off = node({ name: "jp-off", source: "xui", panel_id: tokyo.id, panel_name: tokyo.name, upstream_state: "disabled" });
     const manual = node({ name: "by-hand" });
     fakeServer({ "GET /nodes": () => page([synced, gone, off, manual]) });
+    const ue = userEvent.setup();
     renderPage(<NodesPage />, { session: admin });
     const table = await screen.findByRole("table", { name: "Nodes" });
     const row = (name: string) => within(table).getByText(name).closest("tr")!;
@@ -43,11 +44,13 @@ describe("nodes from a panel", () => {
     // A node that works says nothing more than where it comes from.
     expect(row("jp-vless")).not.toHaveTextContent("on the panel");
     shownInColumnAndNarrow(row("by-hand"), "Manual");
-    for (const name of ["Edit jp-vless", "Disable jp-vless", "Delete jp-vless"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-      expect(screen.getByRole("button", { name }), name).toHaveAccessibleDescription(SYNCED_NODE);
+    // No changes offered for a synchronised node, but a note on where it is changed (10-ui-ux 4.2.1).
+    for (const name of ["jp-vless", "jp-old", "jp-off"]) {
+      expect(within(row(name)).queryByRole("button"), name).not.toBeInTheDocument();
+      expect(row(name), name).toHaveTextContent(SYNCED);
     }
-    for (const name of ["Edit by-hand", "Disable by-hand", "Delete by-hand"]) expect(screen.getByRole("button", { name }), name).toBeEnabled();
+    for (const name of ["Edit by-hand", "Disable by-hand", "Delete by-hand"]) expect(await rowAction(ue, name), name).toBeEnabled();
+    expect(row("by-hand")).not.toHaveTextContent(SYNCED);
   });
 });
 
@@ -67,11 +70,10 @@ describe("credentials from a panel", () => {
     expect(row("bob@panel")).not.toHaveTextContent("Expires on the panel");
     shownInColumnAndNarrow(row("by-hand"), "Not known");
     expect(row("by-hand")).not.toHaveTextContent("Checked");
-    for (const name of ["Edit alice@panel", "Delete alice@panel"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-      expect(screen.getByRole("button", { name }), name).toHaveAccessibleDescription(SYNCED_CREDENTIAL);
-    }
+    for (const name of ["Edit alice@panel", "Delete alice@panel"]) expect(screen.queryByRole("button", { name }), name).not.toBeInTheDocument();
+    expect(row("alice@panel")).toHaveTextContent(SYNCED);
     for (const name of ["Edit by-hand", "Delete by-hand"]) expect(screen.getByRole("button", { name }), name).toBeEnabled();
+    expect(row("by-hand")).not.toHaveTextContent(SYNCED);
     // Its secret can still be looked at, with the same safeguards.
     expect(within(row("alice@panel")).getByRole("button", { name: "Show secret" })).toBeInTheDocument();
   });
@@ -209,7 +211,7 @@ describe("reclaimed allocations and the panel", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin });
     await ue.click(await screen.findByRole("button", { name: "Sync now: tokyo-panel" }));
-    expect(await screen.findByText(/1 reclaimed allocations were released\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Reclaimed allocations released: 1\./)).toBeInTheDocument();
     await waitFor(() => expect(within(row("203.0.113.61")).getByText("Reclaimed")).toBeInTheDocument());
     expect(server.keys()).toContain(`POST /panels/${tokyo.id}/sync`);
     expect(server.keys().some((k) => k.endsWith("/confirm-upstream-disabled"))).toBe(false);
@@ -220,7 +222,8 @@ describe("reclaimed allocations and the panel", () => {
     fakeServer({ ...routes, "GET /allocations": () => page([active]), [`POST /allocations/${active.id}/revoke`]: () => ({ body: synced }) });
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin });
-    await ue.click(await screen.findByRole("button", { name: "Reclaim 203.0.113.61" }));
+    await screen.findByRole("table", { name: "IP allocations" });
+    await ue.click(await rowAction(ue, "Reclaim 203.0.113.61"));
     const dialog = screen.getByRole("dialog", { name: /^Reclaim 203\.0\.113\.61 from / });
     await ue.type(within(dialog).getByLabelText("Reason (kept in the audit log)"), "moved");
     await ue.click(within(dialog).getByRole("button", { name: "Reclaim" }));
@@ -282,8 +285,8 @@ describe("the console and the panels", () => {
   it("calls out panels that cannot be synchronised and reclaims that waited too long, and only then", async () => {
     fakeServer({ "GET /dashboard/summary": () => ({ body: summary({ panels: { total: 3, failing: 1 }, allocations: { active: 9, revoking: 4, revoking_overdue: 2 } }) }) });
     const view = renderPage(<DashboardPage />, { session: admin });
-    expect(await screen.findByRole("heading", { name: "1 of 3 panels cannot be synchronised" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "2 reclaimed allocations have waited too long for the upstream" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Panels that cannot be synchronised: 1 of 3" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reclaimed allocations that have waited too long for the upstream: 2" })).toBeInTheDocument();
     expect(screen.getAllByRole("alert")).toHaveLength(2);
     view.unmount();
     fakeServer({ "GET /dashboard/summary": () => ({ body: summary() }) });

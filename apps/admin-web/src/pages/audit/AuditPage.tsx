@@ -3,6 +3,7 @@ import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
+import { RowActions } from "../../components/app/RowActions";
 import { QueryState } from "../../components/app/QueryState";
 import { Badge, Button, Drawer, EmptyState, Pagination, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT } from "../../i18n";
@@ -120,20 +121,18 @@ export function AuditPage() {
   };
 
   const columns: Array<Column<Entry>> = [
-    { key: "time", header: t("audit.time"), cell: (e) => formatDateTime(lang, e.occurred_at) },
+    { key: "time", header: t("audit.time"), cell: (e) => formatDateTime(lang, e.occurred_at), nowrap: true },
     { key: "actor", header: t("audit.actor"), cell: (e) => e.actor_name || t(`audit.actorType.${e.actor_type}`) },
     { key: "action", header: t("audit.action"), cell: (e) => <span className="font-mono text-xs">{e.action}</span> },
     { key: "resource", header: t("audit.resource"), cell: (e) => <span className="font-mono text-xs break-all">{[e.resource_type, e.resource_id].filter(Boolean).join(" ")}</span>, from: "md" },
-    { key: "result", header: t("import.result"), cell: (e) => <ResultBadge result={e.result} /> },
-    { key: "ip", header: t("audit.sourceIp"), cell: (e) => e.source_ip, from: "lg" },
+    { key: "result", header: t("import.result"), cell: (e) => <ResultBadge result={e.result} />, nowrap: true },
+    { key: "ip", header: t("audit.sourceIp"), cell: (e) => e.source_ip, from: "lg", nowrap: true },
     {
       key: "details",
       header: t("common.actions"),
-      cell: (e) => (
-        <Button onClick={() => setOpen(e)} aria-label={t("audit.details.of", { action: e.action })}>
-          {t("audit.details")}
-        </Button>
-      ),
+      nowrap: true,
+      // The subject names the row among others of the same action: by whom and when.
+      cell: (e) => <RowActions subject={[e.action, e.actor_name, formatDateTime(lang, e.occurred_at)].filter(Boolean).join(" · ")} actions={[{ label: t("audit.details"), name: t("audit.details.of", { action: e.action }), onSelect: () => setOpen(e) }]} />,
     },
   ];
   const badId = (value: string) => (value.trim() !== "" && !UUID.test(value.trim()) ? t("audit.id.invalid") : undefined);

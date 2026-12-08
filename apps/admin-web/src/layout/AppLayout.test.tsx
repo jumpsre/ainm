@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { Link, useParams } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Console } from "../App";
 import { useAuthStore } from "../auth/store";
 import { useLangStore } from "../i18n";
@@ -8,14 +9,27 @@ import type { PageEntry } from "../pages/registry";
 import { renderWithApp } from "../test/render";
 import { fakeServer, session } from "../test/server";
 import { useThemeStore } from "../theme/theme";
-import { locate, visibleNav } from "./AppLayout";
+import { locate, scrollToShow, visibleNav } from "./AppLayout";
+import { useCrumb } from "./crumb";
+
+/** A detail page that knows the name of what it shows only for device 8. */
+function DeviceDetail() {
+  const { id } = useParams();
+  useCrumb(id === "8" ? "Ada's laptop" : undefined);
+  return (
+    <p>
+      device detail <Link to="/devices/7">device 7</Link> <Link to="/devices/8">device 8</Link>
+    </p>
+  );
+}
 
 const pages: PageEntry[] = [
   { path: "/", group: "overview", label: "nav.dashboard", element: <p>home page</p> },
   { path: "/users", group: "users", label: "nav.group.users", permission: "user:read", element: <p>users page</p> },
   { path: "/audit", group: "system", label: "nav.group.system", permission: "audit:read", element: <p>audit page</p> },
   { path: "/devices", group: "users", label: "nav.devices", icon: "devices", permission: "device:read", element: <p>devices page</p> },
-  { path: "/devices/:id", label: "nav.devices", permission: "device:read", element: <p>device detail</p> },
+  { path: "/devices/import", label: "nav.devices", crumb: "ipImport.title", permission: "device:read", element: <p>import page</p> },
+  { path: "/devices/:id", label: "nav.devices", permission: "device:read", element: <DeviceDetail /> },
   { path: "/account", label: "nav.account", element: <p>account page</p> },
 ];
 
@@ -23,6 +37,10 @@ function renderAt(path: string, permissions: string[]) {
   fakeServer({ "GET /auth/me": () => ({ body: session(permissions) }) });
   return renderWithApp(<Console pages={pages} />, path);
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   useAuthStore.setState({ status: "loading", session: null });
@@ -95,6 +113,59 @@ describe("the frame", () => {
     const crumbs = await screen.findByRole("navigation", { name: "Where you are" });
     expect(within(crumbs).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Users", "Devices"]);
     expect(within(crumbs).getByText("Devices")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("ends the breadcrumb with what a detail page shows, once it is known, under a link to its list", async () => {
+    const user = userEvent.setup();
+    renderAt("/devices/8", ["device:read"]);
+    const crumbs = await screen.findByRole("navigation", { name: "Where you are" });
+    expect(await within(crumbs).findByText("Ada's laptop")).toHaveAttribute("aria-current", "page");
+    expect(within(crumbs).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Users", "Devices", "Ada's laptop"]);
+    expect(within(crumbs).getByRole("link", { name: "Devices" })).toHaveAttribute("href", "/devices");
+    // On a phone only the last step: the group and the list are hidden below the md width.
+    const [group, list] = within(crumbs).getAllByRole("listitem");
+    expect(group).toHaveClass("hidden", "md:flex");
+    expect(list).toHaveClass("hidden", "md:flex");
+    // Another device whose name is not known: the breadcrumb ends at the list, without the name of the one before.
+    await user.click(screen.getByRole("link", { name: "device 7" }));
+    await screen.findByText("device detail", { exact: false });
+    expect(within(crumbs).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Users", "Devices"]);
+    expect(within(crumbs).getByText("Devices")).toHaveAttribute("aria-current", "page");
+    expect(crumbs).not.toHaveTextContent("Ada's laptop");
+  });
+
+  it("ends the breadcrumb of a page below a list with its own name", async () => {
+    renderAt("/devices/import", ["device:read"]);
+    const crumbs = await screen.findByRole("navigation", { name: "Where you are" });
+    expect(within(crumbs).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Users", "Devices", "Import IP resources"]);
+    expect(within(crumbs).getByText("Import IP resources")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps the current page in view in a list taller than the screen, moving only the list", async () => {
+    // Where the list would put each item: the current one far below what shows.
+    expect(scrollToShow({ scrollTop: 0, clientHeight: 300 }, { offsetTop: 500, offsetHeight: 40 })).toBe(240);
+    expect(scrollToShow({ scrollTop: 400, clientHeight: 300 }, { offsetTop: 100, offsetHeight: 40 })).toBe(100);
+    expect(scrollToShow({ scrollTop: 50, clientHeight: 300 }, { offsetTop: 100, offsetHeight: 40 })).toBe(50);
+    // With room around it.
+    expect(scrollToShow({ scrollTop: 0, clientHeight: 300 }, { offsetTop: 500, offsetHeight: 40 }, 16)).toBe(256);
+    expect(scrollToShow({ scrollTop: 400, clientHeight: 300 }, { offsetTop: 10, offsetHeight: 40 }, 16)).toBe(0);
+    // And the sidebar does it when a page opens.
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-current") === "page" ? 500 : 0;
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(40);
+    const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+    const scrolled = vi.spyOn(HTMLElement.prototype, "scrollTop", "set");
+    const user = userEvent.setup();
+    renderAt("/devices", ["device:read"]);
+    const nav = (await screen.findAllByRole("navigation", { name: "Main navigation" }))[0]!;
+    expect(scrolled).toHaveBeenCalledWith(256);
+    // And again when another page opens.
+    scrolled.mockClear();
+    await user.click(within(nav).getByRole("link", { name: "Operations console" }));
+    await screen.findByText("home page");
+    expect(scrolled).toHaveBeenCalledWith(256);
+    for (const spy of [top, height, client, scrolled]) spy.mockRestore();
   });
 
   it("opens My account from the account menu, which shows the admin's name and roles", async () => {

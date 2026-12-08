@@ -28,6 +28,8 @@ export type PageEntry = {
   label: MessageKey;
   /** The navigation's icon for the page. */
   icon?: IconName;
+  /** A page below a list: the breadcrumb's last step, after the list. */
+  crumb?: MessageKey;
   /** The contract permission needed to open the page. None means any signed-in admin. */
   permission?: string;
   element: ReactNode;
@@ -44,7 +46,7 @@ export const pages: PageEntry[] = [
   { path: "/users/:id", label: "nav.users", permission: "user:read", element: <UserDetailPage /> },
   { path: "/devices", group: "users", label: "nav.devices", icon: "devices", permission: "device:read", element: <DevicesPage /> },
   { path: "/ips", group: "resources", label: "nav.ips", icon: "globe", permission: "ip:read", element: <IpsPage /> },
-  { path: "/ips/import", label: "nav.ips", permission: "ip:write", element: <IpImportPage /> },
+  { path: "/ips/import", label: "nav.ips", crumb: "ipImport.title", permission: "ip:write", element: <IpImportPage /> },
   { path: "/allocations", group: "resources", label: "nav.allocations", icon: "allocations", permission: "allocation:read", element: <AllocationsPage /> },
   { path: "/nodes", group: "resources", label: "nav.nodes", icon: "nodes", permission: "node:read", element: <NodesPage /> },
   { path: "/panels", group: "resources", label: "nav.panels", icon: "panels", permission: "panel:read", element: <PanelsPage /> },
