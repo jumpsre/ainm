@@ -6,13 +6,22 @@
 // synchronisation release the IP. Nothing is mocked.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { newPassword } from "../lib/accounts.mjs";
 import { freshCode } from "../lib/totp.mjs";
 import { addClient, addInbound, addSharedInbound, legacy, recorded, setClientEnabled, xui } from "../lib/xui.mjs";
 
 const state = JSON.parse(readFileSync(process.env.E2E_STATE, "utf8"));
 const NUMBER = { light: 1, dark: 2, phone: 3 };
+
+/** With E2E_SCREENSHOTS set, saves what the page shows there as <layout>-<name>.png (docs/plan/M3f-plan.md 4.6). */
+async function shoot(page, layout, name) {
+  const dir = process.env.E2E_SCREENSHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${layout}-${name}.png`) });
+}
 
 /** Fails on accessibility problems that axe rates serious or critical. */
 async function scan(page, where) {
@@ -86,6 +95,44 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeHidden();
   }
   await scan(page, "dashboard");
+
+  // ---- The frame (10-ui-ux 4.1.1): where the admin is, and the account menu.
+  const where = page.getByRole("navigation", { name: "Where you are" });
+  await expect(where.getByText("Operations console")).toHaveAttribute("aria-current", "page");
+  await expect(where.getByText("Overview")).toBeVisible();
+  const accountMenu = async () => {
+    // On a phone the account menu is at the foot of the drawer.
+    if (phone) await page.getByRole("button", { name: "Menu" }).click();
+    const frame = phone ? page.getByRole("dialog") : page.locator("aside");
+    const account = frame.getByTestId("current-admin").locator("xpath=ancestor::button[1]");
+    // In view without scrolling: the list scrolls, the account menu stays at the foot.
+    if (!phone) await expect(account).toBeInViewport({ ratio: 1 });
+    await account.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+  };
+  await shoot(page, layout, "console");
+  if (phone) {
+    await page.getByRole("button", { name: "Menu" }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Operations console" })).toHaveAttribute("aria-current", "page");
+    await shoot(page, layout, "drawer");
+    await scan(page, "navigation drawer");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+  } else {
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Operations console" })).toHaveAttribute("aria-current", "page");
+  }
+  await accountMenu();
+  await expect(page.getByRole("menuitem", { name: "My account" })).toBeVisible();
+  await shoot(page, layout, "account-menu");
+  await scan(page, "account menu");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  if (phone) await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Theme: / }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(3);
+  await scan(page, "theme menu");
+  await page.keyboard.press("Escape");
 
   // ---- A node, and a credential on it.
   await open("Nodes");
@@ -445,15 +492,21 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     ["Sign-in log", page.getByRole("table", { name: "Sign-in log" })],
     ["Admins and roles", page.getByRole("table", { name: "Admins and roles" })],
     ["System settings", page.getByLabel("Site name")],
-    ["My account", page.getByRole("table", { name: "Where you are signed in" })],
   ]) {
     await open(name);
     await expect(landmark).toBeVisible();
     await scan(page, name);
   }
+  // My account is in the account menu.
+  await accountMenu();
+  await page.getByRole("menuitem", { name: "My account" }).click();
+  await expect(page.getByRole("heading", { name: "My account", level: 1 })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Where you are signed in" })).toBeVisible();
+  await scan(page, "My account");
 
-  // ---- Sign out: the console is closed again.
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // ---- Sign out, from the account menu: the console is closed again.
+  await accountMenu();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect((await page.request.get("/admin/v1/auth/me")).status()).toBe(401);
 });

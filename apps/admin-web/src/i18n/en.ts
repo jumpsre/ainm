@@ -1,6 +1,8 @@
 // English is the source language: its keys define what every language must have.
 export const en = {
   "app.name": "AI Network Manager",
+  "app.subtitle": "Admin console",
+  "nav.breadcrumb": "Where you are",
   "common.cancel": "Cancel",
   "common.close": "Close",
   "common.save": "Save",

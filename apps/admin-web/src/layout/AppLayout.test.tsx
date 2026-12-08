@@ -8,12 +8,15 @@ import type { PageEntry } from "../pages/registry";
 import { renderWithApp } from "../test/render";
 import { fakeServer, session } from "../test/server";
 import { useThemeStore } from "../theme/theme";
-import { visibleNav } from "./AppLayout";
+import { locate, visibleNav } from "./AppLayout";
 
 const pages: PageEntry[] = [
   { path: "/", group: "overview", label: "nav.dashboard", element: <p>home page</p> },
   { path: "/users", group: "users", label: "nav.group.users", permission: "user:read", element: <p>users page</p> },
   { path: "/audit", group: "system", label: "nav.group.system", permission: "audit:read", element: <p>audit page</p> },
+  { path: "/devices", group: "users", label: "nav.devices", icon: "devices", permission: "device:read", element: <p>devices page</p> },
+  { path: "/devices/:id", label: "nav.devices", permission: "device:read", element: <p>device detail</p> },
+  { path: "/account", label: "nav.account", element: <p>account page</p> },
 ];
 
 function renderAt(path: string, permissions: string[]) {
@@ -68,29 +71,138 @@ describe("navigation", () => {
   });
 });
 
+describe("the frame", () => {
+  it("shows the hierarchy: brand, group headings, icons and the current page", async () => {
+    renderAt("/devices", ["user:read", "device:read"]);
+    const nav = (await screen.findAllByRole("navigation", { name: "Main navigation" }))[0]!;
+    expect(screen.getByText("Admin console")).toBeInTheDocument();
+    expect(within(nav).getByText("Overview")).toBeInTheDocument();
+    const current = within(nav).getByRole("link", { name: "Devices" });
+    expect(current).toHaveAttribute("aria-current", "page");
+    expect(current.querySelector("svg")).not.toBeNull();
+    expect(within(current).getByTestId("nav-indicator")).toBeInTheDocument();
+    expect(within(nav).getAllByTestId("nav-indicator")).toHaveLength(1);
+    expect(within(nav).getByRole("link", { name: "Operations console" })).not.toHaveAttribute("aria-current");
+    // My account is in the account menu, not in the navigation.
+    expect(within(nav).queryByRole("link", { name: "My account" })).not.toBeInTheDocument();
+  });
+
+  it("says where the admin is in the breadcrumb, a detail page under its list's group", async () => {
+    expect(locate(pages, "/devices/7")).toEqual({ group: "users", label: "nav.devices" });
+    expect(locate(pages, "/account")).toEqual({ group: undefined, label: "nav.account" });
+    expect(locate(pages, "/nowhere")).toBeNull();
+    renderAt("/devices/7", ["device:read"]);
+    const crumbs = await screen.findByRole("navigation", { name: "Where you are" });
+    expect(within(crumbs).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Users", "Devices"]);
+    expect(within(crumbs).getByText("Devices")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens My account from the account menu, which shows the admin's name and roles", async () => {
+    const user = userEvent.setup();
+    renderAt("/", []);
+    const account = (await screen.findByTestId("current-admin")).closest("button")!;
+    expect(account).toHaveAttribute("aria-haspopup", "menu");
+    expect(account).toHaveAttribute("aria-expanded", "false");
+    expect(account).toHaveTextContent("Test Admin");
+    expect(account).toHaveTextContent("Read-only auditor");
+    await user.click(account);
+    expect(account).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+    // The menu is named by its button.
+    expect(menu).toHaveAccessibleName(/Test Admin/);
+    await user.click(within(menu).getByRole("menuitem", { name: "My account" }));
+    expect(await screen.findByText("account page")).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(account).toHaveFocus();
+    // Tab closes the menu and leaves focus on its button.
+    await user.click(account);
+    await user.tab();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(account).toHaveFocus();
+  });
+
+  it("works a menu from the keyboard and gives focus back to its button", async () => {
+    const user = userEvent.setup();
+    renderAt("/", []);
+    const button = await screen.findByRole("button", { name: "Theme: System" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    // The chosen item has focus first.
+    expect(screen.getByRole("menuitemradio", { name: "System" })).toHaveFocus();
+    expect(screen.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitemradio", { name: "Light" })).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(screen.getByRole("menuitemradio", { name: "System" })).toHaveFocus();
+    await user.keyboard("{End}{Enter}");
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    const dark = screen.getByRole("button", { name: "Theme: Dark" });
+    expect(dark).toHaveFocus();
+    // Escape closes without choosing; a click outside closes too.
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(dark).toHaveFocus();
+    await user.click(dark);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.click(screen.getByText("home page"));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+  });
+
+  it("closes only the menu, not the drawer, on Escape", async () => {
+    const user = userEvent.setup();
+    renderAt("/", []);
+    await user.click(await screen.findByRole("button", { name: "Menu" }));
+    const drawer = screen.getByRole("dialog", { name: "AI Network Manager" });
+    await user.click(within(drawer).getByTestId("current-admin").closest("button")!);
+    expect(within(drawer).getByRole("menu")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(within(drawer).queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "AI Network Manager" })).toBeInTheDocument();
+  });
+});
+
 describe("preferences", () => {
   it("switches the language of the whole console", async () => {
     const user = userEvent.setup();
     renderAt("/", []);
-    await user.selectOptions(await screen.findByLabelText("Language"), "zh");
-    expect(screen.getByRole("button", { name: "退出登录" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Language: English" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "简体中文" }));
+    expect(screen.getAllByRole("navigation", { name: "主导航" }).length).toBeGreaterThan(0);
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(localStorage.getItem("anm.lang")).toBe("zh");
-    await user.selectOptions(screen.getByLabelText("语言"), "en");
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    await user.click(screen.getByTestId("current-admin").closest("button")!);
+    expect(screen.getByRole("menuitem", { name: "退出登录" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "语言: 简体中文" }));
+    expect(screen.getByRole("menuitemradio", { name: "简体中文" })).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("menuitemradio", { name: "English" }));
+    expect(screen.getByRole("button", { name: "Language: English" })).toBeInTheDocument();
+    await user.click(screen.getByTestId("current-admin").closest("button")!);
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });
 
   it("applies the chosen theme to the document and remembers it", async () => {
     const user = userEvent.setup();
     renderAt("/", []);
-    const select = await screen.findByLabelText("Theme");
+    const choose = async (from: string, to: string) => {
+      await user.click(screen.getByRole("button", { name: `Theme: ${from}` }));
+      await user.click(screen.getByRole("menuitemradio", { name: to }));
+    };
+    await screen.findByRole("button", { name: "Theme: System" });
     expect(document.documentElement).not.toHaveAttribute("data-theme");
-    await user.selectOptions(select, "dark");
+    await choose("System", "Dark");
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
     expect(localStorage.getItem("anm.theme")).toBe("dark");
-    await user.selectOptions(select, "light");
+    await choose("Dark", "Light");
     expect(document.documentElement).toHaveAttribute("data-theme", "light");
-    await user.selectOptions(select, "system");
+    await choose("Light", "System");
     expect(document.documentElement).not.toHaveAttribute("data-theme");
     expect(localStorage.getItem("anm.theme")).toBeNull();
   });

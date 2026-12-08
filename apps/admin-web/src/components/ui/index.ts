@@ -5,6 +5,7 @@ export { ConfirmDialog, Dialog, Drawer } from "./Dialog";
 export { RadioGroup, SelectField, Switch, TextAreaField, TextField } from "./Field";
 export { SECRET_VISIBLE_MS, SecretField } from "./SecretField";
 export { EmptyState, ErrorState, ForbiddenState, Skeleton } from "./States";
+export { Menu, type MenuItem } from "./Menu";
 export { Pagination, Table, type Column } from "./Table";
 export { Toaster, useToastStore } from "./Toast";
 export { cn } from "./cn";

@@ -18,6 +18,12 @@ async function expectConsole() {
   expect(await screen.findByTestId("current-admin")).toHaveTextContent("Test Admin");
 }
 
+/** Signs out the way a person does: from the account menu at the foot of the navigation. */
+async function signOut(user: ReturnType<typeof userEvent.setup>) {
+  await user.click((await screen.findByTestId("current-admin")).closest("button")!);
+  await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+}
+
 const anonymous = { "GET /auth/me": () => apiError("UNAUTHENTICATED", 401) };
 
 async function enterPassword(user: ReturnType<typeof userEvent.setup>) {
@@ -161,7 +167,7 @@ describe("signing in", () => {
     });
     const user = userEvent.setup();
     renderConsole();
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await signOut(user);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument());
     const logout = server.calls.find((c) => c.key === "POST /auth/logout");
     expect(logout?.headers.get("X-CSRF-Token")).toBe("csrf-abc");
@@ -175,7 +181,7 @@ describe("signing in", () => {
     });
     const user = userEvent.setup();
     renderConsole();
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await signOut(user);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not sign out. You are still signed in; try again.");
     expect(useAuthStore.getState().status).toBe("authenticated");
     expect(screen.getByTestId("current-admin")).toHaveTextContent("Test Admin");
@@ -259,7 +265,7 @@ describe("signing in", () => {
     });
     const user = userEvent.setup();
     renderConsole();
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await signOut(user);
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByText("Could not sign out. You are still signed in; try again.")).not.toBeInTheDocument();
   });

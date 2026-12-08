@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const zh: Record<MessageKey, string> = {
   "app.name": "AI Network Manager",
+  "app.subtitle": "管理后台",
+  "nav.breadcrumb": "当前位置",
   "common.cancel": "取消",
   "common.close": "关闭",
   "common.save": "保存",
