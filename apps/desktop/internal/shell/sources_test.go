@@ -11,9 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/jumpsre/ainm/apps/desktop/port"
 )
 
 // The pinned kernel hashes are those of docs/plan/M3d-plan.md section 4.1,
@@ -41,6 +44,25 @@ func TestKernelHashes(t *testing.T) {
 	}
 }
 
+// The release build's server is that of docs/plan/M3e-plan.md section 2.1.
+func TestReleaseServer(t *testing.T) {
+	plan, err := os.ReadFile("../../../../docs/plan/M3e-plan.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(name string) string {
+		m := regexp.MustCompile("\\| " + regexp.QuoteMeta(name) + " \\| `([^`]+)` \\|").FindStringSubmatch(string(plan))
+		if m == nil {
+			t.Fatalf("no %s in the plan", name)
+		}
+		return m[1]
+	}
+	want := port.ServerDefaults{BaseURL: row("地址"), Keys: []port.ServerKey{{KID: row("KID"), PublicKey: row("公钥"), Fingerprint: row("指纹（公钥 SHA-256）")}}}
+	if !reflect.DeepEqual(releaseServer, want) || !reflect.DeepEqual(BuiltinServer, want) {
+		t.Errorf("built in %+v, the plan says %+v", BuiltinServer, want)
+	}
+}
+
 // Release builds have none of the test builds' variables (4.2) and no
 // automation plugin; e2e builds have the plugin.
 func TestReleaseBuild(t *testing.T) {
@@ -61,9 +83,14 @@ func TestReleaseBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"AINM_DATA_DIR", "AINM_SECRET_SERVICE", "AINM_KERNEL", "AINM_EXPORT_PATH", "MYGO_AUTOMATION"} {
+	for _, v := range []string{"AINM_DATA_DIR", "AINM_SECRET_SERVICE", "AINM_KERNEL", "AINM_EXPORT_PATH", "MYGO_AUTOMATION", "ainm.invalid", "placeholder-2026-12"} {
 		if bytes.Contains(data, []byte(v)) {
 			t.Errorf("the release program contains %s", v)
+		}
+	}
+	for _, v := range []string{releaseServer.BaseURL, releaseServer.Keys[0].KID, releaseServer.Keys[0].PublicKey} {
+		if !bytes.Contains(data, []byte(v)) {
+			t.Errorf("the release program does not contain %s", v)
 		}
 	}
 	deps := func(tags ...string) string {

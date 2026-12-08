@@ -2,11 +2,15 @@ package shell
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -102,10 +106,28 @@ func TestManifest(t *testing.T) {
 	}
 }
 
+// Release builds have the real server, test builds the placeholder
+// (docs/plan/M3e-plan.md section 2.2); each key's fingerprint is the SHA-256
+// of its raw public key.
 func TestBuiltinServer(t *testing.T) {
-	k := BuiltinServer.Keys[0]
-	if BuiltinServer.BaseURL != "https://ainm.invalid" || len(k.Fingerprint) != 64 || k.PublicKey == "" {
-		t.Errorf("%+v", BuiltinServer)
+	release := overrides.server(port.ServerDefaults{}).BaseURL == ""
+	switch {
+	case release && !reflect.DeepEqual(BuiltinServer, releaseServer):
+		t.Errorf("release build: %+v", BuiltinServer)
+	case !release && (BuiltinServer.BaseURL != "https://ainm.invalid" || len(BuiltinServer.Keys) != 1 || BuiltinServer.Keys[0].KID != "placeholder-2026-12"):
+		t.Errorf("test build: %+v", BuiltinServer)
+	}
+	if releaseServer.BaseURL != "https://ainm-client-api.aihubfun.com" || len(releaseServer.Keys) != 1 {
+		t.Errorf("%+v", releaseServer)
+	}
+	for _, s := range []port.ServerDefaults{releaseServer, BuiltinServer} {
+		for _, k := range s.Keys {
+			raw, err := base64.RawURLEncoding.Strict().DecodeString(k.PublicKey)
+			sum := sha256.Sum256(raw)
+			if err != nil || len(raw) != 32 || hex.EncodeToString(sum[:]) != k.Fingerprint {
+				t.Errorf("%s: %v, %d bytes, fingerprint %s", k.KID, err, len(raw), k.Fingerprint)
+			}
+		}
 	}
 	o := coreOptions(t.TempDir(), "/k", nil, true)
 	if !o.ManageSystemProxy || o.Device.Name == "" || o.Device.ClientVersion != Version || o.Kernel.SHA256 != KernelHash() {

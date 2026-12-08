@@ -14,7 +14,7 @@ import (
 )
 
 // Version is the client's version; mygo.json carries the same (tested).
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 // AppName and Identifier are the program's name and identifier
 // (mygo.json). Identifier is also the credential store's service.
@@ -103,16 +103,19 @@ func kernelPath(resources string) string {
 	return filepath.Join(resources, "bin", kernelName())
 }
 
-// BuiltinServer is the built-in server until the real one is given before
-// release (M3 decision 12): a reserved name that answers nothing, and a
-// placeholder key whose private half was discarded when it was made
-// (VERIFICATION.md).
-var BuiltinServer = port.ServerDefaults{
-	BaseURL: "https://ainm.invalid",
+// BuiltinServer is the built-in server: the real one in release builds,
+// a placeholder in test builds (overrides, M3 decision 12), so that no test
+// program can reach the real server.
+var BuiltinServer = overrides.server(releaseServer)
+
+// releaseServer is the real server and its signing key, as the product
+// manager confirmed them (docs/plan/M3e-plan.md section 2.1).
+var releaseServer = port.ServerDefaults{
+	BaseURL: "https://ainm-client-api.aihubfun.com",
 	Keys: []port.ServerKey{{
-		KID:         "placeholder-2026-12",
-		PublicKey:   "uhM12U_KYapwhI0f7Uxuaa-eEdvbx-J80eUMUMa0Q0k",
-		Fingerprint: "5e816aad76dd5fd2e9c85f0f3f873494159f1c91969813a440d373c316567034",
+		KID:         "54446a2a-621b-4848-ae57-10d8e30f5984",
+		PublicKey:   "GrIKeixmgEjiEQIX-fLS2kigtsahXchSHwt8j7wTq0s",
+		Fingerprint: "3dbb247532a5c361e580f502ddab6be1006a1aaea5a0fb2953d98ec5f130e97b",
 	}},
 }
 

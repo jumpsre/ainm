@@ -67,10 +67,26 @@ belongs to the signing and notarization pipeline, which is not built yet.
 
 ## The built-in server
 
-Until the real server is given before release (M3 decision 12), the
-program's built-in server is `https://ainm.invalid` (a reserved name that
-answers nothing) with one placeholder signing key, `placeholder-2026-12`.
-The key pair was generated on 2026-12-06 and its private half was dropped
-in the same step, never written anywhere, so nothing can sign for it. The
-end-to-end test changes the server under 高级选项 and confirms the stack's
-keys, as a user would.
+Each build has its own (docs/plan/M3e-plan.md section 2):
+
+- **Release builds** (no `desktop` or `e2e` tag; what CI packages) have the
+  real server, `https://ainm-client-api.aihubfun.com`, with the server's
+  Ed25519 signing key `54446a2a-621b-4848-ae57-10d8e30f5984` (fingerprint
+  `3dbb2475…f130e97b`). The product manager compared that fingerprint with
+  the one the admin console shows on 2026-12-08.
+- **Test builds** (`desktop` or `e2e`) keep `https://ainm.invalid` (a
+  reserved name that answers nothing) with one placeholder signing key,
+  `placeholder-2026-12`, so that no test program can reach the real server
+  (M3 decision 12). The key pair was generated on 2026-12-06 and its private
+  half was dropped in the same step, never written anywhere, so nothing can
+  sign for it. The placeholder is in `overrides_on.go`, which release builds
+  do not compile. The end-to-end test changes the server under 高级选项 and
+  confirms the stack's keys, as a user would.
+
+| What | Test |
+|---|---|
+| Each build's built-in server; every key's fingerprint is the SHA-256 of its public key (strict base64url) | `TestBuiltinServer` (both builds) |
+| The release server equals the plan's table | `TestReleaseServer` |
+| The release program contains the real server and key, and neither `ainm.invalid` nor `placeholder-2026-12` | `TestReleaseBuild` |
+
+The startup self-check reaches no server in either build.
