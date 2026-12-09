@@ -1,6 +1,6 @@
 {
-  "feature": "M3g",
-  "requirements": "M3g 按已确认的 docs/plan/M3g-plan.md（产品经理 2026-12-08 批准，D-015）与 docs/design/10-ui-ux.md 第 4.1.1、4.2.1 节：管理后台体验修整第一批——侧栏间距修订使超级管理员在 1440×900 放下全部菜单、当前项滚入可视区、手机抽屉品牌区/单独滚动列表/固定账号卡片、账号菜单与卡片同宽；Menu 扩展（尺寸、危险项、aria-disabled 禁用项带可见原因、分隔线、portal 固定定位）；表格表头与 nowrap 列不换行；RowActions（桌面超过 2 个平铺 1 个其余进更多，手机全部进操作菜单，危险操作样式）；同步记录以说明文字代替禁用按钮；登录原因 loginLogs.reason.* 翻译、重置密码与双因素验证改名、英文数量句改写；手机顶栏图标按钮与单行面包屑、详情页三级面包屑。不改接口、契约、后端、权限逻辑与客户端，不新增依赖。",
+  "feature": "M3h",
+  "requirements": "M3h 按已确认的 docs/plan/M3h-plan.md（产品经理 2026-12-09 批准，D-016）与 docs/design/10-ui-ux.md 第 2.4.1、2.5、2.6、4.2.0、4.2.1、4.2.3、4.3、4.5 节：管理后台工作区修整——页面骨架（PageHeader description/meta/back 插槽与 44px 标题行、内容 1600px 与表单 672px 限宽、分区标题在卡片内、去掉返回文字链接）；表格列类型 kind（primary/id/count/status/datetime/actions）、手机边距与换行、空值显示—、日志时间到秒；手机每表最多 3 列含操作与结果列且不横向滚动、操作按钮只显示图标；IP 分配待上游禁用行用 RowActions；同步记录只读标记；3x-ui 面板完整权限提示去重、状态列与同步列分开；SecretField 单行图标按钮；审计操作人与短 ID；statusTones 唯一映射与停用/禁用术语；Callout 组件与控制台跳转 /allocations?status=revoking；表单单位后缀、数字字段宽度与尚无修改提示；自绘文件选择；用户详情危险操作收进更多。不改接口、契约、后端、权限逻辑与客户端，不新增依赖。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -74,6 +74,7 @@
     "docs/m3d1/report.md",
     "docs/m3e/report.md",
     "docs/m3f/report.md",
+    "docs/m3g/report.md",
     "docs/plan/12-milestones.md",
     "docs/plan/13-division-of-work.md",
     "docs/plan/14-cicd.md",
@@ -99,6 +100,7 @@
     "docs/plan/M3e-plan.md",
     "docs/plan/M3f-plan.md",
     "docs/plan/M3g-plan.md",
+    "docs/plan/M3h-plan.md",
     "docs/plan/REVIEW-STANDARD.md",
     "docs/prd/01-PRD.md",
     "docs/prd/02-feature-priorities.md",
@@ -109,7 +111,7 @@
   ],
   "tasks": [
     {
-      "id": "M3g-FE",
+      "id": "M3h-FE",
       "owner": "claude",
       "depends": [],
       "paths": [
@@ -118,19 +120,19 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3g-plan.md",
+        "docs/plan/M3h-plan.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
         "packages/contracts/openapi/admin-v1.yaml",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3g-plan.md 第 2 节与 docs/design/10-ui-ux.md 第 4.1.1、4.2.1 节修整 apps/admin-web：2.1 侧栏间距（分组 16px、标题下 4px、项间 0、项高 40px）、当前项通过设置列表容器 scrollTop 滚入可视区、手机抽屉（Dialog 的 side 形态面板不滚动、内容区 flex-1 min-h-0，品牌区含关闭按钮，对话框名称仍为 AI Network Manager）、账号菜单与卡片同宽；2.2 Menu 扩展（触发按钮尺寸、危险项、aria-disabled 禁用项与 aria-describedby 可见原因且相同原因只显示一次、role=separator 分隔线被方向键跳过、portal 到 body 的 fixed 定位与向上展开、外部点击判断含 portal）；2.3 表头 whitespace-nowrap、Column.nowrap、RowActions（label/name/danger/disabledReason/onSelect；桌面超过 2 个平铺第一个其余进更多，手机 md:hidden 的操作菜单；表格按钮桌面 32px；危险操作低强调样式；每行触发按钮唯一无障碍名称；新增更多与菜单图标）按计划表应用到各页，3x-ui 面板同步列 items-start；2.4 同步来源的节点与凭据以说明文字代替禁用按钮并处理 nodes.synced/credentials.synced 键；2.5 loginLogs.reason.<代码> 六个代码中英文、重置密码与双因素验证三个键、英文数值占位符句子改写；2.6 手机顶栏（图标按钮、不换行 56px、只显示最后一级）、桌面面包屑不收缩、用户详情与批量导入三级面包屑（名称未知时两级，id 变化时清空）。更新单元测试与 tests/e2e/web/console.spec.mjs 以满足第 4 节（只调整定位方式不删断言；同步记录断言按 2.4 改写；E2E_SCREENSHOTS 时按第 3 节的位置调用 shoot()）。只用设计令牌与合约允许的刻度，类名不写任意值；需突破约束时停止报告。",
+      "objective": "按 docs/plan/M3h-plan.md 第 2 节与 docs/design/10-ui-ux.md 第 2.4.1、2.5、2.6、4.2.0、4.2.1、4.2.3、4.3、4.5 节修整 apps/admin-web 工作区：2.1 PageHeader（min-h-11、description、meta、手机 back 链接）、styles.css 独立 @theme 的 --container-page 与 max-w-page、分区标题在卡片内（Table 的可见 title）、去掉返回文字链接（用户详情错误状态保留）；2.2 Column.kind 与 Table 样式（px-2 md:px-4、md:min-w-44、wrap-anywhere、count 右对齐、status/datetime 仅桌面不换行、actions 行 md:h-14、Badge md:whitespace-nowrap）、空值—、formatDateTime 精确到秒与 <time>、按宽度预算表为各页加 from 并改用 kind、手机操作按钮只显示图标 44×44、IP 分配待上游禁用行改用 RowActions 与 confirmUpstream(.of) 改名、同步记录只读标记（common.readOnly 与 common.syncedNote 描述）、3x-ui 面板完整权限 Callout 与状态列/同步列分开/立即同步规则、SecretField 单行图标按钮、审计操作人 sync 与短 ID；2.3 lib/statusTones.ts 唯一映射与术语、credentials.upstream.disabled 英文；2.4 Callout 组件、控制台提示改用 allocations.waiting.* 并带权限受控的跳转、IP 分配读写 ?status=；2.5 Field 的 suffix 与 width=number、单位键、尚无修改提示、表单限宽与按钮左对齐；2.6 自绘文件选择；2.7 用户详情页头只平铺编辑（停用时加启用），重置密码、强制下线、停用进更多菜单。更新单元测试、合约与无障碍测试和 tests/e2e/web/console.spec.mjs 以满足第 4 节（只调整定位方式与改名文案，不删断言；第 2 节点名的测试按所写方式改写；E2E_SCREENSHOTS 时按第 3 节位置调用 shoot() 并另拍中文截图）。只用设计令牌与合约允许的刻度，类名不写任意值，不改 theme.generated.css；需突破约束时停止报告。",
       "acceptance": [
-        "4.1 侧栏：1440×900 浅色深色下系统设置与账号按钮完全在视口内，1440×600 下系统设置页当前项可见，手机抽屉账号按钮在视口内且名称不变，账号菜单与卡片同宽（端到端）；当前项滚动位置被设置（单元测试）",
-        "4.2 Menu 禁用项、相同原因只显示一次、分隔线、危险项、portal 外部点击的单元测试；表头与 nowrap 列类名；RowActions 平铺与收纳规则及 md 显隐类；所有行操作 name 包含 label 且最低数量不降；端到端 IP 资源池按钮同一水平线、最后一行更多菜单完整可见、手机经操作菜单完成编辑",
-        "4.3 同步来源节点与凭据无编辑停用删除按钮并显示说明，手工记录不受影响；4.4 六个登录原因翻译、改名三个键、英文无数值占位符紧跟复数名词、语言包键一致且无无用文案",
-        "4.5 三级面包屑与名称未知时两级、切换用户不残留、手机按钮无障碍名称不变（单元测试），手机顶栏 56px、名称单行、IP 资源池名称不截断（端到端）；4.6 既有测试继续通过、axe 含打开的更多菜单无严重或致命问题、控制台无横向滚动、危险色在 surface-2 上对比度达 4.5:1",
+        "4.1 PageHeader 插槽与 back 链接、返回文字链接移除且错误状态保留、分区标题在卡片内（单元测试）；用户管理、设备管理、系统设置 h1 顶部位置相同，系统设置表单宽度不超过 672px（端到端）",
+        "4.2 列类型类名、空值—、日志时间到秒、只读标记与描述、面板提示一次与状态列和立即同步规则、SecretField、审计 sync 与短 ID、IP 分配 RowActions（单元测试）；手机 390×844 下 11 个列表页表格区域 scrollWidth<=clientWidth 且分配操作按钮与登录结果在视口内，桌面分配按钮高度不超过 33px 且同一水平线，凭据掩码与查看按钮同一水平线（端到端）",
+        "4.3 statusTones 与 2.4.1 一致、停用为 neutral、凭据上游已禁用按是否分配取色（单元测试），中文 *.status.* 与 panels.status.* 不含禁用（合约测试）；4.4 Callout role 与图标、控制台使用 allocations.waiting.*、链接与权限、?status= 读写（单元测试），控制台提示链接到筛选好的 IP 分配页再清除筛选后继续原流程（端到端）",
+        "4.5 单位后缀、数字字段宽度、尚无修改提示、文件选择（单元测试）与文件预检（端到端）；4.6 用户详情页头只平铺编辑、三项危险操作在更多菜单中、只读角色禁用带原因、原流程从菜单执行（单元测试）与菜单结构和 axe（端到端）；4.7 既有测试继续通过不删断言、axe 无严重或致命问题、无横向滚动、名称包含可见文字最低数量不降、Callout danger 底对比度 4.5:1、语言包无无用文案",
         "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 在 light、dark、phone 三种布局通过"
       ],
       "checks": [
@@ -175,37 +177,37 @@
       ]
     },
     {
-      "id": "M3g-RP",
+      "id": "M3h-RP",
       "owner": "claude",
       "depends": [
-        "M3g-FE"
+        "M3h-FE"
       ],
       "paths": [
-        "docs/m3g"
+        "docs/m3h"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3g-plan.md",
+        "docs/plan/M3h-plan.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
         "packages/contracts/openapi/admin-v1.yaml",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "编写 docs/m3g/report.md，并在 docs/m3g/screenshots/ 放入修整前（M3f 版本）与修整后（真实端到端运行 E2E_SCREENSHOTS）的对照截图，位置按 docs/plan/M3g-plan.md 第 3 节：逐条对照第 4 节验收条件给出依据（CI 与部署在写作时如实标为未验证）；记录与设计的偏差和遗留；未验证项按 REVIEW-STANDARD 分类；不夸大。",
+      "objective": "编写 docs/m3h/report.md，并在 docs/m3h/screenshots/ 放入修整后（真实端到端运行 E2E_SCREENSHOTS，中英文）截图，与计划提交时已放入的修整前截图 before-*（05f1efe）对照，位置按 docs/plan/M3h-plan.md 第 3 节；截图平铺在 screenshots/ 下，不建子目录：逐条对照第 4 节验收条件给出依据（CI 与部署在写作时如实标为未验证）；记录与设计的偏差（包括手机宽度预算中减为 2 列的页面）和遗留；未验证项按 REVIEW-STANDARD 分类；不夸大。",
       "acceptance": [
-        "报告逐条对照第 4 节验收条件并给出依据，附修整前后对照截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
+        "报告逐条对照第 4 节验收条件并给出依据，附修整前后中英文对照截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
       ],
       "checks": [
         [
           "test",
           "-s",
-          "docs/m3g/report.md"
+          "docs/m3h/report.md"
         ],
         [
           "bash",
           "-c",
-          "ls docs/m3g/screenshots/*.png | wc -l | grep -qv '^0$'"
+          "ls docs/m3h/screenshots/after-*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
