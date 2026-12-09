@@ -1,6 +1,7 @@
 import type { Schemas } from "../../api/client";
-import { Badge, type Tone } from "../../components/ui";
+import { Badge } from "../../components/ui";
 import { useT, type MessageKey } from "../../i18n";
+import { ipTones } from "../../lib/statusTones";
 
 export type Ip = Schemas["Ip"];
 export type IpStatus = Schemas["IpStatus"];
@@ -11,19 +12,9 @@ export const IP_STATUSES: IpStatus[] = ["pending_check", "available", "allocated
 export const ADMIN_IP_STATUSES = ["pending_check", "available", "maintenance", "abnormal", "disabled"] as const;
 export const IP_TYPES: IpType[] = ["residential", "datacenter", "mobile", "other"];
 
-const tones: Record<IpStatus, Tone> = {
-  pending_check: "neutral",
-  available: "success",
-  allocated: "primary",
-  maintenance: "neutral",
-  abnormal: "danger",
-  disabled: "neutral",
-  expired: "warning",
-};
-
 export function IpStatusBadge({ status }: { status: IpStatus }) {
   const t = useT();
-  return <Badge tone={tones[status]}>{t(`ip.status.${status}` as MessageKey)}</Badge>;
+  return <Badge tone={ipTones[status]}>{t(`ip.status.${status}` as MessageKey)}</Badge>;
 }
 
 /** Where an IP is, as far as the admin wrote it down. */

@@ -39,7 +39,9 @@ describe("RowActions (10-ui-ux 4.2.1)", () => {
     const user = userEvent.setup();
     render(<RowActions subject="192.0.2.1" actions={[act("Edit"), act("Delete", { danger: true })]} />);
     const all = screen.getByRole("button", { name: "Actions: 192.0.2.1" });
-    expect(all).toHaveTextContent("Actions");
+    // Only the icon is shown, in a 44px square: the row's width is left to its content.
+    expect(all).toHaveTextContent("");
+    expect(all).toHaveClass("min-h-11", "min-w-11");
     expect(all.parentElement).toHaveClass("md:hidden");
     await user.click(all);
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit", "Delete"]);
@@ -58,8 +60,10 @@ describe("RowActions (10-ui-ux 4.2.1)", () => {
 });
 
 describe("SyncedNote", () => {
-  it("says where a synchronised record is changed, and may wrap in a column that does not", () => {
+  it("says Read-only, and where the record is changed as its description and tooltip", () => {
     render(<SyncedNote />);
-    expect(screen.getByText("Synced from 3x-ui; change it in the panel")).toHaveClass("whitespace-normal");
+    const note = screen.getByText("Read-only");
+    expect(note).toHaveAccessibleDescription("Synced from 3x-ui; change it in the panel");
+    expect(note.parentElement).toHaveAttribute("title", "Synced from 3x-ui; change it in the panel");
   });
 });

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Button, Menu, type MenuItem } from "../ui";
 import { useT } from "../../i18n";
 import { Icon } from "../../layout/icons";
@@ -27,7 +28,8 @@ function menuItems(actions: RowAction[]): MenuItem[] {
 /**
  * The actions of one table row (docs/design/10-ui-ux.md 4.2.1). From the md
  * width up: up to two side by side; with more, the first one and a "More"
- * menu. Below it, on a phone, all of them in one "Actions" menu.
+ * menu. Below it, on a phone, all of them in one "Actions" menu behind a
+ * 44px icon button.
  */
 export function RowActions({ actions, subject }: { actions: RowAction[]; subject: string }) {
   const t = useT();
@@ -56,24 +58,27 @@ export function RowActions({ actions, subject }: { actions: RowAction[]; subject
           />
         ) : null}
       </div>
-      <Menu
-        className="md:hidden"
-        size="table"
-        label={t("common.actions.of", { subject })}
-        trigger={
-          <>
-            <Icon name="more" size={16} />
-            {t("common.actions")}
-          </>
-        }
-        items={menuItems(actions)}
-      />
+      {/* On a phone the button is only the icon, to leave the row's width to its content. Its name says what it is. */}
+      <Menu className="md:hidden" size="icon" label={t("common.actions.of", { subject })} trigger={<Icon name="more" />} items={menuItems(actions)} />
     </div>
   );
 }
 
-/** In place of the actions of a record that comes from a 3x-ui panel: it is changed there, not here. */
+/**
+ * In place of the actions of a record that comes from a 3x-ui panel: it is
+ * changed there, not here. The row says "Read-only"; why, and where to change
+ * it, is its description and tooltip, and the page says it once above.
+ */
 export function SyncedNote() {
   const t = useT();
-  return <span className="block max-w-48 text-xs whitespace-normal text-(--color-fg-muted)">{t("common.syncedNote")}</span>;
+  const id = useId();
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-(--color-fg-muted)" title={t("common.syncedNote")}>
+      <Icon name="lock" size={14} />
+      <span aria-describedby={id}>{t("common.readOnly")}</span>
+      <span id={id} className="sr-only">
+        {t("common.syncedNote")}
+      </span>
+    </span>
+  );
 }

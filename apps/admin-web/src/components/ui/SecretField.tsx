@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../../api/errors";
 import { useT } from "../../i18n";
 import { Cancelled } from "../../lib/cancelled";
+import { Icon } from "../../layout/icons";
 import { Button } from "./Button";
 
 export const SECRET_VISIBLE_MS = 30_000;
@@ -48,30 +49,33 @@ export function SecretField({ onReveal, canReveal }: { onReveal: () => Promise<s
     }
   };
 
+  // One line: the mask or the clear text, then icon buttons named for what they do. Only the clear text may wrap.
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      {secret === null ? (
-        <span aria-label={t("secret.masked")} className="font-mono tracking-widest">
-          ••••••••
-        </span>
-      ) : (
-        <code className="rounded-sm bg-(--color-surface-2) px-2 py-1 font-mono text-xs break-all">{secret}</code>
-      )}
-      {secret === null && canReveal ? (
-        <Button variant="ghost" onClick={() => void reveal()} disabled={busy} aria-description={t("secret.revealNotice")}>
-          {t("secret.reveal")}
-        </Button>
-      ) : null}
-      {secret !== null ? (
-        <>
-          <Button variant="ghost" onClick={() => void copy()}>
-            {copied ? t("common.copied") : t("common.copy")}
+    <span className="inline-flex max-w-full flex-col gap-1">
+      <span className="inline-flex max-w-full items-center gap-1">
+        {secret === null ? (
+          <span aria-label={t("secret.masked")} className="font-mono tracking-widest whitespace-nowrap">
+            ••••••••
+          </span>
+        ) : (
+          <code className="min-w-0 rounded-sm bg-(--color-surface-2) px-2 py-1 font-mono text-xs break-all">{secret}</code>
+        )}
+        {secret === null && canReveal ? (
+          <Button variant="ghost" size="table" className="shrink-0" onClick={() => void reveal()} disabled={busy} aria-label={t("secret.reveal")} aria-description={t("secret.revealNotice")} title={t("secret.reveal")}>
+            <Icon name="eye" size={16} />
           </Button>
-          <Button variant="ghost" onClick={() => setSecret(null)}>
-            {t("common.hide")}
-          </Button>
-        </>
-      ) : null}
+        ) : null}
+        {secret !== null ? (
+          <>
+            <Button variant="ghost" size="table" className="shrink-0" onClick={() => void copy()} aria-label={copied ? t("common.copied") : t("common.copy")} title={copied ? t("common.copied") : t("common.copy")}>
+              <Icon name="copy" size={16} />
+            </Button>
+            <Button variant="ghost" size="table" className="shrink-0" onClick={() => setSecret(null)} aria-label={t("common.hide")} title={t("common.hide")}>
+              <Icon name="eyeOff" size={16} />
+            </Button>
+          </>
+        ) : null}
+      </span>
       {error ? (
         <span role="alert" className="text-xs text-(--color-danger)">
           {error}

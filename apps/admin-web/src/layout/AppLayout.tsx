@@ -265,7 +265,9 @@ export function AppLayout({ pages, children }: { pages: PageEntry[]; children: R
           <Breadcrumb pages={pages} />
           <Preferences />
         </header>
-        <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-4 md:p-6">
+          <div className="max-w-page">{children}</div>
+        </main>
       </div>
 
       <Drawer fill open={drawer} title={t("app.name")} subtitle={t("app.subtitle")} leading={<Logo />} onClose={() => setDrawer(false)}>

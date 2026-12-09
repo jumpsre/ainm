@@ -2,9 +2,9 @@ import { useState } from "react";
 import type { Schemas } from "../../api/client";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Badge, EmptyState, Pagination, SelectField, Table, type Column } from "../../components/ui";
-import { catalogs, useLang, useT, type MessageKey, type Translate } from "../../i18n";
-import { formatDateTime } from "../../lib/format";
+import { Badge, EmptyState, LogTime, Pagination, SelectField, Table, type Column } from "../../components/ui";
+import { catalogs, useT, type MessageKey, type Translate } from "../../i18n";
+import { resultTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
 
 type Log = Schemas["LoginLog"];
@@ -19,17 +19,16 @@ function reasonText(t: Translate, reason: string) {
 /** Every attempt to sign in, by admins and by users. */
 export function LoginLogsPage() {
   const t = useT();
-  const lang = useLang();
   const [subject, setSubject] = useState("");
   const [result, setResult] = useState("");
   const list = useCursorList<Log>("/login-logs", { subject_type: subject, result });
   const filtered = Boolean(subject || result);
 
   const columns: Array<Column<Log>> = [
-    { key: "time", header: t("audit.time"), cell: (l) => formatDateTime(lang, l.occurred_at), nowrap: true },
-    { key: "subject", header: t("loginLogs.subject"), cell: (l) => t(`login.subject.${l.subject_type}`), nowrap: true },
-    { key: "name", header: t("loginLogs.name"), cell: (l) => l.login_name },
-    { key: "result", header: t("import.result"), cell: (l) => <Badge tone={l.result === "success" ? "success" : "danger"}>{t(`login.result.${l.result}`)}</Badge>, nowrap: true },
+    { key: "time", header: t("audit.time"), kind: "datetime", cell: (l) => <LogTime iso={l.occurred_at} /> },
+    { key: "subject", header: t("loginLogs.subject"), cell: (l) => t(`login.subject.${l.subject_type}`), from: "md", nowrap: true },
+    { key: "name", header: t("loginLogs.name"), cell: (l) => (l.login_name ? <span className="wrap-anywhere">{l.login_name}</span> : null) },
+    { key: "result", header: t("import.result"), kind: "status", cell: (l) => <Badge tone={resultTone(l.result)}>{t(`login.result.${l.result}`)}</Badge> },
     { key: "reason", header: t("loginLogs.reason"), cell: (l) => reasonText(t, l.reason), from: "md" },
     { key: "ip", header: t("audit.sourceIp"), cell: (l) => l.source_ip, from: "md", nowrap: true },
   ];

@@ -5,7 +5,7 @@ import { errorMessage } from "../../api/errors";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions } from "../../components/app/RowActions";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, LogTime, Section, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { useAction } from "../../lib/useAction";
@@ -45,9 +45,8 @@ function ChangePassword() {
   };
 
   return (
-    <Card>
+    <Section title={t("account.password.title")} className="max-w-2xl">
       <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)} noValidate>
-        <h2 className="m-0 text-md font-semibold">{t("account.password.title")}</h2>
         <p className="m-0 text-sm text-(--color-fg-muted)">{t("account.password.body")}</p>
         <TextField label={t("account.password.current")} type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" maxLength={256} />
         <TextField label={t("login.newPassword")} type="password" value={next} onChange={(e) => setNext(e.target.value)} hint={t("login.newPassword.hint")} error={tooShort ? t("login.passwordTooShort") : undefined} autoComplete="new-password" maxLength={256} />
@@ -57,13 +56,13 @@ function ChangePassword() {
             {error}
           </p>
         ) : null}
-        <div className="flex justify-end">
+        <div>
           <Button type="submit" variant="primary" disabled={busy || invalid}>
             {t("account.password.submit")}
           </Button>
         </div>
       </form>
-    </Card>
+    </Section>
   );
 }
 
@@ -81,29 +80,32 @@ function Sessions() {
       cell: (s) => (
         <span className="flex flex-col gap-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">{s.source_ip}</span>
+            <span className="font-mono wrap-anywhere">{s.source_ip || "—"}</span>
             {s.current ? <Badge tone="primary">{t("account.sessions.current")}</Badge> : null}
           </span>
-          <span className="text-xs break-all text-(--color-fg-muted)">{s.user_agent || "—"}</span>
+          <span className="text-xs wrap-anywhere text-(--color-fg-muted)">{s.user_agent || "—"}</span>
+          {/* On a phone the last-seen column is hidden: it goes here. */}
+          <span className="text-xs text-(--color-fg-muted) md:hidden">
+            {t("devices.lastSeen")}: <LogTime iso={s.last_seen_at} />
+          </span>
         </span>
       ),
     },
-    { key: "started", header: t("account.sessions.started"), cell: (s) => formatDateTime(lang, s.created_at), from: "md", nowrap: true },
-    { key: "seen", header: t("devices.lastSeen"), cell: (s) => formatDateTime(lang, s.last_seen_at), nowrap: true },
+    { key: "started", header: t("account.sessions.started"), kind: "datetime", cell: (s) => <LogTime iso={s.created_at} />, from: "md" },
+    { key: "seen", header: t("devices.lastSeen"), kind: "datetime", cell: (s) => <LogTime iso={s.last_seen_at} />, from: "md" },
     {
       key: "actions",
       header: t("common.actions"),
+      kind: "actions",
       // The session in use is ended by signing out, not from this list.
-      nowrap: true,
       // Two sessions may come from one address: when each began tells them apart.
       cell: (s) => (s.current ? null : <RowActions subject={`${s.source_ip} · ${formatDateTime(lang, s.created_at)}`} actions={[{ label: t("account.sessions.end"), name: t("account.sessions.end.of", { ip: s.source_ip }), danger: true, onSelect: () => setEnding(s) }]} />),
     },
   ];
   return (
     <>
-      <h2 className="m-0 text-md font-semibold">{t("account.sessions.title")}</h2>
       <QueryState query={query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState />}>
-        {(data) => <Table caption={t("account.sessions.title")} columns={columns} rows={data.items} rowKey={(s) => s.id} />}
+        {(data) => <Table title={t("account.sessions.title")} caption={t("account.sessions.title")} columns={columns} rows={data.items} rowKey={(s) => s.id} />}
       </QueryState>
       <ConfirmDialog
         open={ending !== null}

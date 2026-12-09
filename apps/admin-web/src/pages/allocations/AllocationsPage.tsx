@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
 import { ReasonDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { RowActions } from "../../components/app/RowActions";
-import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Pagination, SelectField, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { RowActions, type RowAction } from "../../components/app/RowActions";
+import { Badge, Button, Callout, ConfirmDialog, Dialog, EmptyState, Pagination, SelectField, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
@@ -41,7 +41,11 @@ export function AllocationsPage() {
   const panelsUnknown = nodesQuery.isError || panelsQuery.isError;
   const [syncing, setSyncing] = useState(false);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  // The status filter lives in the address, so a link (from the console) can open the list filtered.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("status") ?? "";
+  const status = (STATUSES as string[]).includes(asked) ? asked : "";
+  const setStatus = (next: string) => setParams(next ? { status: next } : {}, { replace: true });
   const [allocating, setAllocating] = useState(false);
   const [revoking, setRevoking] = useState<Allocation | null>(null);
   /** An allocation that was just reclaimed: what is left to do is spelled out once. */
@@ -80,82 +84,90 @@ export function AllocationsPage() {
     }
   };
 
+  /** What is still to be done for an allocation waiting for its credential to be disabled upstream. */
+  const waitingNote = (a: Allocation) => {
+    if (a.credential_source === "xui" && panelsUnknown) return <span className="text-xs">{t("allocations.panelUnknown")}</span>;
+    if (!awaitsSync(a)) return null;
+    // The platform will see for itself when the client was disabled: no statement is asked for.
+    return (
+      <>
+        <span className="text-xs">{t("allocations.awaitsSync", { credential: a.credential_label, panel: panelOf(a)?.name ?? a.node_name })}</span>
+        <span className="text-xs text-(--color-fg-muted)">{t("allocations.awaitsSync.only")}</span>
+      </>
+    );
+  };
+
+  const actionsOf = (a: Allocation): RowAction[] => {
+    const of = { address: a.ip_address };
+    if (a.status === "revoking" && a.credential_source === "xui" && panelsUnknown) {
+      return [{ label: t("common.retry"), name: t("allocations.retry.of", of), onSelect: () => void Promise.all([nodesQuery.refetch(), panelsQuery.refetch()]) }];
+    }
+    if (a.status === "revoking" && awaitsSync(a)) {
+      const panel = panelOf(a);
+      return panel ? [{ label: t("panels.syncNow"), name: t("panels.syncNow.of", { name: panel.name }), disabled: syncing, disabledReason: panelGuard, onSelect: () => void syncNow(panel.id) }] : [];
+    }
+    if (a.status === "revoking") {
+      return [{ label: t("allocations.confirmUpstream"), name: t("allocations.confirmUpstream.of", of), disabledReason: guard, onSelect: () => setConfirming(a) }];
+    }
+    if (a.status !== "active") return [];
+    return [
+      { label: t("allocations.replace"), name: t("allocations.replace.of", of), disabledReason: guard, onSelect: () => setReplacing(a) },
+      ...(a.is_default
+        ? []
+        : [{ label: t("allocations.setDefault"), name: t("allocations.setDefault.of", of), disabled: busy, disabledReason: guard, onSelect: () => void run(() => api.post(`/allocations/${a.id}/set-default`), t("allocations.setDefault.done", of)) }]),
+      { label: t("allocations.revoke"), name: t("allocations.revoke.of", of), danger: true, disabledReason: guard, onSelect: () => setRevoking(a) },
+    ];
+  };
+
+  const userLink = (a: Allocation) => (
+    <Link to={`/users/${a.user_id}`} className="text-(--color-primary)">
+      {a.username}
+    </Link>
+  );
+
   const columns: Array<Column<Allocation>> = [
-    {
-      key: "user",
-      header: t("devices.user"),
-      cell: (a) => (
-        <Link to={`/users/${a.user_id}`} className="font-semibold text-(--color-primary)">
-          {a.username}
-        </Link>
-      ),
-    },
+    { key: "user", header: t("devices.user"), kind: "primary", cell: userLink, from: "md" },
     {
       key: "ip",
       header: t("allocations.ip"),
+      kind: "id",
       cell: (a) => (
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="font-mono">{a.ip_address}</span>
-          {a.is_default ? <Badge tone="primary">{t("allocations.default")}</Badge> : null}
+        <span className="flex flex-col gap-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{a.ip_address}</span>
+            {a.is_default ? <Badge tone="primary">{t("allocations.default")}</Badge> : null}
+          </span>
+          {/* On a phone the user column is hidden: who holds the IP goes under it. */}
+          <span className="font-sans text-xs md:hidden">{userLink(a)}</span>
         </span>
       ),
     },
     { key: "node", header: t("allocations.node"), cell: (a) => a.node_name, from: "md" },
-    { key: "credential", header: t("allocations.credential"), cell: (a) => a.credential_label || "—", from: "lg" },
-    { key: "status", header: t("common.status"), cell: (a) => <AllocationStatusBadge status={a.status} />, nowrap: true },
-    { key: "expires", header: t("ips.expires"), cell: (a) => formatDate(lang, a.expires_at), from: "lg", nowrap: true },
+    { key: "credential", header: t("allocations.credential"), cell: (a) => a.credential_label, from: "lg" },
+    {
+      key: "status",
+      header: t("common.status"),
+      kind: "status",
+      cell: (a) =>
+        a.status === "revoking" ? (
+          <span className="flex max-w-xs flex-col gap-1 whitespace-normal">
+            <span>
+              <AllocationStatusBadge status={a.status} />
+            </span>
+            {waitingNote(a)}
+          </span>
+        ) : (
+          <AllocationStatusBadge status={a.status} />
+        ),
+    },
+    { key: "expires", header: t("ips.expires"), kind: "datetime", cell: (a) => formatDate(lang, a.expires_at), from: "lg" },
     {
       key: "actions",
       header: t("common.actions"),
+      kind: "actions",
       cell: (a) => {
-        const of = { address: a.ip_address };
-        if (a.status === "revoking" && a.credential_source === "xui" && panelsUnknown) {
-          return (
-            <span className="flex flex-col gap-2">
-              <span className="text-xs">{t("allocations.panelUnknown")}</span>
-              <span>
-                <Button onClick={() => void Promise.all([nodesQuery.refetch(), panelsQuery.refetch()])}>{t("common.retry")}</Button>
-              </span>
-            </span>
-          );
-        }
-        if (a.status === "revoking" && awaitsSync(a)) {
-          // The platform will see for itself when the client was disabled: no statement is asked for.
-          const panel = panelOf(a);
-          return (
-            <span className="flex flex-col gap-2">
-              <span className="text-xs">{t("allocations.awaitsSync", { credential: a.credential_label, panel: panel?.name ?? a.node_name })}</span>
-              <span className="text-xs text-(--color-fg-muted)">{t("allocations.awaitsSync.only")}</span>
-              {panel ? (
-                <span>
-                  <Button disabled={syncing} onClick={() => void syncNow(panel.id)} disabledReason={panelGuard} aria-label={t("panels.syncNow.of", { name: panel.name })}>
-                    {t("panels.syncNow")}
-                  </Button>
-                </span>
-              ) : null}
-            </span>
-          );
-        }
-        if (a.status === "revoking") {
-          return (
-            <Button onClick={() => setConfirming(a)} disabledReason={guard} aria-label={t("allocations.confirmUpstream.of", of)}>
-              {t("allocations.confirmUpstream")}
-            </Button>
-          );
-        }
-        if (a.status !== "active") return null;
-        return (
-          <RowActions
-            subject={a.ip_address}
-            actions={[
-              { label: t("allocations.replace"), name: t("allocations.replace.of", of), disabledReason: guard, onSelect: () => setReplacing(a) },
-              ...(a.is_default
-                ? []
-                : [{ label: t("allocations.setDefault"), name: t("allocations.setDefault.of", of), disabled: busy, disabledReason: guard, onSelect: () => void run(() => api.post(`/allocations/${a.id}/set-default`), t("allocations.setDefault.done", of)) }]),
-              { label: t("allocations.revoke"), name: t("allocations.revoke.of", of), danger: true, disabledReason: guard, onSelect: () => setRevoking(a) },
-            ]}
-          />
-        );
+        const actions = actionsOf(a);
+        return actions.length > 0 ? <RowActions subject={a.ip_address} actions={actions} /> : null;
       },
     },
   ];
@@ -183,15 +195,13 @@ export function AllocationsPage() {
       </div>
 
       {waiting > 0 ? (
-        <Card role="status" className="flex flex-col gap-2 border-(--color-warning) bg-(--tint-warning)">
-          <h2 className="m-0 text-md font-semibold">{t("allocations.waiting.title", { count: waitingCount })}</h2>
-          <p className="m-0 text-sm">{t("allocations.waiting.body")}</p>
-          {status === "revoking" ? null : (
-            <div>
-              <Button onClick={() => setStatus("revoking")}>{t("allocations.waiting.show")}</Button>
-            </div>
-          )}
-        </Card>
+        <Callout
+          tone="warning"
+          title={t("allocations.waiting.title", { count: waitingCount })}
+          action={status === "revoking" ? undefined : <Button onClick={() => setStatus("revoking")}>{t("allocations.waiting.show")}</Button>}
+        >
+          {t("allocations.waiting.body")}
+        </Callout>
       ) : null}
 
       <QueryState

@@ -9,10 +9,11 @@ import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Switch, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Section, Switch, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { Cancelled } from "../../lib/cancelled";
 import { formatDateTime } from "../../lib/format";
+import { adminTone } from "../../lib/statusTones";
 
 type Admin = Schemas["Admin"];
 type RoleName = Schemas["RoleName"];
@@ -92,19 +93,21 @@ export function AdminsPage() {
     {
       key: "username",
       header: t("login.username"),
+      kind: "primary",
       cell: (a) => (
         <span className="flex flex-col gap-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">{a.username}</span>
+            <span>{a.username}</span>
             {a.id === me ? <Badge tone="primary">{t("admins.you")}</Badge> : null}
           </span>
-          {a.display_name ? <span className="text-xs text-(--color-fg-muted)">{a.display_name}</span> : null}
+          {a.display_name ? <span className="text-xs font-normal text-(--color-fg-muted)">{a.display_name}</span> : null}
         </span>
       ),
     },
     {
       key: "roles",
       header: t("admins.roles"),
+      from: "md",
       cell: (a) => (
         <span className="flex flex-wrap gap-2">
           {a.roles.map((r) => (
@@ -113,13 +116,13 @@ export function AdminsPage() {
         </span>
       ),
     },
-    { key: "status", header: t("common.status"), cell: (a) => (a.status === "active" ? <Badge tone="success">{t("users.status.active")}</Badge> : <Badge tone="danger">{t("users.status.disabled")}</Badge>), nowrap: true },
+    { key: "status", header: t("common.status"), kind: "status", cell: (a) => <Badge tone={adminTone(a.status)}>{t(a.status === "active" ? "users.status.active" : "users.status.disabled")}</Badge> },
     { key: "totp", header: t("admins.totp"), cell: (a) => t(a.totp_enabled ? "admins.totp.on" : "admins.totp.off"), from: "md", nowrap: true },
-    { key: "login", header: t("users.lastLogin"), cell: (a) => formatDateTime(lang, a.last_login_at), from: "lg", nowrap: true },
+    { key: "login", header: t("users.lastLogin"), kind: "datetime", cell: (a) => formatDateTime(lang, a.last_login_at), from: "lg" },
     {
       key: "actions",
       header: t("common.actions"),
-      nowrap: true,
+      kind: "actions",
       cell: (a) => (
         <RowActions
           subject={a.username}
@@ -151,25 +154,26 @@ export function AdminsPage() {
             {t("admins.create")}
           </Button>
         }
+        description={t("admins.reauthNotice")}
       />
-      <p className="m-0 text-sm text-(--color-fg-muted)">{t("admins.reauthNotice")}</p>
       <QueryState query={admins} isEmpty={(d) => d.items.length === 0} empty={<EmptyState />}>
         {(data) => <Table caption={t("nav.admins")} columns={columns} rows={data.items} rowKey={(a) => a.id} />}
       </QueryState>
 
-      <h2 className="m-0 text-md font-semibold">{t("admins.rolesReference")}</h2>
-      <QueryState query={roles} isEmpty={(d) => d.items.length === 0} empty={<EmptyState />}>
-        {(data) => (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {data.items.map((role) => (
-              <Card key={role.name} className="flex flex-col gap-2">
-                <h3 className="m-0 text-sm font-semibold">{t(`role.${role.name}` as MessageKey)}</h3>
-                <p className="m-0 font-mono text-xs break-words text-(--color-fg-muted)">{role.permissions.join("  ")}</p>
-              </Card>
-            ))}
-          </div>
-        )}
-      </QueryState>
+      <Section title={t("admins.rolesReference")}>
+        <QueryState query={roles} isEmpty={(d) => d.items.length === 0} empty={<EmptyState />}>
+          {(data) => (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {data.items.map((role) => (
+                <Card key={role.name} className="flex flex-col gap-2">
+                  <h3 className="m-0 text-sm font-semibold">{t(`role.${role.name}` as MessageKey)}</h3>
+                  <p className="m-0 font-mono text-xs break-words text-(--color-fg-muted)">{role.permissions.join("  ")}</p>
+                </Card>
+              ))}
+            </div>
+          )}
+        </QueryState>
+      </Section>
 
       <FormDialog
         open={creating}

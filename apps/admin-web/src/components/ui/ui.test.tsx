@@ -371,6 +371,24 @@ describe("Menu: what cannot be used, what is dangerous, where it is drawn", () =
     expect(within(screen.getByRole("dialog", { name: "Box" })).getByRole("menu")).toBeInTheDocument();
   });
 
+  it("stays on the screen when its button is near an edge", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(390);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(176);
+    render(<Menu label="More" trigger="More" items={items(vi.fn())} />);
+    const button = screen.getByRole("button", { name: "More" });
+    // A button at the left of a phone's screen: a menu ending at its right edge would start off the screen.
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue({ left: 16, right: 96, top: 120, bottom: 164, width: 80, height: 44, x: 16, y: 120, toJSON: () => ({}) });
+    await user.click(button);
+    expect(screen.getByRole("menu").style.left).toBe("8px");
+    await user.keyboard("{Escape}");
+    // At the right, it ends at its button.
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue({ left: 300, right: 374, top: 120, bottom: 164, width: 74, height: 44, x: 300, y: 120, toJSON: () => ({}) });
+    await user.click(button);
+    expect(screen.getByRole("menu").style.left).toBe(`${374 - 176}px`);
+    vi.restoreAllMocks();
+  });
+
   it("can be as wide as its button", async () => {
     const user = userEvent.setup();
     render(<Menu label="Account" trigger="Account" matchWidth items={items(vi.fn())} />);

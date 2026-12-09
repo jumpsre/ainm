@@ -125,34 +125,34 @@ export function IpsPage() {
     {
       key: "address",
       header: t("ips.address"),
+      kind: "primary",
       cell: (ip) => (
         <span className="flex flex-col gap-1">
-          <span className="font-mono font-semibold">{ip.address}</span>
-          {ip.label ? <span className="text-xs text-(--color-fg-muted)">{ip.label}</span> : null}
+          <span className="font-mono">{ip.address}</span>
+          {ip.label ? <span className="text-xs font-normal text-(--color-fg-muted)">{ip.label}</span> : null}
         </span>
       ),
     },
-    { key: "status", header: t("common.status"), cell: (ip) => <IpStatusBadge status={ip.status} />, nowrap: true },
+    { key: "status", header: t("common.status"), kind: "status", cell: (ip) => <IpStatusBadge status={ip.status} /> },
     { key: "place", header: t("ips.place"), cell: ipPlace, from: "md" },
     { key: "type", header: t("ips.type"), cell: (ip) => t(`ips.type.${ip.ip_type}` as MessageKey), from: "lg", nowrap: true },
-    { key: "node", header: t("ips.node"), cell: (ip) => ip.node_name ?? "—", from: "md" },
+    { key: "node", header: t("ips.node"), cell: (ip) => ip.node_name, from: "md" },
     {
       key: "user",
       header: t("ips.allocatedTo"),
+      from: "md",
       cell: (ip) =>
         ip.allocated_to ? (
-          <Link to={`/users/${ip.allocated_to.user_id}`} className="text-(--color-primary)">
+          <Link to={`/users/${ip.allocated_to.user_id}`} className="wrap-anywhere text-(--color-primary)">
             {ip.allocated_to.username}
           </Link>
-        ) : (
-          "—"
-        ),
+        ) : null,
     },
-    { key: "expires", header: t("ips.expires"), cell: (ip) => formatDate(lang, ip.expires_at), from: "lg", nowrap: true },
+    { key: "expires", header: t("ips.expires"), kind: "datetime", cell: (ip) => formatDate(lang, ip.expires_at), from: "lg" },
     {
       key: "actions",
       header: t("common.actions"),
-      nowrap: true,
+      kind: "actions",
       cell: (ip) => (
         <RowActions
           subject={ip.address}

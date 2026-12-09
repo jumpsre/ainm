@@ -28,25 +28,34 @@ export function DevicesPage() {
   const search = useDebounced(q.trim());
   const list = useCursorList<Device>("/devices", { q: search, status });
 
+  const userLink = (d: Device) => (
+    <Link to={`/users/${d.user_id}`} className="wrap-anywhere text-(--color-primary)">
+      {d.username}
+    </Link>
+  );
+
   const columns: Array<Column<Device>> = [
-    { key: "name", header: t("devices.name"), cell: (d) => d.name || "—" },
     {
-      key: "user",
-      header: t("devices.user"),
+      key: "name",
+      header: t("devices.name"),
+      kind: "primary",
       cell: (d) => (
-        <Link to={`/users/${d.user_id}`} className="text-(--color-primary)">
-          {d.username}
-        </Link>
+        <span className="flex flex-col gap-1">
+          <span>{d.name || "—"}</span>
+          {/* On a phone the user column is hidden: whose device it is goes under its name. */}
+          <span className="text-xs font-normal md:hidden">{userLink(d)}</span>
+        </span>
       ),
     },
+    { key: "user", header: t("devices.user"), cell: userLink, from: "md" },
     { key: "os", header: t("devices.os"), cell: (d) => `${d.os} ${d.arch}`.trim(), from: "md" },
     { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "lg", nowrap: true },
-    { key: "status", header: t("common.status"), cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} />, nowrap: true },
-    { key: "seen", header: t("devices.lastSeen"), cell: (d) => formatDateTime(lang, d.last_seen_at), from: "lg", nowrap: true },
+    { key: "status", header: t("common.status"), kind: "status", cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
+    { key: "seen", header: t("devices.lastSeen"), kind: "datetime", cell: (d) => formatDateTime(lang, d.last_seen_at), from: "lg" },
     {
       key: "actions",
       header: t("common.actions"),
-      nowrap: true,
+      kind: "actions",
       cell: (d) =>
         d.status === "unbound" ? null : (
           <RowActions

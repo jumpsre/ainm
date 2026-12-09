@@ -1,22 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, type Schemas } from "../../api/client";
+import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Badge, Card, type Tone } from "../../components/ui";
+import { Badge, Callout, Card, Section } from "../../components/ui";
 import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
 import { formatDate, formatDateTime } from "../../lib/format";
+import { ipTones, resultTone } from "../../lib/statusTones";
 
 type Summary = Schemas["DashboardSummary"];
-
-const ipTones: Record<string, Tone> = {
-  allocated: "primary",
-  available: "success",
-  abnormal: "danger",
-  pending_check: "neutral",
-  maintenance: "neutral",
-  disabled: "neutral",
-  expired: "warning",
-};
 
 /** The name of an IP state. A state this version does not know is shown as it is. */
 export function ipStatusLabel(t: Translate, status: string): string {
@@ -33,14 +26,25 @@ function Stat({ label, value, detail }: { label: string; value: number; detail: 
   );
 }
 
+/** The list where an alert's records are, filtered to them. */
+const REVOKING = "/allocations?status=revoking";
+
+function AlertLink({ to, children }: { to: string; children: string }) {
+  return (
+    <Link to={to} className="inline-flex min-h-11 items-center rounded-md border border-(--color-border) bg-(--color-surface) px-4 text-sm text-(--color-fg)">
+      {children}
+    </Link>
+  );
+}
+
 function Body({ data }: { data: Summary }) {
   const t = useT();
   const lang = useLang();
+  const canAllocations = useCan("allocation:read");
+  const canPanels = useCan("panel:read");
   const statuses = Object.entries(data.ips.by_status).filter(([, n]) => n > 0);
   return (
     <>
-      <p className="m-0 text-sm text-(--color-fg-muted)">{t("dashboard.asOf", { time: formatDateTime(lang, data.generated_at) })}</p>
-
       <section aria-label={t("dashboard.overview")} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label={t("dashboard.users")} value={data.users.total} detail={t("dashboard.users.detail", { active: data.users.active, disabled: data.users.disabled })} />
         <Stat label={t("dashboard.devices.online")} value={data.devices.online} detail={t("dashboard.devices.detail", { total: data.devices.total })} />
@@ -49,43 +53,51 @@ function Body({ data }: { data: Summary }) {
       </section>
 
       {data.panels.failing > 0 ? (
-        <Card role="alert" className="flex flex-col gap-2 border-(--color-danger) bg-(--tint-danger)">
-          <h2 className="m-0 text-md font-semibold">{t("dashboard.panelsFailing.title", { count: data.panels.failing, total: data.panels.total })}</h2>
-          <p className="m-0 text-sm">{t("dashboard.panelsFailing.body")}</p>
-        </Card>
+        <Callout
+          tone="danger"
+          title={t("dashboard.panelsFailing.title", { count: data.panels.failing, total: data.panels.total })}
+          action={canPanels ? <AlertLink to="/panels">{t("dashboard.alert.showPanels")}</AlertLink> : undefined}
+        >
+          {t("dashboard.panelsFailing.body")}
+        </Callout>
       ) : null}
       {data.allocations.revoking_overdue > 0 ? (
-        <Card role="alert" className="flex flex-col gap-2 border-(--color-danger) bg-(--tint-danger)">
-          <h2 className="m-0 text-md font-semibold">{t("dashboard.overdue.title", { count: data.allocations.revoking_overdue })}</h2>
-          <p className="m-0 text-sm">{t("dashboard.overdue.body")}</p>
-        </Card>
+        <Callout
+          tone="danger"
+          title={t("dashboard.overdue.title", { count: data.allocations.revoking_overdue })}
+          action={canAllocations ? <AlertLink to={REVOKING}>{t("dashboard.alert.showAllocations")}</AlertLink> : undefined}
+        >
+          {t("dashboard.overdue.body")}
+        </Callout>
       ) : null}
+      {/* The same words as on the allocations page: one thing, one way of saying it. */}
       {data.allocations.revoking > 0 ? (
-        <Card role="status" className="flex flex-col gap-2 border-(--color-warning) bg-(--tint-warning)">
-          <h2 className="m-0 text-md font-semibold">{t("dashboard.revoking.title", { count: data.allocations.revoking })}</h2>
-          <p className="m-0 text-sm">{t("dashboard.revoking.body")}</p>
-        </Card>
+        <Callout
+          tone="warning"
+          title={t("allocations.waiting.title", { count: data.allocations.revoking })}
+          action={canAllocations ? <AlertLink to={REVOKING}>{t("dashboard.alert.showAllocations")}</AlertLink> : undefined}
+        >
+          {t("allocations.waiting.body")}
+        </Callout>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="flex flex-col gap-3">
-          <h2 className="m-0 text-md font-semibold">{t("dashboard.ipStatus")}</h2>
+        <Section title={t("dashboard.ipStatus")}>
           {statuses.length === 0 ? (
             <p className="m-0 text-sm text-(--color-fg-muted)">{t("dashboard.none")}</p>
           ) : (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {statuses.map(([status, count]) => (
                 <li key={status} className="flex items-center gap-3 text-sm">
-                  <Badge tone={ipTones[status] ?? "neutral"}>{ipStatusLabel(t, status)}</Badge>
+                  <Badge tone={ipTones[status as keyof typeof ipTones] ?? "neutral"}>{ipStatusLabel(t, status)}</Badge>
                   <span className="ml-auto tabular-nums">{count}</span>
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </Section>
 
-        <Card className="flex flex-col gap-3">
-          <h2 className="m-0 text-md font-semibold">{t("dashboard.expiring")}</h2>
+        <Section title={t("dashboard.expiring")}>
           {data.expiring.length === 0 ? (
             <p className="m-0 text-sm text-(--color-fg-muted)">{t("dashboard.none")}</p>
           ) : (
@@ -99,10 +111,9 @@ function Body({ data }: { data: Summary }) {
               ))}
             </ul>
           )}
-        </Card>
+        </Section>
 
-        <Card className="flex flex-col gap-3 lg:col-span-2">
-          <h2 className="m-0 text-md font-semibold">{t("dashboard.recentLogins")}</h2>
+        <Section title={t("dashboard.recentLogins")} className="lg:col-span-2">
           {data.recent_logins.length === 0 ? (
             <p className="m-0 text-sm text-(--color-fg-muted)">{t("dashboard.none")}</p>
           ) : (
@@ -111,13 +122,13 @@ function Body({ data }: { data: Summary }) {
                 <li key={log.id} className="flex flex-wrap items-center gap-3 text-sm">
                   <span className="min-w-0 flex-1 break-all">{log.login_name}</span>
                   <Badge>{t(log.subject_type === "admin" ? "login.subject.admin" : "login.subject.user")}</Badge>
-                  <Badge tone={log.result === "success" ? "success" : "danger"}>{t(log.result === "success" ? "login.result.success" : "login.result.failure")}</Badge>
+                  <Badge tone={resultTone(log.result)}>{t(log.result === "success" ? "login.result.success" : "login.result.failure")}</Badge>
                   <span className="text-(--color-fg-muted)">{formatDateTime(lang, log.occurred_at)}</span>
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </Section>
       </div>
     </>
   );
@@ -126,10 +137,11 @@ function Body({ data }: { data: Summary }) {
 /** The operations console: what exists, what needs attention, what happened lately. */
 export function DashboardPage() {
   const t = useT();
+  const lang = useLang();
   const query = useQuery({ queryKey: ["/dashboard/summary"], queryFn: ({ signal }) => api.get<Summary>("/dashboard/summary", { signal }) });
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={t("nav.dashboard")} />
+      <PageHeader title={t("nav.dashboard")} meta={query.data ? t("dashboard.asOf", { time: formatDateTime(lang, query.data.generated_at) }) : undefined} />
       <QueryState query={query}>{(data) => <Body data={data} />}</QueryState>
     </div>
   );

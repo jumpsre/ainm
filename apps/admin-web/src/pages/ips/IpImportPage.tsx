@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
-import { Link } from "react-router-dom";
+import { useId, useRef, useState } from "react";
 import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
@@ -8,6 +7,7 @@ import { ImportReport, type ReportRow } from "../../components/app/ImportReport"
 import { PageHeader } from "../../components/app/PageHeader";
 import { Button, Card, ForbiddenState, SelectField, TextAreaField } from "../../components/ui";
 import { useT, type Translate } from "../../i18n";
+import { Icon } from "../../layout/icons";
 import { useNodes } from "../../lib/useNodes";
 import { IMPORT_COLUMNS, parseIpImport, type ParsedRow } from "./importRows";
 
@@ -37,6 +37,8 @@ export function IpImportPage() {
   const canWrite = useCan("ip:write");
   const nodes = useNodes(useCan("node:read")).data ?? [];
   const fileId = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState("");
   const [text, setText] = useState("");
   const [nodeId, setNodeId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -83,21 +85,27 @@ export function IpImportPage() {
       setDone({ rows: checked.rows.map((r) => answers.get(r.line) ?? r), accepted: report.accepted });
       await queryClient.invalidateQueries();
     });
+  /** Forgets the chosen file. What it put in the box stays there, to be edited or cleared by hand. */
+  const clearFile = () => {
+    setFileName("");
+    if (fileInput.current) fileInput.current.value = "";
+  };
   const upload = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > MAX_FILE_BYTES) {
       setError(t("ipImport.problem.fileSize"));
+      // The name of an earlier file would say that one is chosen.
+      clearFile();
       return;
     }
     setError("");
+    setFileName(file.name);
     setText(await file.text());
+    // Ready for the next choice, the same file again included: its name stays shown from here.
+    if (fileInput.current) fileInput.current.value = "";
   };
 
-  const back = (
-    <Link to="/ips" className="text-sm text-(--color-primary)">
-      {t("ipImport.back")}
-    </Link>
-  );
+  const back = { to: "/ips", label: t("ipImport.back") };
   const alert = error ? (
     <p role="alert" className="m-0 text-sm text-(--color-danger)">
       {error}
@@ -107,8 +115,7 @@ export function IpImportPage() {
   if (done) {
     return (
       <div className="flex flex-col gap-4">
-        {back}
-        <PageHeader title={t("ipImport.done.title")} />
+        <PageHeader title={t("ipImport.done.title")} back={back} />
         <p role="status" className="m-0 text-sm">
           {t("ipImport.done.summary", { accepted: done.accepted, rejected: done.rows.length - done.accepted })}
         </p>
@@ -121,8 +128,7 @@ export function IpImportPage() {
     const passing = checked.rows.filter((r) => r.ok).length;
     return (
       <div className="flex flex-col gap-4">
-        {back}
-        <PageHeader title={t("ipImport.check.title")} />
+        <PageHeader title={t("ipImport.check.title")} back={back} />
         <p role="status" className="m-0 text-sm">
           {t("ipImport.check.summary", { accepted: passing, rejected: checked.rows.length - passing })}
         </p>
@@ -143,9 +149,8 @@ export function IpImportPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      {back}
-      <PageHeader title={t("ipImport.title")} />
-      <Card className="flex flex-col gap-4">
+      <PageHeader title={t("ipImport.title")} back={back} />
+      <Card className="flex max-w-2xl flex-col gap-4">
         <p className="m-0 text-sm">{t("ipImport.format")}</p>
         <code className="rounded-sm bg-(--color-surface-2) px-3 py-2 font-mono text-xs break-all">{IMPORT_COLUMNS.join(",")}</code>
         <TextAreaField label={t("ipImport.paste")} rows={8} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
@@ -153,7 +158,22 @@ export function IpImportPage() {
           <label htmlFor={fileId} className="text-sm font-medium">
             {t("ipImport.upload")}
           </label>
-          <input id={fileId} type="file" accept=".csv,.txt,text/csv,text/plain" className="text-sm" onChange={(e) => void upload(e.target.files?.[0])} />
+          {/* The browser's own file control speaks the browser's language: it is hidden, and this button opens it. */}
+          <input ref={fileInput} id={fileId} type="file" tabIndex={-1} accept=".csv,.txt,text/csv,text/plain" className="sr-only" onChange={(e) => void upload(e.target.files?.[0])} />
+          <span className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => fileInput.current?.click()}>
+              <Icon name="file" size={16} />
+              {t("ipImport.file.choose")}
+            </Button>
+            {fileName ? (
+              <>
+                <span className="text-sm wrap-anywhere">{fileName}</span>
+                <Button variant="ghost" onClick={clearFile} aria-label={t("ipImport.file.clear.of", { name: fileName })}>
+                  {t("ipImport.file.clear")}
+                </Button>
+              </>
+            ) : null}
+          </span>
         </div>
         {nodes.length > 0 ? (
           <SelectField label={t("ipImport.node")} value={nodeId} onChange={(e) => setNodeId(e.target.value)} hint={t("ipImport.node.hint")}>
@@ -173,7 +193,7 @@ export function IpImportPage() {
           <p className="m-0 text-sm text-(--color-fg-muted)">{t("ipImport.rows", { count: parsed.rows.length })}</p>
         )}
         {alert}
-        <div className="flex justify-end">
+        <div>
           <Button variant="primary" disabled={busy || parsed.rows.length === 0} onClick={() => void check()}>
             {t("ipImport.check")}
           </Button>

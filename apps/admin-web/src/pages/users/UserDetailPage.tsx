@@ -6,7 +6,8 @@ import { useCan } from "../../auth/store";
 import { OneTimeSecretDialog, ReasonDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Button, Card, ConfirmDialog, EmptyState, Table, cn, type Column } from "../../components/ui";
+import { Button, Card, ConfirmDialog, EmptyState, Menu, Table, cn, type Column } from "../../components/ui";
+import { Icon } from "../../layout/icons";
 import { useLang, useT } from "../../i18n";
 import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
@@ -33,11 +34,11 @@ function Allocations({ userId }: { userId: string }) {
   const lang = useLang();
   const query = useQuery({ queryKey: ["/users", userId, "allocations"], queryFn: ({ signal }) => api.get<Schemas["AllocationList"]>(`/users/${userId}/allocations`, { signal }) });
   const columns: Array<Column<Allocation>> = [
-    { key: "ip", header: t("allocations.ip"), cell: (a) => <span className="font-semibold tabular-nums">{a.ip_address}</span> },
+    { key: "ip", header: t("allocations.ip"), kind: "id", cell: (a) => a.ip_address },
     { key: "node", header: t("allocations.node"), cell: (a) => a.node_name, from: "md" },
-    { key: "status", header: t("common.status"), cell: (a) => <AllocationStatusBadge status={a.status} /> },
+    { key: "status", header: t("common.status"), kind: "status", cell: (a) => <AllocationStatusBadge status={a.status} /> },
     { key: "default", header: t("allocations.default"), cell: (a) => (a.is_default ? t("common.yes") : t("common.no")), from: "md" },
-    { key: "expires", header: t("users.expires"), cell: (a) => formatDate(lang, a.expires_at), from: "md" },
+    { key: "expires", header: t("users.expires"), kind: "datetime", cell: (a) => formatDate(lang, a.expires_at), from: "md" },
   ];
   return (
     <QueryState query={query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={t("users.allocations.empty")} />}>
@@ -51,11 +52,11 @@ function Devices({ userId }: { userId: string }) {
   const lang = useLang();
   const query = useQuery({ queryKey: ["/users", userId, "devices"], queryFn: ({ signal }) => api.get<Schemas["DeviceList"]>(`/users/${userId}/devices`, { signal }) });
   const columns: Array<Column<Device>> = [
-    { key: "name", header: t("devices.name"), cell: (d) => d.name || "—" },
+    { key: "name", header: t("devices.name"), kind: "primary", cell: (d) => d.name },
     { key: "os", header: t("devices.os"), cell: (d) => `${d.os} ${d.arch}`.trim(), from: "md" },
     { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "md" },
-    { key: "status", header: t("common.status"), cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
-    { key: "seen", header: t("devices.lastSeen"), cell: (d) => formatDateTime(lang, d.last_seen_at), from: "md" },
+    { key: "status", header: t("common.status"), kind: "status", cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
+    { key: "seen", header: t("devices.lastSeen"), kind: "datetime", cell: (d) => formatDateTime(lang, d.last_seen_at), from: "md" },
   ];
   return (
     <QueryState query={query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={t("users.devices.empty")} />}>
@@ -84,26 +85,34 @@ function Detail({ user, onPassword }: { user: User; onPassword: (password: strin
     <>
       <PageHeader
         title={user.username}
+        back={{ to: "/users", label: t("users.back") }}
         actions={
+          // Editing, and enabling a disabled user, are shown; the hard-to-undo actions are in "More" (docs/design/10-ui-ux.md 4.3).
           <>
             <Button onClick={() => setDialog("edit")} disabledReason={guard}>
               {t("common.edit")}
-            </Button>
-            <Button onClick={() => setDialog("reset")} disabledReason={guard}>
-              {t("users.resetPassword")}
-            </Button>
-            <Button onClick={() => setDialog("logout")} disabledReason={guard}>
-              {t("users.forceLogout")}
             </Button>
             {user.status === "disabled" ? (
               <Button variant="primary" disabled={busy} disabledReason={guard} onClick={() => void run(() => api.post(`${path}/enable`), t("users.enabled"))}>
                 {t("users.enable")}
               </Button>
-            ) : (
-              <Button variant="danger" onClick={() => setDialog("disable")} disabledReason={guard}>
-                {t("users.disable")}
-              </Button>
-            )}
+            ) : null}
+            <Menu
+              label={t("common.more.of", { subject: user.username })}
+              trigger={
+                <>
+                  <Icon name="more" size={16} />
+                  {t("common.more")}
+                </>
+              }
+              items={[
+                { kind: "action", label: t("users.resetPassword"), name: t("users.resetPassword"), danger: true, disabledReason: guard, onSelect: () => setDialog("reset") },
+                { kind: "action", label: t("users.forceLogout"), name: t("users.forceLogout"), danger: true, disabledReason: guard, onSelect: () => setDialog("logout") },
+                ...(user.status === "disabled"
+                  ? []
+                  : [{ kind: "action" as const, label: t("users.disable"), name: t("users.disable"), danger: true, disabledReason: guard, onSelect: () => setDialog("disable") }]),
+              ]}
+            />
           </>
         }
       >
@@ -236,9 +245,12 @@ export function UserDetailPage() {
   const [password, setPassword] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/users" className="text-sm text-(--color-primary)">
-        {t("users.back")}
-      </Link>
+      {/* Without the user the breadcrumb has nothing to lead back from: the way back is spelled out. */}
+      {query.isError ? (
+        <Link to="/users" className="text-sm text-(--color-primary)">
+          {t("users.back")}
+        </Link>
+      ) : null}
       <QueryState query={query}>{(user) => <Detail user={user} onPassword={setPassword} />}</QueryState>
       <OneTimeSecretDialog secret={password} title={t("users.initialPassword.title")} body={t("users.initialPassword.body.generic")} onClose={() => setPassword(null)} />
     </div>

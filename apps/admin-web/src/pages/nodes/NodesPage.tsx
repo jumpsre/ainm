@@ -8,6 +8,7 @@ import { RowActions, SyncedNote } from "../../components/app/RowActions";
 import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, TextField, type Column } from "../../components/ui";
 import { useT, type MessageKey } from "../../i18n";
 import { useAction, useWriteGuard } from "../../lib/useAction";
+import { nodeTone, nodeUpstreamTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
 import { LinkImportDialog } from "./LinkImportDialog";
@@ -25,7 +26,7 @@ function Source({ node: n }: { node: Node }) {
       {n.panel_name ? <span className="text-xs text-(--color-fg-muted)">{n.panel_name}</span> : null}
       {n.source === "xui" && (n.upstream_state === "disabled" || n.upstream_state === "missing") ? (
         <span>
-          <Badge tone={n.upstream_state === "missing" ? "danger" : "warning"}>{t(n.upstream_state === "missing" ? "nodes.upstream.missing" : "nodes.upstream.disabled")}</Badge>
+          <Badge tone={nodeUpstreamTone(n.upstream_state)}>{t(n.upstream_state === "missing" ? "nodes.upstream.missing" : "nodes.upstream.disabled")}</Badge>
         </span>
       ) : null}
     </span>
@@ -51,10 +52,11 @@ export function NodesPage() {
     {
       key: "name",
       header: t("nodes.name"),
+      kind: "primary",
       cell: (n) => (
         <span className="flex flex-col gap-1">
-          <span className="font-semibold">{n.name}</span>
-          {n.group_name ? <span className="text-xs text-(--color-fg-muted)">{n.group_name}</span> : null}
+          <span>{n.name}</span>
+          {n.group_name ? <span className="text-xs font-normal text-(--color-fg-muted)">{n.group_name}</span> : null}
           {/* Where the source column is left out (narrow screens), it is shown here instead. */}
           <span className="md:hidden" data-narrow="source">
             <Source node={n} />
@@ -68,15 +70,15 @@ export function NodesPage() {
       cell: (n) => <Source node={n} />,
       from: "md",
     },
-    { key: "protocol", header: t("nodes.protocol"), cell: (n) => <Badge>{t(`nodes.protocol.${n.protocol}` as MessageKey)}</Badge>, nowrap: true },
-    { key: "server", header: t("nodes.address"), cell: (n) => <span className="font-mono text-xs break-all">{`${n.server_address}:${n.server_port}`}</span>, from: "md" },
-    { key: "status", header: t("common.status"), cell: (n) => (n.status === "enabled" ? <Badge tone="success">{t("nodes.status.enabled")}</Badge> : <Badge>{t("nodes.status.disabled")}</Badge>), nowrap: true },
-    { key: "credentials", header: t("nav.credentials"), cell: (n) => n.credential_count, numeric: true, nowrap: true, from: "lg" },
-    { key: "ips", header: t("nodes.ips"), cell: (n) => n.ip_count, numeric: true, nowrap: true, from: "lg" },
+    { key: "protocol", header: t("nodes.protocol"), kind: "status", cell: (n) => <Badge>{t(`nodes.protocol.${n.protocol}` as MessageKey)}</Badge>, from: "md" },
+    { key: "server", header: t("nodes.address"), kind: "id", cell: (n) => <span className="text-xs">{`${n.server_address}:${n.server_port}`}</span>, from: "md" },
+    { key: "status", header: t("common.status"), kind: "status", cell: (n) => <Badge tone={nodeTone(n.status)}>{t(n.status === "enabled" ? "nodes.status.enabled" : "nodes.status.disabled")}</Badge> },
+    { key: "credentials", header: t("nav.credentials"), kind: "count", cell: (n) => n.credential_count, from: "lg" },
+    { key: "ips", header: t("nodes.ips"), kind: "count", cell: (n) => n.ip_count, from: "lg" },
     {
       key: "actions",
       header: t("common.actions"),
-      nowrap: true,
+      kind: "actions",
       cell: (n) =>
         n.source === "xui" ? (
           <SyncedNote />
@@ -116,8 +118,13 @@ export function NodesPage() {
             </Button>
           </>
         }
+        description={
+          <>
+            <p className="m-0">{t("nodes.readOnlyUpstream")}</p>
+            <p className="m-0">{t("nodes.syncedReadOnly")}</p>
+          </>
+        }
       />
-      <p className="m-0 text-sm text-(--color-fg-muted)">{t("nodes.readOnlyUpstream")}</p>
       <div className="flex flex-wrap items-end gap-3">
         <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("nodes.search.placeholder")} maxLength={100} />
       </div>

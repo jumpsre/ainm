@@ -8,10 +8,11 @@ import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
-import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, Callout, ConfirmDialog, Dialog, EmptyState, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
 import { Cancelled } from "../../lib/cancelled";
 import { formatDateTime } from "../../lib/format";
+import { panelSyncTones, panelTone } from "../../lib/statusTones";
 import { useWriteGuard } from "../../lib/useAction";
 import { useFormState } from "../../lib/useFormState";
 
@@ -63,42 +64,57 @@ function SkippedList({ items, open = false }: { items: SkippedInbound[]; open?: 
       <summary className="cursor-pointer">{t("panels.skipped", { count: items.length })}</summary>
       <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
         {items.map((i) => (
-          <li key={i.inbound_id}>{t("panels.skipped.item", { remark: i.remark || "—", id: i.inbound_id, protocol: i.protocol, reason: t(SKIP_REASONS[i.reason]) })}</li>
+          <li key={i.inbound_id} className="wrap-anywhere">{t("panels.skipped.item", { remark: i.remark || "—", id: i.inbound_id, protocol: i.protocol, reason: t(SKIP_REASONS[i.reason]) })}</li>
         ))}
       </ul>
     </details>
   );
 }
 
-/** What a panel's last synchronisation says, as a badge. */
+/**
+ * What a panel's last synchronisation says: a badge and when. Whether the
+ * panel is switched on is its own column; a switched-off panel is not being
+ * read, so only how old its data is matters.
+ */
 function SyncState({ panel }: { panel: Panel }) {
   const t = useT();
   const lang = useLang();
   // How old the data is, which matters most when it is not being refreshed.
   const asOf = panel.last_sync_at ? t("panels.sync.asOf", { time: formatDateTime(lang, panel.last_sync_at) }) : t("panels.sync.neverOk");
-  if (!panel.enabled) {
-    return (
-      <span className="flex flex-col items-start gap-1">
-        <Badge>{t("panels.sync.off")}</Badge>
-        <span className="text-xs text-(--color-fg-muted)">{asOf}</span>
-      </span>
-    );
-  }
-  if (panel.last_sync_ok === null) return <Badge>{t("panels.sync.never")}</Badge>;
+  const time = "text-xs text-(--color-fg-muted) md:whitespace-nowrap";
+  if (!panel.enabled) return <span className={time}>{asOf}</span>;
+  if (panel.last_sync_ok === null) return <Badge tone={panelSyncTones.never}>{t("panels.sync.never")}</Badge>;
   if (!panel.last_sync_ok) {
     return (
       <span className="flex flex-col items-start gap-1">
-        <Badge tone="danger">{t("panels.sync.failing")}</Badge>
+        <Badge tone={panelSyncTones.failing}>{t("panels.sync.failing")}</Badge>
         <span className="text-xs">{panel.last_sync_error ? t(`error.${panel.last_sync_error}` as MessageKey) : null}</span>
-        <span className="text-xs text-(--color-fg-muted)">{asOf}</span>
+        <span className={time}>{asOf}</span>
       </span>
     );
   }
   return (
     <span className="flex flex-col items-start gap-1">
-      <Badge tone="success">{t("panels.sync.ok")}</Badge>
-      <span className="text-xs text-(--color-fg-muted)">{formatDateTime(lang, panel.last_sync_at)}</span>
+      <Badge tone={panelSyncTones.ok}>{t("panels.sync.ok")}</Badge>
+      <span className={time}>{formatDateTime(lang, panel.last_sync_at)}</span>
     </span>
+  );
+}
+
+function PanelStatus({ panel }: { panel: Panel }) {
+  const t = useT();
+  return <Badge tone={panelTone(panel.enabled)}>{t(panel.enabled ? "panels.status.enabled" : "panels.status.disabled")}</Badge>;
+}
+
+/** What a full-access token means, said once for all the panels that have one. */
+function FullAccessNotice({ panels }: { panels: Panel[] }) {
+  const t = useT();
+  const count = panels.filter((p) => p.token_full_access).length;
+  if (count === 0) return null;
+  return (
+    <Callout tone="warning" title={t("panels.fullAccess.count", { count })}>
+      {t("panels.fullAccess.body")}
+    </Callout>
   );
 }
 
@@ -230,21 +246,23 @@ export function PanelsPage() {
     {
       key: "name",
       header: t("nodes.name"),
+      kind: "primary",
       cell: (p) => (
-        <span className="flex flex-col gap-1">
-          <span className="font-semibold">{p.name}</span>
-          <span className="font-mono text-xs break-all text-(--color-fg-muted)">{p.server_address}</span>
-          {p.token_full_access ? (
-            <span className="flex flex-col gap-1">
-              <span>
-                <Badge tone="warning">{t("panels.fullAccess")}</Badge>
-              </span>
-              <span className="text-xs">{t("panels.fullAccess.body")}</span>
+        <span className="flex flex-col items-start gap-1">
+          <span>{p.name}</span>
+          <span className="font-mono text-xs font-normal text-(--color-fg-muted)">{p.server_address}</span>
+          {/* What it means is said once, above the table. */}
+          {p.token_full_access ? <Badge tone="warning">{t("panels.fullAccess")}</Badge> : null}
+          {/* On a phone the status column is hidden: a switched-off panel says so here. */}
+          {p.enabled ? null : (
+            <span className="md:hidden">
+              <PanelStatus panel={p} />
             </span>
-          ) : null}
+          )}
         </span>
       ),
     },
+    { key: "status", header: t("common.status"), kind: "status", cell: (p) => <PanelStatus panel={p} />, from: "md" },
     {
       key: "sync",
       header: t("panels.sync"),
@@ -255,18 +273,30 @@ export function PanelsPage() {
         </span>
       ),
     },
-    { key: "version", header: t("panels.version"), cell: (p) => p.xui_version || "—", from: "lg", nowrap: true },
-    { key: "nodes", header: t("nav.nodes"), cell: (p) => p.node_count, numeric: true, nowrap: true, from: "md" },
-    { key: "credentials", header: t("nav.credentials"), cell: (p) => p.credential_count, numeric: true, nowrap: true, from: "md" },
+    { key: "version", header: t("panels.version"), cell: (p) => p.xui_version, from: "lg", nowrap: true },
+    { key: "nodes", header: t("nav.nodes"), kind: "count", cell: (p) => p.node_count, from: "md" },
+    { key: "credentials", header: t("nav.credentials"), kind: "count", cell: (p) => p.credential_count, from: "md" },
     {
       key: "actions",
       header: t("common.actions"),
-      nowrap: true,
+      kind: "actions",
       cell: (p) => (
         <RowActions
           subject={p.name}
           actions={[
-            { label: t("panels.syncNow"), name: t("panels.syncNow.of", { name: p.name }), disabled: syncing !== null, disabledReason: guard ?? (p.enabled ? undefined : t("panels.syncNow.off")), onSelect: () => void sync(p) },
+            // A switched-off panel is not read: there is nothing to synchronise now. Editing comes first instead.
+            ...(p.enabled
+              ? [
+                  {
+                    label: t("panels.syncNow"),
+                    name: t("panels.syncNow.of", { name: p.name }),
+                    disabled: syncing === p.id,
+                    // Only a synchronisation started on this page is known here; a scheduled one is not.
+                    disabledReason: guard ?? (syncing !== null && syncing !== p.id ? t("panels.syncNow.busy") : undefined),
+                    onSelect: () => void sync(p),
+                  },
+                ]
+              : []),
             {
               label: t("common.edit"),
               name: t("nodes.edit.of", { name: p.name }),
@@ -295,8 +325,9 @@ export function PanelsPage() {
             {t("panels.add")}
           </Button>
         }
+        description={t("panels.readOnly")}
       />
-      <p className="m-0 text-sm text-(--color-fg-muted)">{t("panels.readOnly")}</p>
+      <FullAccessNotice panels={query.data?.items ?? []} />
       <QueryState
         query={query}
         isEmpty={(d) => d.items.length === 0}

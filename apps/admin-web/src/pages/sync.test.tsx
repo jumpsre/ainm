@@ -66,7 +66,7 @@ describe("credentials from a panel", () => {
     shownInColumnAndNarrow(row("alice@panel"), "Working");
     expect(row("alice@panel")).toHaveTextContent(/Expires on the panel .*2027/);
     expect(row("alice@panel")).toHaveTextContent(/Checked .*2026/);
-    shownInColumnAndNarrow(row("bob@panel"), "Disabled");
+    shownInColumnAndNarrow(row("bob@panel"), "Disabled on the panel");
     expect(row("bob@panel")).not.toHaveTextContent("Expires on the panel");
     shownInColumnAndNarrow(row("by-hand"), "Not known");
     expect(row("by-hand")).not.toHaveTextContent("Checked");
@@ -163,11 +163,11 @@ describe("reclaimed allocations and the panel", () => {
     await screen.findByRole("table", { name: "IP allocations" });
     await waitFor(() => expect(row("203.0.113.61")).toHaveTextContent("Disable client alice@panel on tokyo-panel in 3x-ui. The next synchronisation confirms it and releases the IP."));
     expect(row("203.0.113.61")).toHaveTextContent("Only disabling or deleting the client counts. A client that has only run out of traffic or expired keeps the IP held.");
-    expect(within(row("203.0.113.61")).queryByRole("button", { name: /Confirm disabled upstream/ })).not.toBeInTheDocument();
+    expect(within(row("203.0.113.61")).queryByRole("button", { name: /Confirm disabled/ })).not.toBeInTheDocument();
     expect(within(row("203.0.113.61")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeInTheDocument();
     // A manual credential, and one whose panel was switched off, are released by an admin's statement.
-    expect(within(row("203.0.113.63")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.63" })).toBeInTheDocument();
-    expect(within(row("203.0.113.62")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.62" })).toBeInTheDocument();
+    expect(within(row("203.0.113.63")).getByRole("button", { name: "Confirm disabled: 203.0.113.63" })).toBeInTheDocument();
+    expect(within(row("203.0.113.62")).getByRole("button", { name: "Confirm disabled: 203.0.113.62" })).toBeInTheDocument();
   });
 
   it("says so and offers to try again when the panels cannot be loaded, instead of leaving the row without a way on", async () => {
@@ -181,12 +181,12 @@ describe("reclaimed allocations and the panel", () => {
     expect(row("203.0.113.62")).toHaveTextContent(UNKNOWN);
     // A manual credential does not depend on the panels.
     expect(row("203.0.113.63")).not.toHaveTextContent(UNKNOWN);
-    expect(within(row("203.0.113.63")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.63" })).toBeInTheDocument();
+    expect(within(row("203.0.113.63")).getByRole("button", { name: "Confirm disabled: 203.0.113.63" })).toBeInTheDocument();
     panelsFail = false;
     const before = server.keys().filter((k) => k === "GET /panels").length;
-    await ue.click(within(row("203.0.113.61")).getByRole("button", { name: "Try again" }));
+    await ue.click(within(row("203.0.113.61")).getByRole("button", { name: "Try again: 203.0.113.61" }));
     await waitFor(() => expect(within(row("203.0.113.61")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeInTheDocument());
-    expect(within(row("203.0.113.62")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.62" })).toBeInTheDocument();
+    expect(within(row("203.0.113.62")).getByRole("button", { name: "Confirm disabled: 203.0.113.62" })).toBeInTheDocument();
     expect(server.keys().filter((k) => k === "GET /panels").length).toBeGreaterThan(before);
   });
 
@@ -195,7 +195,7 @@ describe("reclaimed allocations and the panel", () => {
     renderPage(<AllocationsPage />, { session: admin });
     await screen.findByRole("table", { name: "IP allocations" });
     await waitFor(() => expect(row("203.0.113.61")).toHaveTextContent("The panel of this credential could not be loaded"));
-    expect(within(row("203.0.113.61")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(within(row("203.0.113.61")).getByRole("button", { name: "Try again: 203.0.113.61" })).toBeInTheDocument();
   });
 
   it("synchronises from the row and says what that released", async () => {
@@ -239,7 +239,7 @@ describe("reclaimed allocations and the panel", () => {
     fakeServer({ "GET /allocations": () => page([manual]), "GET /nodes": () => page([byHand]), [`POST /allocations/${manual.id}/confirm-upstream-disabled`]: () => apiError("SYNCED_READ_ONLY", 409) });
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: noPanels });
-    await ue.click(await screen.findByRole("button", { name: "Confirm disabled upstream: 203.0.113.63" }));
+    await ue.click(await screen.findByRole("button", { name: "Confirm disabled: 203.0.113.63" }));
     await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Yes, it is disabled" }));
     expect(await screen.findByText("This comes from a 3x-ui panel and is changed there, not here.")).toBeInTheDocument();
   });
@@ -304,7 +304,7 @@ describe("how often panels are synchronised", () => {
     const server = fakeServer({ "GET /settings": () => ({ body: settings }), "PATCH /settings": (body) => ({ body: { ...settings, ...(body as object) } }) });
     const ue = userEvent.setup();
     renderPage(<SettingsPage />, { session: admin });
-    const field = await screen.findByLabelText("Synchronise panels every (seconds)");
+    const field = await screen.findByLabelText("Synchronise panels every");
     expect(field).toHaveValue("60");
     for (const bad of ["29", "3601", "1.5"]) {
       await ue.clear(field);

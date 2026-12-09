@@ -67,6 +67,7 @@ describe("contrast", () => {
       for (const tone of tones) check(`${tone} badge`, mixed[`on-tint-${tone}`]!, mixed[`tint-${tone}`]!);
       // Callouts: body text on the warning tint.
       check("callout", colors.fg!, mixed["tint-warning"]!);
+      check("danger callout", colors.fg!, mixed["tint-danger"]!);
       // The neutral badge and table headers.
       check("neutral badge", colors.fg!, colors["surface-2"]!);
       check("table header", colors["fg-muted"]!, colors["surface-2"]!);

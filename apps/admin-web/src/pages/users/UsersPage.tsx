@@ -40,19 +40,20 @@ export function UsersPage() {
     {
       key: "username",
       header: t("users.username"),
+      kind: "primary",
       cell: (u) => (
-        <Link to={`/users/${u.id}`} className="font-semibold text-(--color-primary)">
+        <Link to={`/users/${u.id}`} className="text-(--color-primary)">
           {u.username}
         </Link>
       ),
     },
-    { key: "name", header: t("users.displayName"), cell: (u) => u.display_name || "—", from: "md" },
-    { key: "status", header: t("common.status"), cell: (u) => <UserStatusBadge user={u} /> },
-    { key: "expires", header: t("users.expires"), cell: (u) => formatDate(lang, u.expires_at), from: "md" },
-    { key: "devices", header: t("users.devices"), cell: (u) => `${u.device_count} / ${u.device_limit}`, numeric: true, from: "lg" },
-    { key: "ips", header: t("users.ips"), cell: (u) => u.allocation_count, numeric: true },
-    { key: "quota", header: t("users.quota.short"), cell: (u) => formatBytes(u.traffic_quota_bytes), numeric: true, from: "lg" },
-    { key: "login", header: t("users.lastLogin"), cell: (u) => formatDateTime(lang, u.last_login_at), from: "lg" },
+    { key: "name", header: t("users.displayName"), cell: (u) => u.display_name, from: "md" },
+    { key: "status", header: t("common.status"), kind: "status", cell: (u) => <UserStatusBadge user={u} /> },
+    { key: "expires", header: t("users.expires"), kind: "datetime", cell: (u) => formatDate(lang, u.expires_at), from: "md" },
+    { key: "devices", header: t("users.devices"), kind: "count", cell: (u) => `${u.device_count} / ${u.device_limit}`, from: "lg" },
+    { key: "ips", header: t("users.ips"), kind: "count", cell: (u) => u.allocation_count, from: "md" },
+    { key: "quota", header: t("users.quota.short"), kind: "count", cell: (u) => formatBytes(u.traffic_quota_bytes), from: "lg" },
+    { key: "login", header: t("users.lastLogin"), kind: "datetime", cell: (u) => formatDateTime(lang, u.last_login_at), from: "lg" },
   ];
 
   return (

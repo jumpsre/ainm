@@ -10,7 +10,7 @@ import { DashboardPage } from "./dashboard/DashboardPage";
 import { DevicesPage } from "./devices/DevicesPage";
 import { UserDetailPage } from "./users/UserDetailPage";
 import { UsersPage } from "./users/UsersPage";
-import { expectUnusable } from "../test/actions";
+import { expectUnusable, rowAction } from "../test/actions";
 
 const admin = session(["dashboard:read", "user:read", "user:write", "device:read", "device:write", "allocation:read"], ["super_admin"]);
 const readOnly = session(["dashboard:read", "user:read", "device:read", "allocation:read"], ["auditor"]);
@@ -53,7 +53,7 @@ describe("operations console", () => {
     fakeServer({ "GET /dashboard/summary": () => ({ body: summary() }) });
     renderPage(<DashboardPage />, { session: admin });
     await screen.findByRole("region", { name: "Overview" });
-    expect(screen.queryByText(/wait for the credential to be disabled upstream/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/waiting for the credential to be disabled upstream/)).not.toBeInTheDocument();
   });
 
   it("says so when the lists are empty", async () => {
@@ -335,7 +335,9 @@ describe("user detail", () => {
     const server = fakeServer({ ...base, [`POST /users/${ada.id}/disable`]: () => ({ body: { ...ada, status: "disabled" } }) });
     const ue = userEvent.setup();
     open();
-    await ue.click(await screen.findByRole("button", { name: "Disable user" }));
+    await screen.findByRole("heading", { name: "ada" });
+    // Hard to undo: in the More menu (docs/design/10-ui-ux.md 4.3).
+    await ue.click(await rowAction(ue, "Disable user"));
     const dialog = screen.getByRole("dialog", { name: "Disable ada?" });
     const confirm = within(dialog).getByRole("button", { name: "Disable user" });
     expect(confirm).toBeDisabled();
@@ -354,7 +356,12 @@ describe("user detail", () => {
     const ue = userEvent.setup();
     open();
     expect(await screen.findByText("left the team")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Disable user" })).not.toBeInTheDocument();
+    // The header has Edit and Enable; More holds the rest, and no Disable for a user who already is.
+    const header = screen.getByRole("heading", { name: "ada" }).parentElement!;
+    expect(within(header).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Edit", "Enable", "More actions: ada"]);
+    await ue.click(within(header).getByRole("button", { name: "More actions: ada" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Reset password", "Sign out everywhere"]);
+    await ue.keyboard("{Escape}");
     await ue.click(screen.getByRole("button", { name: "Enable" }));
     expect(await screen.findByText("The user is enabled.")).toBeInTheDocument();
     expect(server.keys()).toContain(`POST /users/${ada.id}/enable`);
@@ -364,7 +371,8 @@ describe("user detail", () => {
     fakeServer({ ...base, [`POST /users/${ada.id}/reset-password`]: () => ({ body: { initial_password: "New-Pass-1177" } }) });
     const ue = userEvent.setup();
     open();
-    await ue.click(await screen.findByRole("button", { name: "Reset password" }));
+    await screen.findByRole("heading", { name: "ada" });
+    await ue.click(await rowAction(ue, "Reset password"));
     const dialog = screen.getByRole("dialog", { name: "Reset the password of ada?" });
     expect(screen.queryByText("New-Pass-1177")).not.toBeInTheDocument();
     await ue.click(within(dialog).getByRole("button", { name: "Reset password" }));
@@ -377,7 +385,8 @@ describe("user detail", () => {
     const server = fakeServer({ ...base, [`POST /users/${ada.id}/force-logout`]: () => ({ status: 204 }) });
     const ue = userEvent.setup();
     open();
-    await ue.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
+    await screen.findByRole("heading", { name: "ada" });
+    await ue.click(await rowAction(ue, "Sign out everywhere"));
     expect(server.keys()).not.toContain(`POST /users/${ada.id}/force-logout`);
     await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out everywhere" }));
     expect(await screen.findByText("The user's sessions were ended.")).toBeInTheDocument();
@@ -476,7 +485,8 @@ describe("user detail", () => {
     });
     const ue = userEvent.setup();
     open();
-    await ue.click(await screen.findByRole("button", { name: "Reset password" }));
+    await screen.findByRole("heading", { name: "ada" });
+    await ue.click(await rowAction(ue, "Reset password"));
     await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset password" }));
     expect(await screen.findByTestId("one-time-secret")).toHaveTextContent("New-Pass-1177");
     // The page behind fails to reload; the password is still there, in the only dialog.
@@ -519,13 +529,30 @@ describe("user detail", () => {
 
   it("disables every change for a read-only role", async () => {
     fakeServer(base);
+    const ue = userEvent.setup();
     open(readOnly);
     await screen.findByRole("heading", { name: "ada" });
-    for (const name of ["Edit", "Reset password", "Sign out everywhere", "Disable user"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button, name).toBeDisabled();
-      expect(button, name).toHaveAccessibleDescription(READ_ONLY);
-    }
+    // Edit is in the header, the others in its More menu: each says why it cannot be used.
+    for (const name of ["Edit", "Reset password", "Sign out everywhere", "Disable user"]) expectUnusable(await rowAction(ue, name), READ_ONLY, name);
+  });
+
+  it("shows Edit in the header and puts the hard-to-undo actions in More, marked as such", async () => {
+    fakeServer(base);
+    const ue = userEvent.setup();
+    open();
+    await screen.findByRole("heading", { name: "ada" });
+    // The way back is the breadcrumb, and on a phone an arrow by the title: no line of text above it.
+    const back = screen.getByRole("link", { name: "Back to users" });
+    expect(back).toHaveClass("md:hidden");
+    expect(back).toHaveTextContent("");
+    const header = screen.getByRole("heading", { name: "ada" }).parentElement!;
+    expect(within(header).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Edit", "More actions: ada"]);
+    await ue.click(within(header).getByRole("button", { name: "More actions: ada" }));
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Reset password", "Sign out everywhere", "Disable user"]);
+    for (const item of items) expect(item, item.textContent!).toHaveClass("text-(--color-danger)");
+    // A solid danger button is kept for the confirmation dialog.
+    expect(document.querySelector("button.bg-\\(--color-danger\\)")).toBeNull();
   });
 
   it("shows the error state for a user that does not exist", async () => {
@@ -563,7 +590,8 @@ describe("devices", () => {
     expect(within(row("Old phone")).getByRole("button", { name: "Unbind Old phone" })).toBeInTheDocument();
     expect(within(row("Sold tablet")).getByText("Unbound")).toBeInTheDocument();
     expect(within(row("Sold tablet")).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(row("Ada's laptop")).getByRole("link", { name: "ada" })).toHaveAttribute("href", `/users/${laptop.user_id}`);
+    // The user's link is in its column and, for a phone, under the device's name.
+    for (const link of within(row("Ada's laptop")).getAllByRole("link", { name: "ada" })) expect(link).toHaveAttribute("href", `/users/${laptop.user_id}`);
   });
 
   it("names the actions of same-named devices of different users apart", async () => {

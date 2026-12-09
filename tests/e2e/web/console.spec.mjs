@@ -64,6 +64,37 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await menu.click();
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
+  // The same view in Chinese as well, for the report (docs/plan/M3h-plan.md 3), only when screenshots are kept.
+  // `again` puts back what a reload closes, such as an open menu.
+  const shootBoth = async (name, again) => {
+    await shoot(page, layout, name);
+    if (!process.env.E2E_SCREENSHOTS) return;
+    for (const lang of ["zh", "en"]) {
+      await page.evaluate((l) => localStorage.setItem("anm.lang", l), lang);
+      await page.reload();
+      await page.locator("h1").first().waitFor();
+      await page.waitForLoadState("networkidle");
+      if (lang === "zh") {
+        if (again) await again();
+        await shoot(page, layout, `${name}-zh`);
+        if (again) await page.keyboard.press("Escape");
+      }
+    }
+  };
+  // On a phone every table fits the screen: no column is pushed out of sight (10-ui-ux 4.5, M3h).
+  const tablesFit = async (where) => {
+    for (const box of await page.locator('[role="region"]:has(table)').all()) {
+      const { scroll, client } = await box.evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth }));
+      expect(scroll, `${where}: the table needs no sideways scrolling`).toBeLessThanOrEqual(client);
+    }
+  };
+  // The list a page leads back to: the breadcrumb on a wide screen, the arrow by the title on a phone.
+  const back = async (label, list) => {
+    if (phone) await page.getByRole("link", { name: label }).click();
+    else await where.getByRole("link", { name: list }).click();
+    await expect(page.getByRole("heading", { name: list, level: 1 })).toBeVisible();
+  };
+
   // The page's top bar on a phone: one line, 56px, the page's name on one line too (10-ui-ux 4.1.1).
   const oneLineHeader = async (whole) => {
     const bar = await page.locator("header").boundingBox();
@@ -192,8 +223,13 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(form).toBeHidden();
   const credentialRow = page.getByRole("row").filter({ hasText: names.credential });
   await expect(credentialRow).toBeVisible();
-  // The secret is not on the page.
-  await expect(credentialRow.getByLabel("Hidden")).toBeVisible();
+  // The secret is not on the page. Its column is left out on a phone; on a wide screen the mask and
+  // its button are on one line.
+  if (!phone) {
+    await expect(credentialRow.getByLabel("Hidden")).toBeVisible();
+    const [mask, eye] = [await credentialRow.getByLabel("Hidden").boundingBox(), await credentialRow.getByRole("button", { name: "Show secret" }).boundingBox()];
+    expect(Math.abs(mask.y + mask.height / 2 - (eye.y + eye.height / 2)), "the mask and its button are on one line").toBeLessThanOrEqual(4);
+  }
   await expect(page.getByText(`pw-${layout}-`)).toHaveCount(0);
   await scan(page, "credentials");
 
@@ -201,6 +237,15 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await open("IP pool");
   await page.getByRole("link", { name: "Import many" }).click();
   await expect(page.getByRole("heading", { name: "Import IP resources" })).toBeVisible();
+  // A file, chosen with the console's own button (the browser's control is hidden), is checked the same way.
+  await expect(page.getByRole("button", { name: "Choose a CSV file" })).toBeVisible();
+  await page.getByLabel("Or upload a CSV file").setInputFiles({ name: `pool-${layout}.csv`, mimeType: "text/csv", buffer: Buffer.from(`192.0.2.${n}7,File ${layout} A,US\n192.0.2.${n}8,File ${layout} B,US\n`) });
+  await expect(page.getByText(`pool-${layout}.csv`)).toBeVisible();
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByRole("status")).toContainText("Rows that can be imported: 2; rows that cannot: 0");
+  await expect(page.getByRole("table", { name: "Pre-check report" }).getByRole("row")).toHaveCount(3);
+  if (phone) await tablesFit("import pre-check");
+  await page.getByRole("button", { name: "Back to edit" }).click();
   await page.getByLabel("Paste the rows").fill(`${names.ips[0]},Web ${layout} A,US\n${names.ips[1]},Web ${layout} B,US\nnot-an-address`);
   await page.getByLabel("Link every row to a node").selectOption({ label: names.node });
   await page.getByRole("button", { name: "Check" }).click();
@@ -211,7 +256,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await page.getByRole("button", { name: "Import the rows (2)" }).click();
   await expect(page.getByRole("status")).toContainText("Rows imported: 2; not imported: 1");
   expect((await api(`/ips?q=192.0.2.${n}`)).items.map((i) => i.address).sort()).toEqual(names.ips);
-  await page.getByRole("link", { name: "Back to the IP pool" }).click();
+  await back("Back to the IP pool", "IP pool");
 
   // The first one is marked available, as after a check of the line.
   const ip = names.ips[0];
@@ -268,6 +313,23 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   if (!phone) await expect(where.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/users");
   await shoot(page, layout, "user-breadcrumb");
   await scan(page, "user detail");
+  // The header shows Edit; the hard-to-undo actions are in More, in the danger color (10-ui-ux 4.3).
+  const header = page.getByRole("heading", { name: names.user, level: 1 }).locator("..");
+  await expect(header.getByRole("button")).toHaveCount(2);
+  await expect(header.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  // Found by its kind rather than its name, so it opens in either language.
+  const more = async () => {
+    await header.locator('button[aria-haspopup="menu"]').click();
+    await expect(page.getByRole("menu")).toBeVisible();
+  };
+  await expect(header.getByRole("button", { name: `More actions: ${names.user}` })).toBeVisible();
+  await more();
+  await expect(page.getByRole("menuitem")).toHaveText(["Reset password", "Sign out everywhere", "Disable user"]);
+  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
+  await scan(page, "user detail, More");
+  await shootBoth("user-more", more);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
 
   // ---- Allocate the IP to the user through the wizard.
   await open("IP allocations");
@@ -304,12 +366,36 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await after.getByRole("button", { name: "Done" }).click();
   await expect(row.getByText("Waiting for upstream")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" })).toContainText("Only then is the IP released.");
+  // Its one action is a button on one line of a row's height; on a phone, a menu in view.
+  if (phone) await expect(row.getByRole("button", { name: `Actions: ${ip}` })).toBeInViewport({ ratio: 1 });
+  else {
+    const confirmButton = await row.getByRole("button", { name: `Confirm disabled: ${ip}` }).boundingBox();
+    expect(confirmButton.height, "the button is on one line").toBeLessThanOrEqual(33);
+    const rowTops = await row.getByRole("button").evaluateAll((all) => [...new Set(all.filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().top)))]);
+    expect(rowTops.length, "the row's buttons are on one line").toBeLessThanOrEqual(1);
+  }
+  if (phone) await tablesFit("IP allocations");
+  // The console calls it out too, and leads to the allocations that wait.
+  await open("Operations console");
+  const calledOut = page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" });
+  await expect(calledOut).toContainText("Only then is the IP released.");
+  await scan(page, "console with a notice");
+  await shootBoth("console-notice");
+  await page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" }).getByRole("link", { name: "Show these allocations" }).click();
+  await expect(page.getByRole("heading", { name: "IP allocations", level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/allocations\?status=revoking$/);
+  await expect(page.getByLabel("Status")).toHaveValue("revoking");
+  await expect(row.getByText("Waiting for upstream")).toBeVisible();
+  await shootBoth("allocations-waiting");
+  // Back to all of them: the address follows the filter.
+  await page.getByLabel("Status").selectOption("");
+  await expect(page).toHaveURL(/\/allocations$/);
   let held = (await api(`/ips?q=${ip}`)).items[0];
   expect(held.status, "the IP is not released by reclaiming alone").toBe("allocated");
   expect((await api(`/allocations?ip_id=${held.id}`)).items.map((a) => a.status)).toEqual(["revoking"]);
 
   // ---- An admin confirms the credential was disabled upstream: only now is the IP free.
-  await page.getByRole("button", { name: `Confirm disabled upstream: ${ip}` }).click();
+  await act(`Confirm disabled: ${ip}`, ip);
   const confirm = dialog(`Is credential ${names.credential} disabled on node ${names.node}?`);
   await expect(confirm).toContainText("recorded in the audit log under your name");
   await confirm.getByRole("button", { name: "Yes, it is disabled" }).click();
@@ -324,7 +410,17 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // The audit log has the reclaim, with the reason that was typed.
   await open("Audit log");
   await page.getByLabel("Action", { exact: true }).fill("allocation.revoke");
-  await expect(page.getByRole("table", { name: "Audit log" }).getByText(account.username).first()).toBeVisible();
+  const reclaimed = page.getByRole("table", { name: "Audit log" }).getByRole("row").filter({ hasText: "allocation.revoke" }).first();
+  await expect(reclaimed).toBeVisible();
+  // Who did it is a column of its own from the md width up; on a phone it is in the details.
+  if (!phone) await expect(reclaimed.getByText(account.username)).toBeVisible();
+  else {
+    await act("Details of allocation.revoke", (await reclaimed.getByRole("button", { name: /^Actions: / }).getAttribute("aria-label")).replace(/^Actions: /, ""));
+    await expect(dialog("Details")).toContainText(account.username);
+    await page.keyboard.press("Escape");
+    await expect(dialog("Details")).toBeHidden();
+  }
+  if (phone) await tablesFit("audit log");
   await scan(page, "audit log");
 
   // ---- 3x-ui: ops create an inbound and a client in the panel; the admin registers the panel.
@@ -395,15 +491,19 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   const nodeRow = page.getByRole("row").filter({ hasText: synced.inbound });
   await expect(nodeRow.getByText("3x-ui", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(nodeRow.getByText(synced.panel, { exact: true }).filter({ visible: true })).toHaveCount(1);
-  // No changes are offered for it: a note says where it is changed (10-ui-ux 4.2.1).
-  await expect(nodeRow.getByText("Synced from 3x-ui; change it in the panel")).toBeVisible();
+  // No changes are offered for it: it says Read-only, and where it is changed (10-ui-ux 4.2.1, M3h).
+  await expect(nodeRow.getByText("Read-only", { exact: true })).toBeVisible();
+  await expect(nodeRow.getByText("Read-only", { exact: true })).toHaveAccessibleDescription("Synced from 3x-ui; change it in the panel");
   await expect(nodeRow.getByRole("button")).toHaveCount(0);
   await shoot(page, layout, "nodes-synced");
   await open("Credentials");
   const clientRow = page.getByRole("row").filter({ hasText: client.email });
   // Its state on the panel is shown at every width, phone included.
   await expect(clientRow.getByText("Working", { exact: true }).filter({ visible: true })).toHaveCount(1);
-  await expect(clientRow.getByText("Synced from 3x-ui; change it in the panel")).toBeVisible();
+  await expect(clientRow.getByText("Read-only", { exact: true })).toBeVisible();
+  await expect(clientRow.getByText("Read-only", { exact: true })).toHaveAccessibleDescription("Synced from 3x-ui; change it in the panel");
+  await expect(page.getByText("Credentials synchronised from a 3x-ui panel are read-only here")).toBeVisible();
+  await shootBoth("credentials");
   await expect(page.getByRole("button", { name: `Edit ${client.email}` })).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Delete ${client.email}` })).toHaveCount(0);
   await scan(page, "synchronised credentials");
@@ -416,7 +516,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await page.getByRole("button", { name: "Check" }).click();
   await page.getByRole("button", { name: "Import the rows (1)" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Rows imported" })).toContainText("Rows imported: 1; not imported: 0");
-  await page.getByRole("link", { name: "Back to the IP pool" }).click();
+  await back("Back to the IP pool", "IP pool");
   await page.getByLabel("Search").fill(synced.ip);
   await act(`Change status of ${synced.ip}`, synced.ip);
   form = dialog(`Change the status of ${synced.ip}`);
@@ -449,12 +549,12 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await todo.getByRole("button", { name: "Done" }).click();
   // No statement is asked for: the synchronisation will see the client disabled.
   await expect(syncedRow).toContainText(`Disable client ${client.email} on ${synced.panel} in 3x-ui.`);
-  await expect(page.getByRole("button", { name: `Confirm disabled upstream: ${synced.ip}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Confirm disabled: ${synced.ip}` })).toHaveCount(0);
   expect((await api(`/ips?q=${synced.ip}`)).items[0].status, "the IP is held until 3x-ui says the client is disabled").toBe("allocated");
 
   // Ops disable the client in 3x-ui. A synchronisation (here started from the row) releases the IP.
   await setClientEnabled(client, false);
-  await syncedRow.getByRole("button", { name: `Sync now: ${synced.panel}` }).click();
+  await act(`Sync now: ${synced.panel}`, synced.ip);
   await expect(page.getByText(/Reclaimed allocations released: \d+\./)).toBeVisible();
   await expect(syncedRow.getByText("Reclaimed")).toBeVisible();
   const freed = (await api(`/ips?q=${synced.ip}`)).items[0];
@@ -463,7 +563,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   expect([releasedBySync.status, releasedBySync.upstream_disabled_confirmed_by]).toEqual(["revoked", "sync"]);
   // The credential now shows as disabled on the panel, at every width.
   await open("Credentials");
-  await expect(page.getByRole("row").filter({ hasText: client.email }).getByText("Disabled", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole("row").filter({ hasText: client.email }).getByText("Disabled on the panel", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await scan(page, "allocations after the synchronisation");
 
   // Switch the panel off, so the next layout's run sees only its own panel.
@@ -473,7 +573,9 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await scan(page, "stop synchronising");
   await stop.getByRole("button", { name: "Disable" }).click();
   await expect(stop).toBeHidden();
-  await expect(panelRow.getByText("Switched off")).toBeVisible();
+  // Switched off is its status (a column, or on a phone a badge by the name); it offers no Sync now.
+  await expect(panelRow.getByText("Disabled", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: `Sync now: ${synced.panel}` })).toHaveCount(0);
   // A panel that is no longer read still says how old its data is.
   await expect(panelRow).toContainText("Data as of");
 
@@ -499,28 +601,34 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(form).toBeHidden();
   const oldRow = page.getByRole("row").filter({ hasText: old });
   await expect(oldRow.getByText("Full-access token")).toBeVisible();
-  await expect(oldRow).toContainText("The token of this 3x-ui version can do everything on the panel.");
+  // What that means is said once, above the table, not in the row.
+  const fullAccess = page.getByRole("status").filter({ hasText: "Panels with a full-access token:" });
+  await expect(fullAccess).toContainText("The token of this 3x-ui version can do everything on the panel.");
+  await expect(page.getByText(/The token of this 3x-ui version can do everything/)).toHaveCount(1);
+  await expect(oldRow).not.toContainText("can do everything");
+  if (phone) await tablesFit("3x-ui panels");
+  await shootBoth("panels");
   // The 3.12 panel, whose token is the scoped one, has no such warning.
   await expect(panelRow.getByText("Full-access token")).toHaveCount(0);
   expect(await page.content(), "the token is not on the page").not.toContain(legacy.syncToken);
   await scan(page, "3x-ui panels with a 3.4 panel");
   await act(`Disable ${old}`, old);
   await dialog(`Stop synchronising ${old}?`).getByRole("button", { name: "Disable" }).click();
-  await expect(oldRow.getByText("Switched off")).toBeVisible();
+  await expect(oldRow.getByText("Disabled", { exact: true }).filter({ visible: true })).toHaveCount(1);
 
   // ---- The default network policy: change it, add a rule, store it after the confirmation.
   await open("Network policy");
   const beforePolicy = await api("/policies/default");
   const lease = String(beforePolicy.sync.offline_lease_hours === 36 ? 37 : 36);
   const ruleValue = `policy-${layout}.example.test`;
-  await expect(page.getByLabel("Offline lease (hours)")).toHaveValue(String(beforePolicy.sync.offline_lease_hours));
+  await expect(page.getByLabel("Offline lease")).toHaveValue(String(beforePolicy.sync.offline_lease_hours));
   await scan(page, "network policy");
   const save = page.getByRole("button", { name: "Save" });
   await expect(save).toBeDisabled();
-  await page.getByLabel("Offline lease (hours)").fill("0");
+  await page.getByLabel("Offline lease").fill("0");
   await expect(page.getByText("Enter a whole number from 1 to 168.")).toBeVisible();
   await expect(save).toBeDisabled();
-  await page.getByLabel("Offline lease (hours)").fill(lease);
+  await page.getByLabel("Offline lease").fill(lease);
   await page.getByRole("switch", { name: "WebRTC leak" }).setChecked(!beforePolicy.diagnostics.critical.includes("webrtc"));
   await page.getByRole("button", { name: "Add rule" }).click();
   const added = page.getByRole("group", { name: `Rule ${beforePolicy.rules.length + 1}`, exact: true });
@@ -556,6 +664,32 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await open(name);
     await expect(landmark).toBeVisible();
     await scan(page, name);
+    if (phone) await tablesFit(name);
+  }
+  // The sign-in log's result is in view on a phone too.
+  await open("Sign-in log");
+  await expect(page.getByRole("table", { name: "Sign-in log" }).getByRole("row").nth(1).getByText(/^(Success|Failed)$/)).toBeInViewport({ ratio: 1 });
+  if (phone) await shootBoth("login-logs");
+  // The rest of the lists fit a phone as well.
+  if (phone) {
+    for (const name of ["Users", "IP pool", "IP allocations", "Nodes", "3x-ui panels", "Credentials", "Audit log"]) {
+      await open(name);
+      await expect(page.getByRole("table").first()).toBeVisible();
+      await tablesFit(name);
+    }
+  } else {
+    // A title sits at the same place on every page, with a button beside it or not (10-ui-ux 4.2.0).
+    const tops = [];
+    for (const name of ["Users", "Devices", "System settings"]) {
+      await open(name);
+      tops.push((await page.getByRole("heading", { level: 1 }).boundingBox()).y);
+    }
+    expect(Math.max(...tops) - Math.min(...tops), "titles at the same height").toBeLessThanOrEqual(1);
+    // A form is no wider than a form needs, with the unit after a number's box.
+    const settings = page.getByLabel("Site name").locator("xpath=ancestor::form[1]");
+    expect((await settings.boundingBox()).width, "the settings form is at most 672px wide").toBeLessThanOrEqual(672);
+    await expect(page.getByText("No changes yet")).toBeVisible();
+    await shootBoth("settings");
   }
   // On a shorter screen the list scrolls, and the page that opens is in view in it.
   if (!phone) {
@@ -573,6 +707,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(page.getByRole("heading", { name: "My account", level: 1 })).toBeVisible();
   await expect(page.getByRole("table", { name: "Where you are signed in" })).toBeVisible();
   await scan(page, "My account");
+  if (phone) await tablesFit("My account");
 
   // ---- Sign out, from the account menu: the console is closed again.
   await accountMenu();

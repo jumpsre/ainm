@@ -4,6 +4,11 @@
 /* Tailwind's font-size, spacing and radius scales, generated from the same tokens. */
 @import "./theme.generated.css";
 
+/* A layout constant, not a design token (docs/design/10-ui-ux.md 4.2.0): the widest the page content gets. */
+@theme {
+  --container-page: 100rem;
+}
+
 :root {
   color-scheme: light dark;
   /* Colors that have no token of their own are derived from the tokens. */

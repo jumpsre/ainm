@@ -296,6 +296,9 @@ describe("admins and roles", () => {
     expect(within(row("tester")).getByText("Super admin")).toBeInTheDocument();
     expect(row("nina")).toHaveTextContent("Network admin");
     expect(row("omar")).toHaveTextContent("Disabled");
+    // Switched off by an admin is neutral, not an error (10-ui-ux 2.4.1).
+    expect(within(row("omar")).getByText("Disabled")).toHaveClass("bg-(--color-surface-2)");
+    expect(within(row("nina")).getByText("Active")).toHaveClass("bg-(--tint-success)");
     expect(row("omar")).toHaveTextContent("Not set up yet");
     // The first action in the row, the rest under More: enabling omar is one of them.
     expect(within(row("omar")).getByRole("button", { name: "Change roles of omar" })).toBeInTheDocument();
@@ -497,14 +500,14 @@ describe("system settings", () => {
     const save = await screen.findByRole("button", { name: "Save" });
     // Nothing changed yet: nothing to save.
     expect(save).toBeDisabled();
-    const reminder = screen.getByLabelText("Expiry reminder (days)");
+    const reminder = screen.getByLabelText("Expiry reminder");
     await ue.clear(reminder);
     await ue.type(reminder, "91");
     expect(screen.getByText("Enter a whole number from 1 to 90.")).toBeInTheDocument();
     expect(save).toBeDisabled();
     await ue.clear(reminder);
     await ue.type(reminder, "14");
-    const keep = screen.getByLabelText("Keep IPs of inactive users (days)");
+    const keep = screen.getByLabelText("Keep IPs of inactive users for");
     await ue.clear(keep);
     await ue.type(keep, "0");
     await ue.click(save);
@@ -512,7 +515,7 @@ describe("system settings", () => {
     expect(server.calls.find((c) => c.key === "PATCH /settings")!.body).toEqual({ expiry_reminder_days: 14, user_ip_retention_days: 0 });
     // The form now starts from what was saved.
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeDisabled());
-    expect(screen.getByLabelText("Expiry reminder (days)")).toHaveValue("14");
+    expect(screen.getByLabelText("Expiry reminder")).toHaveValue("14");
   });
 
   it("says why when saving fails, and is read-only for a role that cannot write", async () => {

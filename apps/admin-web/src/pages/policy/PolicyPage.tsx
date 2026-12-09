@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, ApiError } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Button, Card, ConfirmDialog, SelectField, Switch, TextAreaField, TextField, useToastStore } from "../../components/ui";
+import { Button, ConfirmDialog, Section, SelectField, Switch, TextAreaField, TextField, useToastStore } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { useWriteGuard } from "../../lib/useAction";
@@ -31,6 +31,7 @@ function Form({ policy, onStored }: { policy: Policy; onStored: (stored: Policy)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
+  const noChangesId = useId();
 
   const set = <Key extends keyof PolicyForm>(key: Key, value: PolicyForm[Key]) => setForm((f) => ({ ...f, [key]: value }));
   const text = (key: "nameservers" | "maxAttempts" | "backoff" | "ttlSeconds" | "pollSeconds" | "leaseHours") => (e: { target: { value: string } }) => set(key, e.target.value);
@@ -79,11 +80,9 @@ function Form({ policy, onStored }: { policy: Policy; onStored: (stored: Policy)
     }
   };
 
-  const section = "flex flex-col gap-4";
-  const heading = "m-0 text-md font-semibold";
   return (
     <form
-      className="flex flex-col gap-4"
+      className="flex max-w-2xl flex-col gap-4"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -92,8 +91,7 @@ function Form({ policy, onStored }: { policy: Policy; onStored: (stored: Policy)
     >
       <p className="m-0 text-sm text-(--color-fg-muted)">{t("policy.updated", { name: base.updated_by, time: formatDateTime(lang, base.updated_at), version: base.version })}</p>
 
-      <Card className={section}>
-        <h2 className={heading}>{t("policy.routing")}</h2>
+      <Section title={t("policy.routing")}>
         <SelectField label={t("policy.mode")} value={form.mode} disabled={readOnly} onChange={(e) => set("mode", e.target.value as PolicyForm["mode"])} hint={t(`policy.mode.${form.mode}.hint` as MessageKey)}>
           {MODES.map((m) => (
             <option key={m} value={m}>
@@ -102,10 +100,9 @@ function Form({ policy, onStored }: { policy: Policy; onStored: (stored: Policy)
           ))}
         </SelectField>
         <Switch label={t("policy.ipv6")} checked={form.ipv6} disabled={readOnly} onChange={(v) => set("ipv6", v)} />
-      </Card>
+      </Section>
 
-      <Card className={section}>
-        <h2 className={heading}>{t("policy.dns")}</h2>
+      <Section title={t("policy.dns")}>
         <SelectField label={t("policy.dns.mode")} value={form.dnsMode} disabled={readOnly} onChange={(e) => set("dnsMode", e.target.value as PolicyForm["dnsMode"])}>
           {DNS_MODES.map((m) => (
             <option key={m} value={m}>
@@ -114,10 +111,9 @@ function Form({ policy, onStored }: { policy: Policy; onStored: (stored: Policy)
           ))}
         </SelectField>
         <TextAreaField label={t("policy.dns.servers")} rows={4} value={form.nameservers} readOnly={readOnly} onChange={text("nameservers")} hint={t("policy.dns.servers.hint", { max: LIMITS.nameservers[1] })} error={said(problems.nameservers)} spellCheck={false} />
-      </Card>
+      </Section>
 
-      <Card className={section}>
-        <h2 className={heading}>{t("policy.rules")}</h2>
+      <Section title={t("policy.rules")}>
         <p className="m-0 text-sm text-(--color-fg-muted)">{t("policy.rules.body")}</p>
         {form.rules.length === 0 ? <p className="m-0 text-sm">{t("policy.rules.none")}</p> : null}
         <ol className="m-0 flex list-none flex-col gap-3 p-0">
@@ -168,45 +164,48 @@ function Form({ policy, onStored }: { policy: Policy; onStored: (stored: Policy)
             {t("policy.rule.add")}
           </Button>
         </div>
-      </Card>
+      </Section>
 
-      <Card className={section}>
-        <h2 className={heading}>{t("policy.reconnect")}</h2>
-        <TextField label={t("policy.reconnect.attempts")} value={form.maxAttempts} readOnly={readOnly} onChange={text("maxAttempts")} inputMode="numeric" hint={t("policy.reconnect.attempts.hint")} error={said(problems.maxAttempts)} maxLength={6} />
-        <TextField label={t("policy.reconnect.backoff")} value={form.backoff} readOnly={readOnly} onChange={text("backoff")} hint={t("policy.reconnect.backoff.hint")} error={said(problems.backoff)} maxLength={80} />
-      </Card>
+      <Section title={t("policy.reconnect")}>
+        <TextField label={t("policy.reconnect.attempts")} width="number" value={form.maxAttempts} readOnly={readOnly} onChange={text("maxAttempts")} inputMode="numeric" hint={t("policy.reconnect.attempts.hint")} error={said(problems.maxAttempts)} maxLength={6} />
+        <TextField label={t("policy.reconnect.backoff")} suffix={t("common.unit.seconds")} value={form.backoff} readOnly={readOnly} onChange={text("backoff")} hint={t("policy.reconnect.backoff.hint")} error={said(problems.backoff)} maxLength={80} />
+      </Section>
 
-      <Card className={section}>
-        <h2 className={heading}>{t("policy.diagnostics")}</h2>
+      <Section title={t("policy.diagnostics")}>
         <fieldset className="m-0 flex min-w-0 flex-col border-0 p-0">
           <legend className="p-0 pb-2 text-sm font-medium">{t("policy.diagnostics.critical")}</legend>
           {CHECKS.map((check) => (
             <Switch key={check} label={t(`policy.check.${check}` as MessageKey)} checked={form.critical.includes(check)} disabled={readOnly} onChange={(on) => set("critical", on ? [...form.critical, check] : form.critical.filter((c) => c !== check))} />
           ))}
         </fieldset>
-        <TextField label={t("policy.diagnostics.ttl")} value={form.ttlSeconds} readOnly={readOnly} onChange={text("ttlSeconds")} inputMode="numeric" hint={t("policy.diagnostics.ttl.hint")} error={said(problems.ttlSeconds)} maxLength={6} />
-      </Card>
+        <TextField label={t("policy.diagnostics.ttl")} width="number" suffix={t("common.unit.seconds")} value={form.ttlSeconds} readOnly={readOnly} onChange={text("ttlSeconds")} inputMode="numeric" hint={t("policy.diagnostics.ttl.hint")} error={said(problems.ttlSeconds)} maxLength={6} />
+      </Section>
 
-      <Card className={section}>
-        <h2 className={heading}>{t("policy.sync")}</h2>
-        <TextField label={t("policy.sync.poll")} value={form.pollSeconds} readOnly={readOnly} onChange={text("pollSeconds")} inputMode="numeric" error={said(problems.pollSeconds)} maxLength={6} />
-        <TextField label={t("policy.sync.lease")} value={form.leaseHours} readOnly={readOnly} onChange={text("leaseHours")} inputMode="numeric" hint={t("policy.sync.lease.hint")} error={said(problems.leaseHours)} maxLength={6} />
-      </Card>
+      <Section title={t("policy.sync")}>
+        <TextField label={t("policy.sync.poll")} width="number" suffix={t("common.unit.seconds")} value={form.pollSeconds} readOnly={readOnly} onChange={text("pollSeconds")} inputMode="numeric" error={said(problems.pollSeconds)} maxLength={6} />
+        <TextField label={t("policy.sync.lease")} width="number" suffix={t("common.unit.hours")} value={form.leaseHours} readOnly={readOnly} onChange={text("leaseHours")} inputMode="numeric" hint={t("policy.sync.lease.hint")} error={said(problems.leaseHours)} maxLength={6} />
+      </Section>
 
       {error ? (
         <p role="alert" className="m-0 text-sm text-(--color-danger)">
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" variant="primary" disabled={busy || blocked || unchanged || conflict} disabledReason={guard} aria-describedby={unchanged && !guard ? noChangesId : undefined}>
+          {t("common.save")}
+        </Button>
         {conflict ? (
           <Button disabled={busy} onClick={() => void loadLatest()}>
             {t("common.loadLatest")}
           </Button>
         ) : null}
-        <Button type="submit" variant="primary" disabled={busy || blocked || unchanged || conflict} disabledReason={guard}>
-          {t("common.save")}
-        </Button>
+        {/* Why the button is greyed out, while nothing was changed. */}
+        {unchanged && !guard ? (
+          <span id={noChangesId} className="text-xs text-(--color-fg-muted)">
+            {t("common.noChanges")}
+          </span>
+        ) : null}
       </div>
 
       <ConfirmDialog
@@ -231,8 +230,7 @@ export function PolicyPage() {
   const [stored, setStored] = useState(0);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={t("nav.policy")} />
-      <p className="m-0 text-sm text-(--color-fg-muted)">{t("policy.intro")}</p>
+      <PageHeader title={t("nav.policy")} description={t("policy.intro")} />
       <QueryState query={query}>
         {(policy) => (
           <Form

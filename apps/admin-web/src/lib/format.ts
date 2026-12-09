@@ -2,12 +2,16 @@ import type { Lang } from "../i18n";
 
 const locales: Record<Lang, string> = { en: "en-US", zh: "zh-CN" };
 
-/** A date and time for the reader's language, or a dash when there is none. */
-export function formatDateTime(lang: Lang, iso: string | null | undefined): string {
+/**
+ * A date and time for the reader's language, or a dash when there is none.
+ * Logs ask for `precise`, to the second: entries a few seconds apart must be
+ * told apart and put in order.
+ */
+export function formatDateTime(lang: Lang, iso: string | null | undefined, precise = false): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return new Intl.DateTimeFormat(locales[lang], { dateStyle: "medium", timeStyle: "short" }).format(d);
+  return new Intl.DateTimeFormat(locales[lang], { dateStyle: "medium", timeStyle: precise ? "medium" : "short" }).format(d);
 }
 
 /**

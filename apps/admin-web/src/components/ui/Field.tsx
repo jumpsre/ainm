@@ -1,11 +1,15 @@
 import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cn } from "./cn";
 
-const control =
-  "min-h-11 w-full rounded-sm border border-(--color-border) bg-(--color-surface) px-3 text-sm text-(--color-fg) " +
+const base =
+  "min-h-11 rounded-sm border border-(--color-border) bg-(--color-surface) px-3 text-sm text-(--color-fg) " +
   "placeholder:text-(--color-fg-muted) aria-invalid:border-(--color-danger)";
+const control = `${base} w-full`;
 
 type Shared = { label: string; hint?: string; error?: string };
+
+/** How wide a text field is: the whole column, or a number's width (docs/design/10-ui-ux.md 4.2.3). */
+type Width = "full" | "number";
 
 function Wrapper({ id, label, hint, error, children }: Shared & { id: string; children: ReactNode }) {
   return (
@@ -28,17 +32,41 @@ function Wrapper({ id, label, hint, error, children }: Shared & { id: string; ch
   );
 }
 
-export function TextField({ label, hint, error, className, ...rest }: Shared & InputHTMLAttributes<HTMLInputElement>) {
+/**
+ * A one-line field. `suffix` is the unit, shown after the box rather than in
+ * the label; `width="number"` makes the box as wide as a number needs.
+ */
+export function TextField({
+  label,
+  hint,
+  error,
+  className,
+  suffix,
+  width = "full",
+  ...rest
+}: Shared & InputHTMLAttributes<HTMLInputElement> & { suffix?: string; width?: Width }) {
   const id = useId();
+  const input = (
+    <input
+      id={id}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={[error ? `${id}-error` : hint ? `${id}-hint` : "", suffix ? `${id}-unit` : ""].filter(Boolean).join(" ") || undefined}
+      className={cn(width === "number" ? `${base} w-40` : control, className)}
+      {...rest}
+    />
+  );
   return (
     <Wrapper id={id} label={label} hint={hint} error={error}>
-      <input
-        id={id}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-        className={cn(control, className)}
-        {...rest}
-      />
+      {suffix ? (
+        <span className="flex items-center gap-2">
+          {input}
+          <span id={`${id}-unit`} className="text-sm text-(--color-fg-muted)">
+            {suffix}
+          </span>
+        </span>
+      ) : (
+        input
+      )}
     </Wrapper>
   );
 }

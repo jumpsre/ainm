@@ -109,6 +109,9 @@ describe("network policy page", () => {
     fakeServer({ "GET /policies/default": () => ({ body: policy() }) });
     renderPage(<PolicyPage />, { session: editor });
     expect(await screen.findByText(/^Version 3, last changed by root-admin on /)).toBeInTheDocument();
+    // Nothing changed yet: Save is greyed out and says why (10-ui-ux 4.2.3).
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAccessibleDescription("No changes yet");
     expect(screen.getByLabelText("Proxy mode")).toHaveValue("rule");
     expect(screen.getByRole("switch", { name: "Allow IPv6" })).not.toBeChecked();
     expect(screen.getByLabelText("Enhanced mode")).toHaveValue("fake-ip");
@@ -119,13 +122,13 @@ describe("network policy page", () => {
     expect(within(rules[1]!).getByLabelText("Value")).toHaveValue("CN");
     expect(within(rules[1]!).getByLabelText("Send to")).toHaveValue("DIRECT");
     expect(screen.getByLabelText("Attempts")).toHaveValue("5");
-    expect(screen.getByLabelText("Waits between attempts (seconds)")).toHaveValue("1, 2, 5");
+    expect(screen.getByLabelText("Waits between attempts")).toHaveValue("1, 2, 5");
     expect(screen.getByRole("switch", { name: "Exit IP" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "DNS leak" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "WebRTC leak" })).not.toBeChecked();
-    expect(screen.getByLabelText("A result stays valid for (seconds)")).toHaveValue("300");
-    expect(screen.getByLabelText("Ask the server every (seconds)")).toHaveValue("60");
-    expect(screen.getByLabelText("Offline lease (hours)")).toHaveValue("24");
+    expect(screen.getByLabelText("A result stays valid for")).toHaveValue("300");
+    expect(screen.getByLabelText("Ask the server every")).toHaveValue("60");
+    expect(screen.getByLabelText("Offline lease")).toHaveValue("24");
     // Nothing was changed yet, so there is nothing to save.
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     // No field takes free text that could be a command, a path or an address to fetch.
@@ -152,16 +155,16 @@ describe("network policy page", () => {
     await ue.type(screen.getByLabelText("Upstream DNS servers"), "9.9.9.9");
     await ue.clear(screen.getByLabelText("Attempts"));
     await ue.type(screen.getByLabelText("Attempts"), "0");
-    await ue.clear(screen.getByLabelText("Waits between attempts (seconds)"));
-    await ue.type(screen.getByLabelText("Waits between attempts (seconds)"), "3, 30");
+    await ue.clear(screen.getByLabelText("Waits between attempts"));
+    await ue.type(screen.getByLabelText("Waits between attempts"), "3, 30");
     await ue.click(screen.getByRole("switch", { name: "WebRTC leak" }));
     await ue.click(screen.getByRole("switch", { name: "DNS leak" }));
-    await ue.clear(screen.getByLabelText("A result stays valid for (seconds)"));
-    await ue.type(screen.getByLabelText("A result stays valid for (seconds)"), "600");
-    await ue.clear(screen.getByLabelText("Ask the server every (seconds)"));
-    await ue.type(screen.getByLabelText("Ask the server every (seconds)"), "120");
-    await ue.clear(screen.getByLabelText("Offline lease (hours)"));
-    await ue.type(screen.getByLabelText("Offline lease (hours)"), "48");
+    await ue.clear(screen.getByLabelText("A result stays valid for"));
+    await ue.type(screen.getByLabelText("A result stays valid for"), "600");
+    await ue.clear(screen.getByLabelText("Ask the server every"));
+    await ue.type(screen.getByLabelText("Ask the server every"), "120");
+    await ue.clear(screen.getByLabelText("Offline lease"));
+    await ue.type(screen.getByLabelText("Offline lease"), "48");
 
     await ue.click(screen.getByRole("button", { name: "Save" }));
     const dialog = screen.getByRole("dialog", { name: "Replace the default policy?" });
@@ -240,15 +243,16 @@ describe("network policy page", () => {
     const cases: Array<[string, string, string, string]> = [
       ["Upstream DNS servers", "", "Enter the servers one per line: from 1 to 8.", "1.1.1.1"],
       ["Attempts", "101", "Enter a whole number from 0 to 100.", "7"],
-      ["Waits between attempts (seconds)", "0, 5", "Enter 1 to 10 whole numbers from 1 to 600, separated by commas.", "2, 4"],
-      ["A result stays valid for (seconds)", "59", "Enter a whole number from 60 to 86400.", "120"],
-      ["Ask the server every (seconds)", "3601", "Enter a whole number from 30 to 3600.", "45"],
-      ["Offline lease (hours)", "169", "Enter a whole number from 1 to 168.", "12"],
+      ["Waits between attempts", "0, 5", "Enter 1 to 10 whole numbers from 1 to 600, separated by commas.", "2, 4"],
+      ["A result stays valid for", "59", "Enter a whole number from 60 to 86400.", "120"],
+      ["Ask the server every", "3601", "Enter a whole number from 30 to 3600.", "45"],
+      ["Offline lease", "169", "Enter a whole number from 1 to 168.", "12"],
     ];
     for (const [label, bad, message, good] of cases) {
       await retype(label, bad);
       expect(screen.getByText(message), label).toBeInTheDocument();
-      expect(screen.getByLabelText(label), label).toHaveAccessibleDescription(message);
+      // The description is the problem, followed by the field's unit where it has one.
+      expect(screen.getByLabelText(label), label).toHaveAccessibleDescription(expect.stringContaining(message));
       expect(save(), label).toBeDisabled();
       await retype(label, good);
       expect(screen.queryByText(message), label).not.toBeInTheDocument();
@@ -279,8 +283,8 @@ describe("network policy page", () => {
     const ue = userEvent.setup();
     renderPage(<PolicyPage />, { session: editor });
     const lease = async (hours: string) => {
-      await ue.clear(screen.getByLabelText("Offline lease (hours)"));
-      await ue.type(screen.getByLabelText("Offline lease (hours)"), hours);
+      await ue.clear(screen.getByLabelText("Offline lease"));
+      await ue.type(screen.getByLabelText("Offline lease"), hours);
     };
     const confirmSave = async () => {
       await ue.click(screen.getByRole("button", { name: "Save" }));
@@ -292,15 +296,15 @@ describe("network policy page", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Someone else changed this while you were editing. Load the latest before saving again.");
     // What was typed is still there, and cannot be sent as it is.
-    expect(screen.getByLabelText("Offline lease (hours)")).toHaveValue("72");
+    expect(screen.getByLabelText("Offline lease")).toHaveValue("72");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    await ue.type(screen.getByLabelText("Offline lease (hours)"), "{Enter}");
+    await ue.type(screen.getByLabelText("Offline lease"), "{Enter}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await ue.click(screen.getByRole("button", { name: "Load the latest" }));
     expect(await screen.findByText(/^Version 4, last changed by someone-else on /)).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Allow IPv6" })).toBeChecked();
-    expect(screen.getByLabelText("Offline lease (hours)")).toHaveValue("24");
+    expect(screen.getByLabelText("Offline lease")).toHaveValue("24");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await lease("72");

@@ -734,11 +734,13 @@ describe("IP allocations", () => {
     expect(callout).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 1");
     expect(callout).toHaveTextContent("the credential was removed from the user's configuration, but it still works on the proxy server. Disable it there, then confirm here. Only then is the IP released.");
     // Each state has the actions that apply to it: the first in the row, the rest under More, reclaiming last.
-    expect(within(row("203.0.113.50")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Replace", "More", "Actions"]);
+    // The phone's Actions menu is a button with only an icon: it is told by its name.
+    const shown = (address: string) => within(row(address)).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"));
+    expect(shown("203.0.113.50")).toEqual(["Replace", "More", "Actions: 203.0.113.50"]);
     await userEvent.click(within(row("203.0.113.50")).getByRole("button", { name: "More actions: 203.0.113.50" }));
     expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Set as default", "Reclaim"]);
     await userEvent.keyboard("{Escape}");
-    expect(within(row("203.0.113.51")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Confirm disabled upstream"]);
+    expect(shown("203.0.113.51")).toEqual(["Confirm disabled", "Actions: 203.0.113.51"]);
     view.unmount();
 
     fakeServer({ ...lists, "GET /allocations": byStatus(() => [active]) });
@@ -952,7 +954,7 @@ describe("IP allocations", () => {
 
     // The list says the same: the state, its meaning, and the one action left.
     expect(within(row("203.0.113.50")).getByText("Waiting for upstream")).toBeInTheDocument();
-    expect(within(row("203.0.113.50")).getByRole("button", { name: "Confirm disabled upstream: 203.0.113.50" })).toBeInTheDocument();
+    expect(within(row("203.0.113.50")).getByRole("button", { name: "Confirm disabled: 203.0.113.50" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 2");
     expect(screen.getByRole("status")).toHaveTextContent("Only then is the IP released.");
   });
@@ -974,7 +976,7 @@ describe("IP allocations", () => {
     const ue = userEvent.setup();
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    await ue.click(screen.getByRole("button", { name: "Confirm disabled upstream: 203.0.113.51" }));
+    await ue.click(screen.getByRole("button", { name: "Confirm disabled: 203.0.113.51" }));
     const dialog = screen.getByRole("dialog", { name: "Is credential acct-y disabled on node jp-01?" });
     expect(dialog).toHaveTextContent("Confirm only after you disabled it on the proxy server. 203.0.113.51 becomes available again, and your confirmation is recorded in the audit log under your name.");
     expect(server.keys()).not.toContain(`POST /allocations/${waiting.id}/confirm-upstream-disabled`);

@@ -113,7 +113,10 @@ describe("3x-ui panels", () => {
     expect(within(row("osaka-panel")).getByText("Failing")).toBeInTheDocument();
     expect(row("osaka-panel")).toHaveTextContent("The panel cannot be reached.");
     expect(row("osaka-panel")).toHaveTextContent(/Data as of .*2026/);
-    expect(within(row("old-panel")).getByText("Switched off")).toBeInTheDocument();
+    // Whether a panel is switched on is its own column (and, on a phone, a badge by its name); the sync column says only how syncing went.
+    const status = (name: string) => within(row(name)).getAllByText(/^(Enabled|Disabled)$/).find((e) => e.closest("td")!.classList.contains("md:table-cell"))!;
+    expect(status("old-panel")).toHaveTextContent("Disabled");
+    expect(status("tokyo-panel")).toHaveTextContent("Enabled");
     // A panel that is switched off still says how old its data is.
     expect(row("old-panel")).toHaveTextContent(/Data as of .*2026/);
     expect(within(row("new-panel")).getByText("Not yet synchronised")).toBeInTheDocument();
@@ -121,13 +124,35 @@ describe("3x-ui panels", () => {
     expect(row("kyoto-panel")).toHaveTextContent("Never synchronised successfully");
     expect(row("kyoto-panel")).toHaveTextContent("The panel's answer is not in the format of the 3x-ui API. Check that the address is that of a 3x-ui panel.");
     expect(row("kyoto-panel")).not.toHaveTextContent("—");
-    // A panel that is switched off is not synchronised by hand either, and the button says why.
-    const syncOff = within(row("old-panel")).getByRole("button", { name: "Sync now: old-panel" });
-    expect(syncOff).toBeDisabled();
-    expect(syncOff).toHaveAccessibleDescription("The panel is switched off. Enable it to synchronise it.");
+    // A panel that is switched off is not synchronised by hand: it offers no Sync now, and editing comes first.
+    expect(screen.queryByRole("button", { name: "Sync now: old-panel" })).not.toBeInTheDocument();
+    expect(within(row("old-panel")).getByRole("button", { name: "Edit old-panel" })).toBeInTheDocument();
     expect(within(row("tokyo-panel")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeEnabled();
     // No token is anywhere on the page.
     expect(document.body.textContent).not.toMatch(/token/i);
+  });
+
+  it("while one panel synchronises from this page, says so on the others' Sync now", async () => {
+    let finish: () => void = () => undefined;
+    fakeServer({
+      ...routes,
+      [`POST /panels/${tokyo.id}/sync`]: () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ body: result() });
+        }),
+    });
+    const ue = userEvent.setup();
+    renderPage(<PanelsPage />, { session: admin });
+    await screen.findByRole("table", { name: "3x-ui panels" });
+    await ue.click(within(row("tokyo-panel")).getByRole("button", { name: "Sync now: tokyo-panel" }));
+    const other = within(row("osaka-panel")).getByRole("button", { name: "Sync now: osaka-panel" });
+    expect(other).toBeDisabled();
+    expect(other).toHaveAccessibleDescription("Another synchronisation is under way.");
+    expect(within(row("tokyo-panel")).getByRole("button", { name: "Sync now: tokyo-panel" })).toBeDisabled();
+    finish();
+    // Once it is done, its result is shown and the others can be synchronised again.
+    await ue.click(await screen.findByRole("button", { name: "Close" }));
+    await waitFor(() => expect(within(row("osaka-panel")).getByRole("button", { name: "Sync now: osaka-panel" })).toBeEnabled());
   });
 
   it("warns where the panel's token can do everything on it, and only there", async () => {
@@ -136,9 +161,14 @@ describe("3x-ui panels", () => {
     renderPage(<PanelsPage />, { session: admin });
     await screen.findByRole("table", { name: "3x-ui panels" });
     expect(within(row("legacy-panel")).getByText("Full-access token")).toBeInTheDocument();
-    expect(row("legacy-panel")).toHaveTextContent("The token of this 3x-ui version can do everything on the panel. The platform only reads, but keep the token safe; upgrading to 3.12 allows a token that can do less.");
     expect(within(row("tokyo-panel")).queryByText("Full-access token")).not.toBeInTheDocument();
-    expect(row("tokyo-panel")).not.toHaveTextContent("can do everything");
+    // What it means is said once, above the table, not in every row.
+    const BODY = "The token of this 3x-ui version can do everything on the panel. The platform only reads, but keep the token safe; upgrading to 3.12 allows a token that can do less.";
+    expect(screen.getAllByText(BODY)).toHaveLength(1);
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("Panels with a full-access token: 1");
+    expect(notice).toHaveTextContent(BODY);
+    expect(row("legacy-panel")).not.toHaveTextContent("can do everything");
   });
 
   it("says which token to use on each version, when registering and when editing", async () => {
@@ -402,7 +432,7 @@ describe("3x-ui panels", () => {
     const ue = userEvent.setup();
     renderPage(<PanelsPage />, { session: viewer });
     await screen.findByRole("table", { name: "3x-ui panels" });
-    for (const name of ["Register panel", "Sync now: tokyo-panel", "Sync now: old-panel", "Edit tokyo-panel", "Disable tokyo-panel", "Delete tokyo-panel", "Enable old-panel"]) {
+    for (const name of ["Register panel", "Sync now: tokyo-panel", "Edit old-panel", "Edit tokyo-panel", "Disable tokyo-panel", "Delete tokyo-panel", "Enable old-panel"]) {
       expectUnusable(await rowAction(ue, name), READ_ONLY, name);
     }
   });

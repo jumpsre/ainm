@@ -7,26 +7,18 @@ import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions, SyncedNote } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
-import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, SelectField, Table, TextField, type Column, type Tone } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, SelectField, Table, TextField, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { Cancelled } from "../../lib/cancelled";
 import { useAction, useWriteGuard } from "../../lib/useAction";
+import { credentialUpstreamTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
 import { useNodes } from "../../lib/useNodes";
 import { CredentialFormDialog } from "./CredentialForm";
 
 type Credential = Schemas["Credential"];
-
-const upstreamTones: Record<Credential["upstream_state"], Tone> = {
-  unknown: "neutral",
-  ok: "success",
-  disabled: "warning",
-  expired: "warning",
-  depleted: "warning",
-  missing: "danger",
-};
 
 /** A credential's state on the proxy server, with its expiry there and when it was last checked. */
 function Upstream({ credential: c }: { credential: Credential }) {
@@ -35,10 +27,10 @@ function Upstream({ credential: c }: { credential: Credential }) {
   return (
     <span className="flex flex-col gap-1">
       <span>
-        <Badge tone={upstreamTones[c.upstream_state]}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>
+        <Badge tone={credentialUpstreamTone(c.upstream_state, c.allocated_to !== null)}>{t(`credentials.upstream.${c.upstream_state}` as MessageKey)}</Badge>
       </span>
-      {c.upstream_expires_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.expires", { time: formatDateTime(lang, c.upstream_expires_at) })}</span> : null}
-      {c.upstream_checked_at ? <span className="text-xs text-(--color-fg-muted)">{t("credentials.upstream.checked", { time: formatDateTime(lang, c.upstream_checked_at) })}</span> : null}
+      {c.upstream_expires_at ? <span className="text-xs text-(--color-fg-muted) md:whitespace-nowrap">{t("credentials.upstream.expires", { time: formatDateTime(lang, c.upstream_expires_at) })}</span> : null}
+      {c.upstream_checked_at ? <span className="text-xs text-(--color-fg-muted) md:whitespace-nowrap">{t("credentials.upstream.checked", { time: formatDateTime(lang, c.upstream_checked_at) })}</span> : null}
       {/* 3x-ui stops such a client by itself but leaves it enabled, and the platform releases only on a disabled or deleted client. */}
       {c.source === "xui" && (c.upstream_state === "expired" || c.upstream_state === "depleted") ? <span className="text-xs">{t("credentials.upstream.notReleased")}</span> : null}
     </span>
@@ -72,28 +64,30 @@ export function CredentialsPage() {
     {
       key: "label",
       header: t("credentials.label"),
+      kind: "primary",
       cell: (c) => (
         <span className="flex flex-col gap-1">
-          <span className="font-semibold">{c.label || "—"}</span>
-          {c.username ? <span className="font-mono text-xs text-(--color-fg-muted)">{c.username}</span> : null}
+          <span>{c.label || "—"}</span>
+          {c.username ? <span className="font-mono text-xs font-normal text-(--color-fg-muted)">{c.username}</span> : null}
           {/* Where the source and state columns are left out (narrow screens), they are shown here instead. */}
           <span className="lg:hidden" data-narrow="source">
             <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>
           </span>
-          <span className="md:hidden" data-narrow="upstream">
+          <span className="font-normal md:hidden" data-narrow="upstream">
             <Upstream credential={c} />
           </span>
         </span>
       ),
     },
-    { key: "node", header: t("allocations.node"), cell: (c) => c.node_name },
+    { key: "node", header: t("allocations.node"), cell: (c) => c.node_name, from: "md" },
     {
       key: "secret",
       header: t("credentials.secret"),
+      from: "md",
       // Asking to see a secret first says that it is recorded; the server then asks for a fresh confirmation of identity.
       cell: (c) => <SecretField canReveal={canReveal} onReveal={() => new Promise<string>((resolve, reject) => setRevealing({ credential: c, resolve, reject }))} />,
     },
-    { key: "source", header: t("credentials.source"), cell: (c) => <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>, from: "lg", nowrap: true },
+    { key: "source", header: t("credentials.source"), kind: "status", cell: (c) => <Badge>{t(`credentials.source.${c.source}` as MessageKey)}</Badge>, from: "lg" },
     {
       key: "upstream",
       header: t("credentials.upstream"),
@@ -103,19 +97,18 @@ export function CredentialsPage() {
     {
       key: "user",
       header: t("ips.allocatedTo"),
+      from: "md",
       cell: (c) =>
         c.allocated_to ? (
-          <Link to={`/users/${c.allocated_to.user_id}`} className="text-(--color-primary)">
+          <Link to={`/users/${c.allocated_to.user_id}`} className="wrap-anywhere text-(--color-primary)">
             {c.allocated_to.username}
           </Link>
-        ) : (
-          "—"
-        ),
+        ) : null,
     },
     {
       key: "actions",
       header: t("common.actions"),
-      nowrap: true,
+      kind: "actions",
       cell: (c) =>
         c.source === "manual" ? (
           <RowActions
@@ -135,6 +128,7 @@ export function CredentialsPage() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title={t("nav.credentials")}
+        description={t("credentials.syncedReadOnly")}
         actions={
           <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
             {t("credentials.add")}

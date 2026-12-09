@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
@@ -21,6 +21,14 @@ const RANGES: Record<NumberKey, [number, number]> = {
 };
 const NUMBERS = Object.keys(RANGES) as NumberKey[];
 
+/** The unit each number is in, shown after its box. */
+const UNITS: Record<NumberKey, MessageKey> = {
+  expiry_reminder_days: "common.unit.days",
+  revoke_alert_minutes: "common.unit.minutes",
+  user_ip_retention_days: "common.unit.days",
+  sync_interval_seconds: "common.unit.seconds",
+};
+
 function Form({ settings }: { settings: Settings }) {
   const t = useT();
   const queryClient = useQueryClient();
@@ -30,6 +38,7 @@ function Form({ settings }: { settings: Settings }) {
   const [numbers, setNumbers] = useState<Record<NumberKey, string>>(() => Object.fromEntries(NUMBERS.map((k) => [k, String(settings[k])])) as Record<NumberKey, string>);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const noChangesId = useId();
 
   const bad = (key: NumberKey) => {
     const [min, max] = RANGES[key];
@@ -60,7 +69,7 @@ function Form({ settings }: { settings: Settings }) {
   };
 
   return (
-    <Card>
+    <Card className="max-w-2xl">
       <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)} noValidate>
         <TextField label={t("settings.site_name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} readOnly={Boolean(guard)} error={name.trim() === "" ? t("settings.site_name.required") : undefined} />
         {NUMBERS.map((key) => (
@@ -68,6 +77,8 @@ function Form({ settings }: { settings: Settings }) {
             key={key}
             label={t(`settings.${key}` as MessageKey)}
             hint={t(`settings.${key}.hint` as MessageKey)}
+            width="number"
+            suffix={t(UNITS[key])}
             value={numbers[key]}
             onChange={(e) => setNumbers({ ...numbers, [key]: e.target.value })}
             inputMode="numeric"
@@ -81,10 +92,16 @@ function Form({ settings }: { settings: Settings }) {
             {error}
           </p>
         ) : null}
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" disabled={busy || invalid || unchanged} disabledReason={guard}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="primary" disabled={busy || invalid || unchanged} disabledReason={guard} aria-describedby={unchanged && !guard ? noChangesId : undefined}>
             {t("common.save")}
           </Button>
+          {/* Why the button is greyed out, while nothing was changed. */}
+          {unchanged && !guard ? (
+            <span id={noChangesId} className="text-xs text-(--color-fg-muted)">
+              {t("common.noChanges")}
+            </span>
+          ) : null}
         </div>
       </form>
     </Card>

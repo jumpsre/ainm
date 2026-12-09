@@ -14,8 +14,8 @@ export type ReportRow = {
 export function ImportReport({ caption, rows, okLabel }: { caption: string; rows: ReportRow[]; okLabel: string }) {
   const t = useT();
   const columns: Array<Column<ReportRow>> = [
-    { key: "line", header: t("import.line"), cell: (r) => r.line, numeric: true },
-    { key: "summary", header: t("import.row"), cell: (r) => <span className="font-mono text-xs break-all">{r.summary || "—"}</span> },
+    { key: "line", header: t("import.line"), kind: "count", cell: (r) => r.line },
+    { key: "summary", header: t("import.row"), kind: "id", cell: (r) => (r.summary ? <span className="text-xs">{r.summary}</span> : null), from: "md" },
     {
       key: "result",
       header: t("import.result"),
@@ -25,7 +25,7 @@ export function ImportReport({ caption, rows, okLabel }: { caption: string; rows
         ) : (
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone="danger">{t("import.rejected")}</Badge>
-            <span>{r.error}</span>
+            <span className="wrap-anywhere">{r.error}</span>
           </span>
         ),
     },

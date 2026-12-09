@@ -11,10 +11,13 @@ const tones: Record<Tone, string> = {
   danger: "bg-(--tint-danger) text-(--on-tint-danger)",
 };
 
-/** A status label. The text carries the meaning; the color only supports it. */
+/**
+ * A status label. The text carries the meaning; the color only supports it.
+ * On a phone it may wrap, between words only: a Chinese label never breaks into single characters.
+ */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cn("inline-block rounded-sm px-2 py-1 text-xs font-semibold whitespace-nowrap", tones[tone])}>
+    <span className={cn("inline-block rounded-sm px-2 py-1 text-xs font-semibold break-keep md:whitespace-nowrap", tones[tone])}>
       {children}
     </span>
   );

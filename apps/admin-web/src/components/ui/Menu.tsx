@@ -32,8 +32,8 @@ type MenuProps = {
   /** Which edge of the button the menu lines up with, and on which side it opens. */
   align?: "start" | "end";
   placement?: "below" | "above";
-  /** "table": 32px high from the md width up, 44px for touch below it. */
-  size?: "default" | "table";
+  /** "table": 32px high from the md width up, 44px for touch below it. "icon": a 44px square for an icon alone. */
+  size?: "default" | "table" | "icon";
   /** The menu as wide as the button. */
   matchWidth?: boolean;
   className?: string;
@@ -41,6 +41,8 @@ type MenuProps = {
 };
 
 const GAP = 4;
+/** The least room left between a menu and the edge of the screen. */
+const EDGE = 8;
 const UNPLACED: CSSProperties = { top: 0, left: 0, opacity: 0 };
 
 /**
@@ -82,9 +84,13 @@ export function Menu({ trigger, label, items, align = "end", placement = "below"
     const below = b.bottom + GAP + height <= tall;
     const above = b.top - GAP - height >= 0;
     const down = placement === "below" ? below || !above : !above && below;
+    // Lined up with the button, but never past the edge of the screen: a button near the left
+    // edge of a phone would otherwise push a menu that ends at its right edge out of sight.
+    const wide = menu.current?.offsetWidth ?? 0;
+    const left = Math.max(EDGE, Math.min(align === "end" ? b.right - wide : b.left, width - wide - EDGE));
     setStyle({
       ...(down ? { top: b.bottom + GAP } : { bottom: tall - b.top + GAP }),
-      ...(matchWidth ? { left: b.left, width: b.width } : align === "end" ? { right: width - b.right } : { left: b.left }),
+      ...(matchWidth ? { left: b.left, width: b.width } : { left }),
     });
   };
 
@@ -255,7 +261,7 @@ export function Menu({ trigger, label, items, align = "end", placement = "below"
         }}
         className={cn(
           "flex cursor-pointer items-center gap-2 rounded-md border border-(--color-border) bg-(--color-surface) text-sm whitespace-nowrap text-(--color-fg) hover:bg-(--color-surface-2)",
-          size === "table" ? "min-h-11 px-3 md:min-h-8" : "min-h-11 px-3",
+          size === "table" ? "min-h-11 px-3 md:min-h-8" : size === "icon" ? "min-h-11 min-w-11 justify-center" : "min-h-11 px-3",
           buttonClassName,
         )}
       >

@@ -83,6 +83,14 @@ describe("the catalogs", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("say “停用” for what an admin switched off here, and keep “禁用” for the upstream side (M3h)", () => {
+    // docs/design/10-ui-ux.md 2.5: a state an admin set in this console is never called “禁用”.
+    // The one state label about the upstream is the allocation that waits for it.
+    const upstream = new Set(["allocations.status.revoking"]);
+    const wrong = Object.entries(catalogs.zh as Record<string, string>).filter(([key, text]) => /\.status\./.test(key) && text.includes("禁用") && !upstream.has(key));
+    expect(wrong).toEqual([]);
+  });
+
   it("have no message that nothing shows", () => {
     // The application's own code, where messages are asked for by key.
     const code = sourceFiles(resolve(root, "src"))
