@@ -6,7 +6,9 @@ import { useCan } from "../../auth/store";
 import { FormDialog } from "../../components/app/FormDialog";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { RowActions } from "../../components/app/RowActions";
+import { CardList, ListCard } from "../../components/app/CardList";
+import { FilterBar } from "../../components/app/FilterBar";
+import { RowActions, type RowAction } from "../../components/app/RowActions";
 import { Button, ConfirmDialog, Drawer, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate, formatDateTime } from "../../lib/format";
@@ -14,6 +16,7 @@ import { useAction, useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
 import { useIdempotent } from "../../lib/useIdempotencyKey";
+import { useWide } from "../../lib/useMediaQuery";
 import { useNodes } from "../../lib/useNodes";
 import { AllocationStatusBadge } from "../users/shared";
 import { IpFormDialog } from "./IpForm";
@@ -100,6 +103,7 @@ function History({ ip, onClose }: { ip: Ip | null; onClose: () => void }) {
 export function IpsPage() {
   const t = useT();
   const lang = useLang();
+  const wide = useWide();
   const queryClient = useQueryClient();
   const guard = useWriteGuard(useCan("ip:write"));
   const { run, busy } = useAction();
@@ -120,6 +124,19 @@ export function IpsPage() {
   const list = useCursorList<Ip>("/ips", { q: search, status, country: countryFilter, node_id: nodeId });
   const filtered = Boolean(search || status || countryFilter || nodeId);
   const refresh = () => queryClient.invalidateQueries();
+
+  const actionsOf = (ip: Ip): RowAction[] => [
+    { label: t("common.edit"), name: t("ips.edit.of", { address: ip.address }), disabledReason: guard, onSelect: () => setEditing(ip) },
+    { label: t("ips.status.change"), name: t("ips.status.of", { address: ip.address }), disabledReason: guard, onSelect: () => setChanging(ip) },
+    { label: t("ips.history"), name: t("ips.history.of", { address: ip.address }), onSelect: () => setHistory(ip) },
+    { label: t("common.delete"), name: t("ips.delete.of", { address: ip.address }), danger: true, disabledReason: guard, onSelect: () => setRemoving(ip) },
+  ];
+  const clear = () => {
+    setQ("");
+    setStatus("");
+    setCountry("");
+    setNodeId("");
+  };
 
   const columns: Array<Column<Ip>> = [
     {
@@ -153,17 +170,7 @@ export function IpsPage() {
       key: "actions",
       header: t("common.actions"),
       kind: "actions",
-      cell: (ip) => (
-        <RowActions
-          subject={ip.address}
-          actions={[
-            { label: t("common.edit"), name: t("ips.edit.of", { address: ip.address }), disabledReason: guard, onSelect: () => setEditing(ip) },
-            { label: t("ips.status.change"), name: t("ips.status.of", { address: ip.address }), disabledReason: guard, onSelect: () => setChanging(ip) },
-            { label: t("ips.history"), name: t("ips.history.of", { address: ip.address }), onSelect: () => setHistory(ip) },
-            { label: t("common.delete"), name: t("ips.delete.of", { address: ip.address }), danger: true, disabledReason: guard, onSelect: () => setRemoving(ip) },
-          ]}
-        />
-      ),
+      cell: (ip) => <RowActions subject={ip.address} actions={actionsOf(ip)} />,
     },
   ];
 
@@ -186,28 +193,15 @@ export function IpsPage() {
           </>
         }
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ips.search.placeholder")} maxLength={100} />
-        <SelectField label={t("common.status")} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">{t("common.all")}</option>
-          {IP_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {t(`ip.status.${s}` as MessageKey)}
-            </option>
-          ))}
-        </SelectField>
-        <TextField label={t("ips.country")} value={country} onChange={(e) => setCountry(e.target.value)} placeholder={t("ips.country.placeholder")} maxLength={2} />
-        {nodes.length > 0 ? (
-          <SelectField label={t("ips.node")} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
-            <option value="">{t("common.all")}</option>
-            {nodes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
-          </SelectField>
-        ) : null}
-      </div>
+      <FilterBar
+        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("ips.search.placeholder") }}
+        filters={[
+          { key: "status", label: t("common.status"), value: status, onChange: setStatus, options: [{ value: "", label: t("common.all") }, ...IP_STATUSES.map((s) => ({ value: s, label: t(`ip.status.${s}` as MessageKey) }))] },
+          { key: "country", label: t("ips.country"), value: country, onChange: setCountry, text: { placeholder: t("ips.country.placeholder"), maxLength: 2 } },
+          ...(nodes.length > 0 ? [{ key: "node", label: t("ips.node"), value: nodeId, onChange: setNodeId, options: [{ value: "", label: t("common.all") }, ...nodes.map((n) => ({ value: n.id, label: n.name }))] }] : []),
+        ]}
+        onClear={clear}
+      />
 
       <QueryState
         query={list.query}
@@ -217,7 +211,11 @@ export function IpsPage() {
             title={filtered ? t("common.noMatches") : t("ips.empty.title")}
             body={filtered ? undefined : t("ips.empty.body")}
             action={
-              filtered ? undefined : (
+              filtered ? (
+                <Button variant="primary" onClick={clear}>
+                  {t("filter.clear")}
+                </Button>
+              ) : (
                 <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
                   {t("ips.add")}
                 </Button>
@@ -228,7 +226,35 @@ export function IpsPage() {
       >
         {() => (
           <>
-            <Table caption={t("nav.ips")} columns={columns} rows={list.items} rowKey={(ip) => ip.id} />
+            {wide ? (
+              <Table caption={t("nav.ips")} columns={columns} rows={list.items} rowKey={(ip) => ip.id} />
+            ) : (
+              <CardList
+                caption={t("nav.ips")}
+                rows={list.items}
+                rowKey={(ip) => ip.id}
+                render={(ip) => (
+                  <ListCard
+                    title={<span className="font-mono">{ip.address}</span>}
+                    badge={<IpStatusBadge status={ip.status} />}
+                    detail={ip.label || "—"}
+                    meta={
+                      <>
+                        {ipPlace(ip)} · {t("ips.node")} {ip.node_name || "—"} · {t("ips.allocatedTo")}{" "}
+                        {ip.allocated_to ? (
+                          <Link to={`/users/${ip.allocated_to.user_id}`} className="text-(--color-primary) underline">
+                            {ip.allocated_to.username}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </>
+                    }
+                    actions={<RowActions layout="card" subject={ip.address} actions={actionsOf(ip)} />}
+                  />
+                )}
+              />
+            )}
             <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}

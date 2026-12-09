@@ -8,8 +8,9 @@ import { FormDialog } from "../../components/app/FormDialog";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions } from "../../components/app/RowActions";
+import { PermissionMatrix } from "./PermissionMatrix";
 import { useReauth } from "../../components/app/Reauth";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Section, Switch, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, Section, Switch, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { Cancelled } from "../../lib/cancelled";
 import { formatDateTime } from "../../lib/format";
@@ -22,14 +23,19 @@ type Role = Schemas["Role"];
 const ROLES: RoleName[] = ["super_admin", "user_admin", "network_admin", "ops_admin", "auditor"];
 const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
-function RoleSwitches({ value, onChange }: { value: RoleName[]; onChange: (roles: RoleName[]) => void }) {
+/**
+ * The roles to give an admin. `keep` is a role that cannot be taken away
+ * here: an admin's own super admin role (docs/plan/M3i-plan.md 3.4).
+ */
+function RoleSwitches({ value, onChange, keep }: { value: RoleName[]; onChange: (roles: RoleName[]) => void; keep?: RoleName }) {
   const t = useT();
   return (
     <fieldset className="m-0 flex min-w-0 flex-col border-0 p-0">
       <legend className="p-0 pb-2 text-sm font-medium">{t("admins.roles")}</legend>
       {ROLES.map((role) => (
-        <Switch key={role} label={t(`role.${role}`)} checked={value.includes(role)} onChange={(on) => onChange(on ? ROLES.filter((r) => r === role || value.includes(r)) : value.filter((r) => r !== role))} />
+        <Switch key={role} label={t(`role.${role}`)} checked={value.includes(role)} disabled={role === keep} onChange={(on) => onChange(on ? ROLES.filter((r) => r === role || value.includes(r)) : value.filter((r) => r !== role))} />
       ))}
+      {keep ? <p className="m-0 text-xs text-(--color-fg-muted)">{t("admins.self.roles")}</p> : null}
     </fieldset>
   );
 }
@@ -135,10 +141,11 @@ export function AdminsPage() {
                 setEditing(a);
               },
             },
+            // An admin cannot disable or reset itself; the server refuses it too (SELF_PROTECTED).
             a.status === "active"
-              ? { label: t("devices.disable"), name: t("admins.disable.of", { username: a.username }), danger: true, onSelect: () => setPending({ op: "disable", admin: a }) }
+              ? { label: t("devices.disable"), name: t("admins.disable.of", { username: a.username }), danger: true, disabledReason: a.id === me ? t("admins.self") : undefined, onSelect: () => setPending({ op: "disable", admin: a }) }
               : { label: t("devices.enable"), name: t("admins.enable.of", { username: a.username }), onSelect: () => setPending({ op: "enable", admin: a }) },
-            { label: t("admins.reset"), name: t("admins.reset.of", { username: a.username }), danger: true, onSelect: () => setPending({ op: "reset", admin: a }) },
+            { label: t("admins.reset"), name: t("admins.reset.of", { username: a.username }), danger: true, disabledReason: a.id === me ? t("admins.self") : undefined, onSelect: () => setPending({ op: "reset", admin: a }) },
           ]}
         />
       ),
@@ -162,16 +169,7 @@ export function AdminsPage() {
 
       <Section title={t("admins.rolesReference")}>
         <QueryState query={roles} isEmpty={(d) => d.items.length === 0} empty={<EmptyState />}>
-          {(data) => (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {data.items.map((role) => (
-                <Card key={role.name} className="flex flex-col gap-2">
-                  <h3 className="m-0 text-sm font-semibold">{t(`role.${role.name}` as MessageKey)}</h3>
-                  <p className="m-0 font-mono text-xs break-words text-(--color-fg-muted)">{role.permissions.join("  ")}</p>
-                </Card>
-              ))}
-            </div>
-          )}
+          {(data) => <PermissionMatrix roles={data.items} order={ROLES} />}
         </QueryState>
       </Section>
 
@@ -210,7 +208,7 @@ export function AdminsPage() {
           setEditing(null);
         }}
       >
-        <RoleSwitches value={editRoles} onChange={setEditRoles} />
+        <RoleSwitches value={editRoles} onChange={setEditRoles} keep={editing && editing.id === me && editing.roles.includes("super_admin") ? "super_admin" : undefined} />
       </FormDialog>
 
       <ConfirmDialog

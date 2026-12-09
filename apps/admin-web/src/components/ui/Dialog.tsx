@@ -10,8 +10,12 @@ type DialogProps = {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  /** A drawer slides in from the side instead of sitting in the middle. */
-  side?: boolean;
+  /**
+   * "left": a drawer that slides in from the side. "bottom": a panel along
+   * the bottom of a phone's screen, such as its filters. Otherwise the
+   * dialog sits in the middle.
+   */
+  side?: "left" | "bottom";
   /**
    * For a drawer: the content fills the height below the title, without
    * padding, and decides itself what scrolls. Otherwise the content scrolls.
@@ -87,7 +91,7 @@ export function Dialog({ open, title, onClose, children, footer, side, fill, lea
   return (
     <div
       data-testid="dialog-veil"
-      className={cn("fixed inset-0 z-50 flex bg-(--scrim)", side ? "justify-start" : "items-center justify-center p-4")}
+      className={cn("fixed inset-0 z-50 flex bg-(--scrim)", side === "left" ? "justify-start" : side === "bottom" ? "items-end" : "items-center justify-center p-4")}
       onMouseDown={(e) => {
         if (dismissible && e.target === e.currentTarget) close.current();
       }}
@@ -101,10 +105,14 @@ export function Dialog({ open, title, onClose, children, footer, side, fill, lea
         onKeyDown={onKeyDown}
         className={cn(
           "flex max-h-full flex-col bg-(--color-surface) text-(--color-fg) outline-none",
-          side ? "h-full w-72 max-w-full" : "w-full max-w-lg gap-4 overflow-y-auto rounded-lg border border-(--color-border) p-6",
+          side === "left"
+            ? "h-full w-72 max-w-full"
+            : side === "bottom"
+              ? "w-full gap-4 overflow-y-auto rounded-t-lg border-t border-(--color-border) p-4"
+              : "w-full max-w-lg gap-4 overflow-y-auto rounded-lg border border-(--color-border) p-6",
         )}
       >
-        {side ? (
+        {side === "left" ? (
           <>
             <div className="flex items-center gap-3 border-b border-(--color-border) px-4 py-3">
               {leading}
@@ -127,7 +135,7 @@ export function Dialog({ open, title, onClose, children, footer, side, fill, lea
               {dismissible ? <CloseButton label={t("common.close")} onClick={() => close.current()} className="-my-2 -mr-2" /> : null}
             </div>
             <div className="flex flex-col gap-4">{children}</div>
-            {footer ? <div className="flex flex-wrap justify-end gap-2">{footer}</div> : null}
+            {footer ? <div className={cn("flex flex-wrap gap-2", side === "bottom" ? "*:flex-1" : "justify-end")}>{footer}</div> : null}
           </>
         )}
       </div>
@@ -146,7 +154,7 @@ function CloseButton({ label, onClick, className }: { label: string; onClick: ()
 }
 
 export function Drawer(props: Omit<DialogProps, "side" | "footer">) {
-  return <Dialog {...props} side />;
+  return <Dialog {...props} side="left" />;
 }
 
 type ConfirmProps = {

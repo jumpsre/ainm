@@ -3,11 +3,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
+import { FilterBar } from "../../components/app/FilterBar";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions, SyncedNote } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
-import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, SelectField, Table, TextField, type Column } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, Table, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { Cancelled } from "../../lib/cancelled";
@@ -59,6 +60,11 @@ export function CredentialsPage() {
   const list = useCursorList<Credential>("/credentials", { q: search, node_id: nodeId, allocated: allocated === "" ? undefined : allocated === "yes" });
   const filtered = Boolean(search || nodeId || allocated);
   const refresh = () => queryClient.invalidateQueries();
+  const clear = () => {
+    setQ("");
+    setNodeId("");
+    setAllocated("");
+  };
 
   const columns: Array<Column<Credential>> = [
     {
@@ -135,24 +141,24 @@ export function CredentialsPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("credentials.search.placeholder")} maxLength={100} />
-        {nodes.length > 0 ? (
-          <SelectField label={t("allocations.node")} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
-            <option value="">{t("common.all")}</option>
-            {nodes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
-          </SelectField>
-        ) : null}
-        <SelectField label={t("credentials.allocated")} value={allocated} onChange={(e) => setAllocated(e.target.value)}>
-          <option value="">{t("common.all")}</option>
-          <option value="yes">{t("common.yes")}</option>
-          <option value="no">{t("common.no")}</option>
-        </SelectField>
-      </div>
+      <FilterBar
+        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("credentials.search.placeholder") }}
+        filters={[
+          ...(nodes.length > 0 ? [{ key: "node", label: t("allocations.node"), value: nodeId, onChange: setNodeId, options: [{ value: "", label: t("common.all") }, ...nodes.map((n) => ({ value: n.id, label: n.name }))] }] : []),
+          {
+            key: "allocated",
+            label: t("credentials.allocated"),
+            value: allocated,
+            onChange: setAllocated,
+            options: [
+              { value: "", label: t("common.all") },
+              { value: "yes", label: t("common.yes") },
+              { value: "no", label: t("common.no") },
+            ],
+          },
+        ]}
+        onClear={clear}
+      />
 
       <QueryState
         query={list.query}
@@ -162,7 +168,11 @@ export function CredentialsPage() {
             title={filtered ? t("common.noMatches") : t("credentials.empty.title")}
             body={filtered ? undefined : t("credentials.empty.body")}
             action={
-              filtered ? undefined : (
+              filtered ? (
+                <Button variant="primary" onClick={clear}>
+                  {t("filter.clear")}
+                </Button>
+              ) : (
                 <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
                   {t("credentials.add")}
                 </Button>

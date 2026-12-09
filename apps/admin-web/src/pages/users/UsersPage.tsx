@@ -5,7 +5,8 @@ import { useCan } from "../../auth/store";
 import { OneTimeSecretDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { Button, EmptyState, Pagination, SelectField, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { FilterBar } from "../../components/app/FilterBar";
+import { Button, EmptyState, Pagination, Table, useToastStore, type Column } from "../../components/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLang, useT } from "../../i18n";
 import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
@@ -56,6 +57,10 @@ export function UsersPage() {
     { key: "login", header: t("users.lastLogin"), kind: "datetime", cell: (u) => formatDateTime(lang, u.last_login_at), from: "lg" },
   ];
 
+  const clear = () => {
+    setQ("");
+    setStatus("");
+  };
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -66,14 +71,23 @@ export function UsersPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("users.search.placeholder")} maxLength={100} />
-        <SelectField label={t("common.status")} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">{t("common.all")}</option>
-          <option value="active">{t("users.status.active")}</option>
-          <option value="disabled">{t("users.status.disabled")}</option>
-        </SelectField>
-      </div>
+      <FilterBar
+        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("users.search.placeholder") }}
+        filters={[
+          {
+            key: "status",
+            label: t("common.status"),
+            value: status,
+            onChange: setStatus,
+            options: [
+              { value: "", label: t("common.all") },
+              { value: "active", label: t("users.status.active") },
+              { value: "disabled", label: t("users.status.disabled") },
+            ],
+          },
+        ]}
+        onClear={clear}
+      />
 
       <QueryState
         query={list.query}
@@ -83,7 +97,11 @@ export function UsersPage() {
             title={search || status ? t("common.noMatches") : t("users.empty.title")}
             body={search || status ? undefined : t("users.empty.body")}
             action={
-              search || status ? undefined : (
+              search || status ? (
+                <Button variant="primary" onClick={clear}>
+                  {t("filter.clear")}
+                </Button>
+              ) : (
                 <Button variant="primary" onClick={() => setCreating(true)} disabledReason={guard}>
                   {t("users.create")}
                 </Button>

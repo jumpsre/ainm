@@ -7,11 +7,14 @@ import { useCan } from "../../auth/store";
 import { ReasonDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
+import { CardList, ListCard } from "../../components/app/CardList";
+import { FilterBar } from "../../components/app/FilterBar";
 import { RowActions, type RowAction } from "../../components/app/RowActions";
-import { Badge, Button, Callout, ConfirmDialog, Dialog, EmptyState, Pagination, SelectField, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, Callout, ConfirmDialog, Dialog, EmptyState, Pagination, Table, cn, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
+import { useWide } from "../../lib/useMediaQuery";
 import { useNodes } from "../../lib/useNodes";
 import { syncSummary } from "../panels/PanelsPage";
 import { useCursorList } from "../../lib/useCursorList";
@@ -55,6 +58,11 @@ export function AllocationsPage() {
   const [replaced, setReplaced] = useState<{ created: Allocation; old: Allocation } | null>(null);
   const search = useDebounced(q.trim());
   const list = useCursorList<Allocation>("/allocations", { q: search, status });
+  const wide = useWide();
+  const clear = () => {
+    setQ("");
+    setStatus("");
+  };
   const filtered = Boolean(search || status);
   // Asked for on its own: the list below shows one page of one filter.
   const waitingQuery = useQuery({
@@ -119,14 +127,15 @@ export function AllocationsPage() {
     ];
   };
 
-  const userLink = (a: Allocation) => (
-    <Link to={`/users/${a.user_id}`} className="text-(--color-primary)">
+  // In a line of text (a card on a phone) a link is underlined, not told apart by its color alone.
+  const userLink = (a: Allocation, inText = false) => (
+    <Link to={`/users/${a.user_id}`} className={cn("text-(--color-primary)", inText && "underline")}>
       {a.username}
     </Link>
   );
 
   const columns: Array<Column<Allocation>> = [
-    { key: "user", header: t("devices.user"), kind: "primary", cell: userLink, from: "md" },
+    { key: "user", header: t("devices.user"), kind: "primary", cell: (a) => userLink(a), from: "md" },
     {
       key: "ip",
       header: t("allocations.ip"),
@@ -182,17 +191,11 @@ export function AllocationsPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("allocations.search.placeholder")} maxLength={100} />
-        <SelectField label={t("common.status")} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">{t("common.all")}</option>
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {t(`allocations.status.${s}` as MessageKey)}
-            </option>
-          ))}
-        </SelectField>
-      </div>
+      <FilterBar
+        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("allocations.search.placeholder") }}
+        filters={[{ key: "status", label: t("common.status"), value: status, onChange: setStatus, options: [{ value: "", label: t("common.all") }, ...STATUSES.map((s) => ({ value: s, label: t(`allocations.status.${s}` as MessageKey) }))] }]}
+        onClear={clear}
+      />
 
       {waiting > 0 ? (
         <Callout
@@ -212,7 +215,11 @@ export function AllocationsPage() {
             title={filtered ? t("common.noMatches") : t("allocations.empty.title")}
             body={filtered ? undefined : t("allocations.empty.body")}
             action={
-              filtered ? undefined : (
+              filtered ? (
+                <Button variant="primary" onClick={clear}>
+                  {t("filter.clear")}
+                </Button>
+              ) : (
                 <Button variant="primary" onClick={() => setAllocating(true)} disabledReason={guard}>
                   {t("allocate.title")}
                 </Button>
@@ -223,7 +230,37 @@ export function AllocationsPage() {
       >
         {() => (
           <>
-            <Table caption={t("nav.allocations")} columns={columns} rows={list.items} rowKey={(a) => a.id} />
+            {wide ? (
+              <Table caption={t("nav.allocations")} columns={columns} rows={list.items} rowKey={(a) => a.id} />
+            ) : (
+              <CardList
+                caption={t("nav.allocations")}
+                rows={list.items}
+                rowKey={(a) => a.id}
+                render={(a) => {
+                  const actions = actionsOf(a);
+                  return (
+                    <ListCard
+                      title={
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono">{a.ip_address}</span>
+                          {a.is_default ? <Badge tone="primary">{t("allocations.default")}</Badge> : null}
+                        </span>
+                      }
+                      badge={<AllocationStatusBadge status={a.status} />}
+                      detail={
+                        <>
+                          {userLink(a, true)} · {a.node_name || "—"}
+                        </>
+                      }
+                      meta={`${a.credential_label || "—"} · ${t("allocations.expires.at", { date: formatDate(lang, a.expires_at) })}`}
+                      note={a.status === "revoking" ? waitingNote(a) : undefined}
+                      actions={actions.length > 0 ? <RowActions layout="card" subject={a.ip_address} actions={actions} /> : undefined}
+                    />
+                  );
+                }}
+              />
+            )}
             <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}

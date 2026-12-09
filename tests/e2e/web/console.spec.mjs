@@ -52,18 +52,40 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
   };
   const dialog = (name) => page.getByRole("dialog", { name });
-  // A row action (10-ui-ux 4.2.1): a button in the row, or else in the row's More menu; on a phone
-  // every action is in the row's Actions menu.
+  // A record's action (10-ui-ux 4.2.1, 4.5): a button in the row or card, or else in its More menu.
+  // On a phone, a table row shows no action of its own, only its Actions menu; a card (M3i) shows
+  // its actions as a wide row does.
   const act = async (name, subject) => {
+    const seen = (l) => l.filter({ visible: true });
     const shown = page.getByRole("button", { name, exact: true });
-    const menu = page.getByRole("button", { name: `${phone ? "Actions" : "More actions"}: ${subject}`, exact: true });
-    await expect(menu.or(shown).first()).toBeVisible();
-    // On a phone the row shows no action of its own, only the menu.
-    if (phone) await expect(shown).toBeHidden();
-    else if (await shown.isVisible()) return shown.click();
-    await menu.click();
+    const more = page.getByRole("button", { name: `More actions: ${subject}`, exact: true });
+    const actions = page.getByRole("button", { name: `Actions: ${subject}`, exact: true });
+    await expect(seen(shown).or(seen(more)).or(seen(actions)).first()).toBeVisible();
+    if (phone && (await seen(actions).count()) > 0) await expect(seen(shown)).toHaveCount(0);
+    else if ((await seen(shown).count()) > 0) return seen(shown).first().click();
+    await ((await seen(more).count()) > 0 ? seen(more) : seen(actions)).first().click();
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
+  // A drop-down filter: in the filter bar, or on a phone in the Filters panel, applied with Show results (10-ui-ux 4.2.2).
+  const setFilter = async (label, value) => {
+    if (!phone) return page.getByLabel(label, { exact: true }).selectOption(value);
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const sheet = dialog("Filters");
+    await sheet.getByLabel(label, { exact: true }).selectOption(value);
+    await sheet.getByRole("button", { name: "Show results" }).click();
+    await expect(sheet).toBeHidden();
+  };
+  // On a phone a card list has no table and the page does not scroll sideways (10-ui-ux 4.5, M3i).
+  const cardsFit = async (where) => {
+    await expect(page.getByRole("table"), `${where}: no table on a phone`).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${where}: no sideways scrolling`).toBe(true);
+    // Each card or row lies within the width of the screen.
+    const outside = await page.locator("main article, main ul[aria-label] > li").evaluateAll((all) => all.filter((e) => { const b = e.getBoundingClientRect(); return b.left < 0 || b.right > window.innerWidth; }).length);
+    expect(outside, `${where}: every card within the screen`).toBe(0);
+    await expect(page.locator("main article, main ul[aria-label] > li").first(), `${where}: a card in view`).toBeInViewport();
+  };
+  // A record of a page that is a card list on a phone (IP pool, IP allocations, devices): its card there, its row elsewhere.
+  const record = (text) => page.getByRole(phone ? "article" : "row").filter({ hasText: text });
   // The same view in Chinese as well, for the report (docs/plan/M3h-plan.md 3), only when screenshots are kept.
   // `again` puts back what a reload closes, such as an open menu.
   const shootBoth = async (name, again) => {
@@ -266,7 +288,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await form.getByLabel("New status").selectOption("available");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form).toBeHidden();
-  await expect(page.getByRole("row").filter({ hasText: ip }).getByText("Available")).toBeVisible();
+  await expect(record(ip).getByText("Available")).toBeVisible();
   // An edit from the row's actions: on a phone through its Actions menu.
   await act(`Edit ${ip}`, ip);
   form = dialog("Edit IP");
@@ -278,15 +300,18 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   if (phone) await oneLineHeader(true);
   // Every row of the pool: the actions on one line, and a row's menu whole on the screen, the last row's too.
   await page.getByLabel("Search").fill("");
-  const pool = page.getByRole("table", { name: "IP pool" });
-  await expect(pool.getByRole("row").filter({ hasText: names.ips[1] })).toBeVisible();
+  const pool = phone ? page.getByRole("list", { name: "IP pool" }) : page.getByRole("table", { name: "IP pool" });
+  const poolItems = pool.getByRole(phone ? "article" : "row");
+  await expect(poolItems.filter({ hasText: names.ips[1] })).toBeVisible();
+  // On a phone the pool is cards, not a table (10-ui-ux 4.5, M3i).
+  if (phone) await expect(page.getByRole("table")).toHaveCount(0);
   if (!phone) {
-    for (const r of await pool.getByRole("row").all()) {
+    for (const r of await poolItems.all()) {
       const tops = await r.getByRole("button").evaluateAll((all) => [...new Set(all.filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().top)))]);
       expect(tops.length, "the actions of a row are on one line").toBeLessThanOrEqual(1);
     }
   }
-  await pool.getByRole("row").last().getByRole("button", { name: phone ? /^Actions: / : /^More actions: / }).click();
+  await poolItems.last().getByRole("button", { name: /^More actions: / }).click();
   await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
   await shoot(page, layout, "ips-row-menu");
   await scan(page, "a row's actions menu");
@@ -348,7 +373,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(wizard).toContainText(ip);
   await wizard.getByRole("button", { name: "Allocate" }).click();
   await expect(page.getByText(`${ip} is allocated to ${names.user}.`)).toBeVisible();
-  const row = page.getByRole("row").filter({ hasText: ip });
+  const row = record(ip);
   await expect(row.getByText("In effect")).toBeVisible();
   expect((await api(`/ips?q=${ip}`)).items[0].status).toBe("allocated");
 
@@ -366,15 +391,15 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await after.getByRole("button", { name: "Done" }).click();
   await expect(row.getByText("Waiting for upstream")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" })).toContainText("Only then is the IP released.");
-  // Its one action is a button on one line of a row's height; on a phone, a menu in view.
-  if (phone) await expect(row.getByRole("button", { name: `Actions: ${ip}` })).toBeInViewport({ ratio: 1 });
+  // Its one action is a button on one line of a row's height; on a phone, a button of the card, in view.
+  if (phone) await expect(row.getByRole("button", { name: `Confirm disabled: ${ip}` })).toBeInViewport({ ratio: 1 });
   else {
     const confirmButton = await row.getByRole("button", { name: `Confirm disabled: ${ip}` }).boundingBox();
     expect(confirmButton.height, "the button is on one line").toBeLessThanOrEqual(33);
     const rowTops = await row.getByRole("button").evaluateAll((all) => [...new Set(all.filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().top)))]);
     expect(rowTops.length, "the row's buttons are on one line").toBeLessThanOrEqual(1);
   }
-  if (phone) await tablesFit("IP allocations");
+  if (phone) await cardsFit("IP allocations");
   // The console calls it out too, and leads to the allocations that wait.
   await open("Operations console");
   const calledOut = page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" });
@@ -384,11 +409,12 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await page.getByRole("status").filter({ hasText: "waiting for the credential to be disabled upstream" }).getByRole("link", { name: "Show these allocations" }).click();
   await expect(page.getByRole("heading", { name: "IP allocations", level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/allocations\?status=revoking$/);
-  await expect(page.getByLabel("Status")).toHaveValue("revoking");
+  if (phone) await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+  else await expect(page.getByLabel("Status", { exact: true })).toHaveValue("revoking");
   await expect(row.getByText("Waiting for upstream")).toBeVisible();
   await shootBoth("allocations-waiting");
   // Back to all of them: the address follows the filter.
-  await page.getByLabel("Status").selectOption("");
+  await setFilter("Status", "");
   await expect(page).toHaveURL(/\/allocations$/);
   let held = (await api(`/ips?q=${ip}`)).items[0];
   expect(held.status, "the IP is not released by reclaiming alone").toBe("allocated");
@@ -409,18 +435,51 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
 
   // The audit log has the reclaim, with the reason that was typed.
   await open("Audit log");
-  await page.getByLabel("Action", { exact: true }).fill("allocation.revoke");
-  const reclaimed = page.getByRole("table", { name: "Audit log" }).getByRole("row").filter({ hasText: "allocation.revoke" }).first();
+  // Actions are picked by their names (M3i): the reclaim, done today.
+  await setFilter("Action", "allocation.revoke");
+  await setFilter("Time", "today");
+  const reclaimed = phone
+    ? page.getByRole("list", { name: "Audit log" }).getByRole("button", { name: /^Details:\s?Reclaim an IP/ }).first()
+    : page.getByRole("table", { name: "Audit log" }).getByRole("row").filter({ hasText: "allocation.revoke" }).first();
   await expect(reclaimed).toBeVisible();
-  // Who did it is a column of its own from the md width up; on a phone it is in the details.
+  await expect(reclaimed).toContainText("Reclaim an IP");
+  // Who did it is a column of its own from the md width up; on a phone it is in the details the row opens.
   if (!phone) await expect(reclaimed.getByText(account.username)).toBeVisible();
   else {
-    await act("Details of allocation.revoke", (await reclaimed.getByRole("button", { name: /^Actions: / }).getAttribute("aria-label")).replace(/^Actions: /, ""));
+    await reclaimed.click();
     await expect(dialog("Details")).toContainText(account.username);
     await page.keyboard.press("Escape");
     await expect(dialog("Details")).toBeHidden();
   }
-  if (phone) await tablesFit("audit log");
+  await scan(page, "audit log, filtered");
+  await page.getByRole("button", { name: "Clear filters" }).first().click();
+  // Everything again: the drop-downs back at all, and entries of other actions listed.
+  if (!phone) {
+    await expect(page.getByLabel("Action", { exact: true })).toHaveValue("");
+    await expect(page.getByLabel("Time", { exact: true })).toHaveValue("");
+    await expect(page.getByRole("table", { name: "Audit log" }).getByRole("row").filter({ hasText: "allocation.create" }).first()).toBeVisible();
+  } else {
+    await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeVisible();
+  }
+  if (phone) {
+    await cardsFit("audit log");
+    // Failed requests only, picked in the Filters panel (M3i).
+    // The panel's button, found by its kind so it opens in either language for the screenshots.
+    const openFilters = () => page.locator('main button[aria-haspopup="dialog"]').click();
+    await openFilters();
+    await scan(page, "filters panel");
+    await shootBoth("audit-filters-panel", openFilters);
+    // Taking screenshots reloads the page, which closes the panel; without them it is still open.
+    if (!(await dialog("Filters").isVisible())) await openFilters();
+    await dialog("Filters").getByLabel("Result", { exact: true }).selectOption("failure");
+    await dialog("Filters").getByRole("button", { name: "Show results" }).click();
+    const rows = page.getByRole("list", { name: "Audit log" }).getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    for (const r of await rows.all()) await expect(r).toContainText("Failed");
+    await page.getByRole("button", { name: "Clear filters" }).first().click();
+  } else {
+    await shootBoth("audit-filter-bar");
+  }
   await scan(page, "audit log");
 
   // ---- 3x-ui: ops create an inbound and a client in the panel; the admin registers the panel.
@@ -537,7 +596,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await wizard.getByRole("button", { name: "Continue" }).click();
   await wizard.getByRole("button", { name: "Allocate" }).click();
   await expect(page.getByText(`${synced.ip} is allocated to ${names.user}.`)).toBeVisible();
-  const syncedRow = page.getByRole("row").filter({ hasText: synced.ip });
+  const syncedRow = record(synced.ip);
   await act(`Reclaim ${synced.ip}`, synced.ip);
   const reclaimSynced = dialog(`Reclaim ${synced.ip} from ${names.user}?`);
   await reclaimSynced.getByLabel("Reason (kept in the audit log)").fill(`browser run ${layout}, 3x-ui`);
@@ -654,30 +713,65 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(save).toBeDisabled();
 
   // ---- The remaining pages open with real data and pass the scan.
+  // Devices and the sign-in log are a card list and compact rows on a phone (M3i); the others are tables.
+  const listOf = (name) => page.getByRole(phone ? "list" : "table", { name });
   for (const [name, landmark] of [
     // The contract suite, which ran before, left one device.
-    ["Devices", page.getByRole("table", { name: "Devices" })],
-    ["Sign-in log", page.getByRole("table", { name: "Sign-in log" })],
+    ["Devices", listOf("Devices")],
+    ["Sign-in log", listOf("Sign-in log")],
     ["Admins and roles", page.getByRole("table", { name: "Admins and roles" })],
     ["System settings", page.getByLabel("Site name")],
   ]) {
     await open(name);
     await expect(landmark).toBeVisible();
     await scan(page, name);
-    if (phone) await tablesFit(name);
+    if (phone && name === "Devices") await shootBoth("devices-cards");
+    if (phone) await (["Devices", "Sign-in log"].includes(name) ? cardsFit(name) : tablesFit(name));
   }
   // The sign-in log's result is in view on a phone too.
   await open("Sign-in log");
-  await expect(page.getByRole("table", { name: "Sign-in log" }).getByRole("row").nth(1).getByText(/^(Success|Failed)$/)).toBeInViewport({ ratio: 1 });
+  const firstSignIn = phone ? listOf("Sign-in log").getByRole("listitem").first() : listOf("Sign-in log").getByRole("row").nth(1);
+  await expect(firstSignIn.getByText(/^(Success|Failed)$/)).toBeInViewport({ ratio: 1 });
   if (phone) await shootBoth("login-logs");
-  // The rest of the lists fit a phone as well.
+  // The rest of the lists fit a phone as well: cards where the page has them, tables that need no sideways scrolling elsewhere.
   if (phone) {
-    for (const name of ["Users", "IP pool", "IP allocations", "Nodes", "3x-ui panels", "Credentials", "Audit log"]) {
+    for (const name of ["IP pool", "IP allocations", "Audit log"]) {
+      await open(name);
+      await expect(page.getByRole("list", { name }).first()).toBeVisible();
+      await cardsFit(name);
+      if (name === "IP pool") await shootBoth("ips-cards");
+    }
+    for (const name of ["Users", "Nodes", "3x-ui panels", "Credentials"]) {
       await open(name);
       await expect(page.getByRole("table").first()).toBeVisible();
       await tablesFit(name);
     }
   } else {
+    // ---- Admins and roles (M3i): what each role may do, and an admin cannot disable itself.
+    await open("Admins and roles");
+    const matrix = page.getByRole("table", { name: "What each role may do" });
+    await expect(matrix).toBeVisible();
+    const superColumn = await matrix.getByRole("columnheader").allTextContents();
+    const at = superColumn.indexOf("Super admin");
+    expect(at, "a column for super admins").toBeGreaterThan(0);
+    for (const r of await matrix.locator('tbody tr:has(th[scope="row"])').all()) {
+      await expect(r.getByRole("cell").nth(at - 1), "a super admin has every permission").toHaveText("Yes");
+    }
+    await page.getByRole("button", { name: `More actions: ${account.username}`, exact: true }).click();
+    const own = page.getByRole("menuitem", { name: `Disable ${account.username}`, exact: true });
+    await expect(own).toHaveAttribute("aria-disabled", "true");
+    await expect(own).toHaveAccessibleDescription(/cannot be done to your own account/);
+    await scan(page, "admins, own More menu");
+    await shootBoth("admins-roles");
+    await page.keyboard.press("Escape");
+    // The server refuses it too: after a fresh confirmation of identity, with the CSRF token of the session.
+    const me = await (await page.request.get("/admin/v1/auth/me")).json();
+    const headers = { "X-CSRF-Token": me.csrf_token, "Content-Type": "application/json" };
+    expect((await page.request.post("/admin/v1/auth/reauth", { headers, data: { password } })).status(), "confirmed it's me").toBe(204);
+    const refused = await page.request.post(`/admin/v1/admins/${me.admin.id}/disable`, { headers });
+    expect(refused.status()).toBe(409);
+    expect((await refused.json()).error.code).toBe("SELF_PROTECTED");
+    expect((await page.request.get("/admin/v1/auth/me")).status(), "still signed in").toBe(200);
     // A title sits at the same place on every page, with a button beside it or not (10-ui-ux 4.2.0).
     const tops = [];
     for (const name of ["Users", "Devices", "System settings"]) {
@@ -708,6 +802,22 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(page.getByRole("table", { name: "Where you are signed in" })).toBeVisible();
   await scan(page, "My account");
   if (phone) await tablesFit("My account");
+
+  // ---- Every action and kind of record in the audit log has a name in the console (docs/plan/M3i-plan.md 5.3).
+  // The layouts share one database; the one that runs last sees every entry of the run.
+  const vocabulary = JSON.parse(readFileSync(new URL("../../../apps/admin-web/src/pages/audit/audit-vocabulary.json", import.meta.url), "utf8"));
+  const known = new Set(vocabulary.groups.flatMap((g) => g.actions));
+  const unnamed = new Set();
+  let cursor = "";
+  do {
+    const pageOfLog = await api(`/audit-logs?page_size=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    for (const e of pageOfLog.items) {
+      if (!known.has(e.action) && !/^[A-Z]+ \//.test(e.action)) unnamed.add(`action ${e.action}`);
+      if (e.resource_type && !vocabulary.resources.includes(e.resource_type)) unnamed.add(`resource ${e.resource_type}`);
+    }
+    cursor = pageOfLog.next_cursor ?? "";
+  } while (cursor);
+  expect([...unnamed], "audit actions and kinds of record without a name").toEqual([]);
 
   // ---- Sign out, from the account menu: the console is closed again.
   await accountMenu();

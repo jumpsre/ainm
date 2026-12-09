@@ -1069,7 +1069,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Requires a recent `reauth`. The last enabled super admin cannot lose that role. */
+        /**
+         * @description Requires a recent `reauth`. The last enabled super admin cannot lose that role
+         *     (409 `LAST_SUPER_ADMIN`). An admin cannot take the `super_admin` role away from
+         *     itself (409 `SELF_PROTECTED`, checked first); changing its other roles while
+         *     keeping `super_admin` is allowed. A refused request changes nothing and, like any
+         *     refused business rule, writes no audit entry.
+         */
         put: operations["setAdminRoles"];
         post?: never;
         delete?: never;
@@ -1087,7 +1093,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Disables the admin and revokes its sessions. The last enabled super admin cannot be disabled. */
+        /**
+         * @description Disables the admin and revokes its sessions. An admin cannot disable itself
+         *     (409 `SELF_PROTECTED`, checked first). The last enabled super admin cannot be
+         *     disabled (409 `LAST_SUPER_ADMIN`). A refused request changes nothing, revokes
+         *     no session and writes no audit entry.
+         */
         post: operations["disableAdmin"];
         delete?: never;
         options?: never;
@@ -1120,7 +1131,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sets a new one-time initial password, removes the authenticator binding and revokes the admin's sessions. The admin binds an authenticator again at the next sign-in. */
+        /**
+         * @description Sets a new one-time initial password, removes the authenticator binding and revokes
+         *     the admin's sessions. The admin binds an authenticator again at the next sign-in.
+         *     An admin cannot reset its own credentials (409 `SELF_PROTECTED`); it changes its
+         *     own password under /auth/password. A refused request changes nothing and writes no
+         *     audit entry.
+         */
         post: operations["resetAdminCredentials"];
         delete?: never;
         options?: never;
@@ -1160,7 +1177,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "TOTP_INVALID" | "SESSION_REVOKED" | "PERMISSION_DENIED" | "ACCOUNT_DISABLED" | "REAUTH_REQUIRED" | "CSRF_FAILED" | "NOT_FOUND" | "VERSION_CONFLICT" | "ALREADY_EXISTS" | "IP_ALREADY_ALLOCATED" | "IP_NOT_AVAILABLE" | "CREDENTIAL_NOT_AVAILABLE" | "INVALID_STATE_TRANSITION" | "RESOURCE_IN_USE" | "LAST_SUPER_ADMIN" | "SYNCED_READ_ONLY" | "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "PANEL_BAD_RESPONSE" | "PANEL_TOKEN_UNREADABLE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "TOTP_INVALID" | "SESSION_REVOKED" | "PERMISSION_DENIED" | "ACCOUNT_DISABLED" | "REAUTH_REQUIRED" | "CSRF_FAILED" | "NOT_FOUND" | "VERSION_CONFLICT" | "ALREADY_EXISTS" | "IP_ALREADY_ALLOCATED" | "IP_NOT_AVAILABLE" | "CREDENTIAL_NOT_AVAILABLE" | "INVALID_STATE_TRANSITION" | "RESOURCE_IN_USE" | "LAST_SUPER_ADMIN" | "SELF_PROTECTED" | "SYNCED_READ_ONLY" | "PANEL_UNREACHABLE" | "PANEL_REJECTED" | "PANEL_UNSUPPORTED" | "PANEL_BAD_RESPONSE" | "PANEL_TOKEN_UNREADABLE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -3543,6 +3560,8 @@ export interface operations {
                 resource_id?: string;
                 from?: string;
                 to?: string;
+                /** @description Only the entries with this result; without it, entries of both results. */
+                result?: "success" | "failure";
             };
             header?: never;
             path?: never;
@@ -3559,6 +3578,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuditPage"];
                 };
             };
+            400: components["responses"]["Error"];
         };
     };
     exportAuditLogs: {
@@ -3609,6 +3629,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginLogPage"];
                 };
             };
+            400: components["responses"]["Error"];
         };
     };
     listRoles: {
@@ -3715,6 +3736,7 @@ export interface operations {
                     "application/json": components["schemas"]["Admin"];
                 };
             };
+            400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
@@ -3793,6 +3815,7 @@ export interface operations {
             };
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     getSettings: {

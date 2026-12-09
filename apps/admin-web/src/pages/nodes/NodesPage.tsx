@@ -2,10 +2,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../api/client";
 import { useCan } from "../../auth/store";
+import { FilterBar } from "../../components/app/FilterBar";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
 import { RowActions, SyncedNote } from "../../components/app/RowActions";
-import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, TextField, type Column } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, type Column } from "../../components/ui";
 import { useT, type MessageKey } from "../../i18n";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { nodeTone, nodeUpstreamTone } from "../../lib/statusTones";
@@ -125,9 +126,7 @@ export function NodesPage() {
           </>
         }
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("nodes.search.placeholder")} maxLength={100} />
-      </div>
+      <FilterBar search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("nodes.search.placeholder") }} filters={[]} onClear={() => setQ("")} />
 
       <QueryState
         query={list.query}
@@ -137,7 +136,11 @@ export function NodesPage() {
             title={search ? t("common.noMatches") : t("nodes.empty.title")}
             body={search ? undefined : t("nodes.empty.body")}
             action={
-              search ? undefined : (
+              search ? (
+                <Button variant="primary" onClick={() => setQ("")}>
+                  {t("filter.clear")}
+                </Button>
+              ) : (
                 <Button variant="primary" onClick={() => setAdding(true)} disabledReason={guard}>
                   {t("nodes.add")}
                 </Button>

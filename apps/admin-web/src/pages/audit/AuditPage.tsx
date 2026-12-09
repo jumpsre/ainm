@@ -1,18 +1,23 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
+import { LogList, LogRow } from "../../components/app/CardList";
+import { FilterBar, FilterTag, type Filter, type FilterOption } from "../../components/app/FilterBar";
 import { PageHeader } from "../../components/app/PageHeader";
 import { RowActions } from "../../components/app/RowActions";
 import { QueryState } from "../../components/app/QueryState";
 import { Badge, Button, Drawer, EmptyState, LogTime, Pagination, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { Icon } from "../../layout/icons";
-import { useLang, useT, type Translate } from "../../i18n";
+import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
 import { downloadText } from "../../lib/download";
 import { formatDateTime } from "../../lib/format";
 import { resultTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
+import { useWide } from "../../lib/useMediaQuery";
+import { AUDIT_GROUPS, AUDIT_RESOURCES, actionName, resourceName } from "./auditActions";
 import { diffRows } from "./diff";
 
 type Entry = Schemas["AuditEntry"];
@@ -33,6 +38,12 @@ function toIso(local: string): string | undefined {
 export function actorName(t: Translate, e: Pick<Entry, "actor_type" | "actor_name">): string {
   if (e.actor_type === "system") return e.actor_name === "sync" ? t("audit.actor.sync") : t("audit.actorType.system");
   return e.actor_name || t(`audit.actorType.${e.actor_type}`);
+}
+
+/** The record a change was made to, by the name of its type, and for a UUID its first eight characters. */
+export function resourceLabel(t: Translate, e: Pick<Entry, "resource_type" | "resource_id">): string {
+  const id = e.resource_id && UUID.test(e.resource_id) ? e.resource_id.slice(0, 8) : e.resource_id;
+  return [resourceName(t, e.resource_type), id].filter(Boolean).join(" · ");
 }
 
 /** The record a change was made to: its type and, for a UUID, its first eight characters. The details show it in full. */
@@ -74,8 +85,13 @@ function Details({ entry, onClose }: { entry: Entry | null; onClose: () => void 
               <LogTime iso={entry.occurred_at} />
             </Line>
             <Line label={t("audit.actor")} value={actorName(t, entry)} />
-            <Line label={t("audit.action")} value={entry.action} />
-            <Line label={t("audit.resource")} value={entry.resource_type} />
+            <Line label={t("audit.action")} value={entry.action}>
+              <span className="flex flex-col gap-1 font-sans">
+                <span className="text-sm">{actionName(t, entry.action)}</span>
+                <span className="font-mono text-xs text-(--color-fg-muted)">{entry.action}</span>
+              </span>
+            </Line>
+            <Line label={t("audit.resource")} value={resourceName(t, entry.resource_type)} />
             <Line label={t("audit.resourceId")} value={entry.resource_id ?? ""} copy />
             <Line label={t("audit.sourceIp")} value={entry.source_ip} />
             <Line label={t("audit.requestId")} value={entry.request_id} />
@@ -115,36 +131,70 @@ function Line({ label, value, copy, children }: { label: string; value: string; 
   );
 }
 
+type Range = "" | "today" | "7d" | "30d" | "custom";
+
+/** Where a preset time range starts, worked out once when it is picked so the query stays the same. */
+export function rangeStart(range: Range, now = new Date()): string | undefined {
+  if (range === "today") {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    return start.toISOString();
+  }
+  if (range === "7d" || range === "30d") return new Date(now.getTime() - (range === "7d" ? 7 : 30) * 24 * 3600 * 1000).toISOString();
+  return undefined;
+}
+
 /** Who changed what, and when. Records cannot be edited or deleted from here. */
 export function AuditPage() {
   const t = useT();
   const lang = useLang();
+  const wide = useWide();
   const canExport = useCan("audit:export");
+  const canSeeAdmins = useCan("admin:manage");
   const showToast = useToastStore((s) => s.show);
-  const [action, setAction] = useState("");
-  const [resourceType, setResourceType] = useState("");
-  const [resourceId, setResourceId] = useState("");
-  const [actorId, setActorId] = useState("");
+  const [range, setRange] = useState<Range>("");
+  const [since, setSince] = useState<string | undefined>(undefined);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [action, setAction] = useState("");
+  const [resourceType, setResourceType] = useState("");
+  const [result, setResult] = useState("");
+  const [actor, setActor] = useState<{ id: string; name: string } | null>(null);
+  const [resourceId, setResourceId] = useState("");
   const [open, setOpen] = useState<Entry | null>(null);
   const [exporting, setExporting] = useState(false);
+  const admins = useQuery({ queryKey: ["/admins"], queryFn: ({ signal }) => api.get<{ items: Schemas["Admin"][] }>("/admins", { signal }), enabled: canSeeAdmins });
 
-  const id = (value: string) => (UUID.test(value.trim()) ? value.trim() : undefined);
+  const pickRange = (next: string) => {
+    const r = next as Range;
+    setRange(r);
+    setSince(rangeStart(r));
+  };
+  const searchedId = useDebounced(resourceId.trim());
   const filters = {
-    action: useDebounced(action.trim()) || undefined,
-    resource_type: useDebounced(resourceType.trim()) || undefined,
-    resource_id: id(resourceId),
-    actor_id: id(actorId),
-    from: toIso(from),
-    to: toIso(to),
+    action: action || undefined,
+    resource_type: resourceType || undefined,
+    resource_id: UUID.test(searchedId) ? searchedId : undefined,
+    actor_id: actor?.id,
+    result: result || undefined,
+    from: range === "custom" ? toIso(from) : since,
+    to: range === "custom" ? toIso(to) : undefined,
   };
   const list = useCursorList<Entry>("/audit-logs", filters);
   const filtered = Object.values(filters).some(Boolean);
+  const clearAll = () => {
+    pickRange("");
+    setFrom("");
+    setTo("");
+    setAction("");
+    setResourceType("");
+    setResult("");
+    setActor(null);
+    setResourceId("");
+  };
   // The export takes the time range and the action; it has no other filters.
-  // It uses what the fields hold at the click, not the value the list is still waiting to settle on.
-  const exportFilters = { from: filters.from, to: filters.to, action: action.trim() || undefined };
-  const exportIgnores = Boolean(filters.resource_type || filters.resource_id || filters.actor_id);
+  const exportFilters = { from: filters.from, to: filters.to, action: filters.action };
+  const exportIgnores = Boolean(filters.resource_type || filters.resource_id || filters.actor_id || filters.result);
 
   const exportCsv = async () => {
     setExporting(true);
@@ -158,22 +208,27 @@ export function AuditPage() {
     }
   };
 
+  /** An admin's name filters the list by that admin; a system job is not one to pick. */
+  const actorCell = (e: Entry) =>
+    e.actor_type === "admin" && e.actor_id ? (
+      <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-left text-sm wrap-anywhere text-(--color-primary)" aria-label={t("audit.actor.filter", { name: actorName(t, e) })} onClick={() => setActor({ id: e.actor_id!, name: actorName(t, e) })}>
+        {actorName(t, e)}
+      </button>
+    ) : (
+      <span className="wrap-anywhere">{actorName(t, e)}</span>
+    );
+  const actionCell = (e: Entry) => (
+    <span className="flex flex-col gap-1">
+      <span className="font-semibold">{actionName(t, e.action)}</span>
+      <span className="font-mono text-xs wrap-anywhere text-(--color-fg-muted)">{e.action}</span>
+    </span>
+  );
+
   const columns: Array<Column<Entry>> = [
-    {
-      key: "time",
-      header: t("audit.time"),
-      kind: "datetime",
-      cell: (e) => (
-        <span className="flex flex-col gap-1">
-          <LogTime iso={e.occurred_at} />
-          {/* On a phone the action column is hidden: it goes under the time. */}
-          <span className="font-mono text-xs wrap-anywhere md:hidden">{e.action}</span>
-        </span>
-      ),
-    },
-    { key: "actor", header: t("audit.actor"), cell: (e) => <span className="wrap-anywhere">{actorName(t, e)}</span>, from: "md" },
-    { key: "action", header: t("audit.action"), cell: (e) => <span className="font-mono text-xs wrap-anywhere">{e.action}</span>, from: "md" },
-    { key: "resource", header: t("audit.resource"), kind: "id", cell: (e) => <span className="text-xs">{resourceText(e)}</span>, from: "md" },
+    { key: "time", header: t("audit.time"), kind: "datetime", cell: (e) => <LogTime iso={e.occurred_at} /> },
+    { key: "action", header: t("audit.action"), cell: actionCell },
+    { key: "resource", header: t("audit.resource"), kind: "id", cell: (e) => <span className="font-sans text-xs">{resourceLabel(t, e)}</span>, from: "md" },
+    { key: "actor", header: t("audit.actor"), cell: actorCell, from: "md" },
     { key: "result", header: t("import.result"), kind: "status", cell: (e) => <ResultBadge result={e.result} /> },
     { key: "ip", header: t("audit.sourceIp"), cell: (e) => e.source_ip, from: "lg", nowrap: true },
     {
@@ -181,10 +236,42 @@ export function AuditPage() {
       header: t("common.actions"),
       kind: "actions",
       // The subject names the row among others of the same action: by whom and when.
-      cell: (e) => <RowActions subject={[e.action, actorName(t, e), formatDateTime(lang, e.occurred_at, true)].filter(Boolean).join(" · ")} actions={[{ label: t("audit.details"), name: t("audit.details.of", { action: e.action }), onSelect: () => setOpen(e) }]} />,
+      cell: (e) => <RowActions subject={[actionName(t, e.action), actorName(t, e), formatDateTime(lang, e.occurred_at, true)].filter(Boolean).join(" · ")} actions={[{ label: t("audit.details"), name: t("audit.details.of", { action: actionName(t, e.action) }), onSelect: () => setOpen(e) }]} />,
     },
   ];
-  const badId = (value: string) => (value.trim() !== "" && !UUID.test(value.trim()) ? t("audit.id.invalid") : undefined);
+
+  const actionOptions: FilterOption[] = [{ value: "", label: t("common.all") }, ...AUDIT_GROUPS.flatMap((g) => g.actions.map((a) => ({ value: a, label: actionName(t, a), group: t(`audit.group.${g.group}` as MessageKey) })))];
+  const listed = (admins.data?.items ?? []).map((a) => ({ value: a.id, label: a.username }));
+  // An actor picked from the table who is not in the list (removed since) is still shown as the filter in force.
+  const actorOptions: FilterOption[] = [{ value: "", label: t("common.all") }, ...listed, ...(actor && !listed.some((o) => o.value === actor.id) ? [{ value: actor.id, label: actor.name }] : [])];
+  const filterList: Filter[] = [
+    {
+      key: "range",
+      label: t("audit.range"),
+      value: range,
+      onChange: pickRange,
+      options: (["", "today", "7d", "30d", "custom"] as Range[]).map((r) => ({ value: r, label: t(`audit.range.${r || "all"}` as MessageKey) })),
+    },
+    { key: "action", label: t("audit.action"), value: action, onChange: setAction, options: actionOptions },
+    { key: "type", label: t("audit.resourceType"), value: resourceType, onChange: setResourceType, options: [{ value: "", label: t("common.all") }, ...AUDIT_RESOURCES.map((r) => ({ value: r, label: resourceName(t, r) }))] },
+    ...(canSeeAdmins
+      ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => setActor(id ? { id, name: actorOptions.find((o) => o.value === id)?.label ?? id } : null), options: actorOptions }]
+      : []),
+    {
+      key: "result",
+      label: t("import.result"),
+      value: result,
+      onChange: setResult,
+      options: [
+        { value: "", label: t("common.all") },
+        { value: "success", label: t("login.result.success") },
+        { value: "failure", label: t("login.result.failure") },
+      ],
+    },
+  ];
+  // Without the admin list the actor picked from the table is shown as a tag (docs/plan/M3i-plan.md 3.3).
+  const actorTag = actor && !canSeeAdmins ? <FilterTag label={t("audit.actor.tag", { name: actor.name })} removeLabel={t("audit.actor.remove", { name: actor.name })} onRemove={() => setActor(null)} /> : null;
+  const badId = resourceId.trim() !== "" && !UUID.test(resourceId.trim()) ? t("audit.id.invalid") : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -196,20 +283,62 @@ export function AuditPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("audit.from")} type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
-        <TextField label={t("audit.to")} type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
-        <TextField label={t("audit.action")} value={action} onChange={(e) => setAction(e.target.value)} placeholder={t("audit.action.placeholder")} maxLength={64} />
-        <TextField label={t("audit.resourceType")} value={resourceType} onChange={(e) => setResourceType(e.target.value)} maxLength={64} />
-        <TextField label={t("audit.resourceId")} value={resourceId} onChange={(e) => setResourceId(e.target.value)} error={badId(resourceId)} maxLength={36} />
-        <TextField label={t("audit.actorId")} value={actorId} onChange={(e) => setActorId(e.target.value)} error={badId(actorId)} maxLength={36} />
-      </div>
+      <FilterBar
+        search={{ label: t("audit.resourceId"), value: resourceId, onChange: setResourceId, placeholder: t("audit.resourceId.placeholder"), error: badId, maxLength: 36 }}
+        filters={filterList}
+        onClear={clearAll}
+        tags={actorTag}
+        tagCount={actorTag ? 1 : 0}
+      />
+      {range === "custom" ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <TextField label={t("audit.from")} type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <TextField label={t("audit.to")} type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+      ) : null}
       <p className="m-0 text-xs text-(--color-fg-muted)">{exportIgnores ? t("audit.export.partial") : t("audit.export.scope")}</p>
 
-      <QueryState query={list.query} isEmpty={(d) => d.items.length === 0} empty={<EmptyState title={filtered ? t("common.noMatches") : t("audit.empty")} />}>
+      <QueryState
+        query={list.query}
+        isEmpty={(d) => d.items.length === 0}
+        empty={
+          <EmptyState
+            title={filtered ? t("common.noMatches") : t("audit.empty")}
+            action={
+              filtered ? (
+                <Button variant="primary" onClick={clearAll}>
+                  {t("filter.clear")}
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+      >
         {() => (
           <>
-            <Table caption={t("nav.audit")} columns={columns} rows={list.items} rowKey={(e) => e.id} />
+            {wide ? (
+              <Table caption={t("nav.audit")} columns={columns} rows={list.items} rowKey={(e) => e.id} />
+            ) : (
+              <LogList
+                caption={t("nav.audit")}
+                rows={list.items}
+                rowKey={(e) => e.id}
+                render={(e) => (
+                  <LogRow
+                    title={actionName(t, e.action)}
+                    badge={<ResultBadge result={e.result} />}
+                    detail={resourceLabel(t, e) || "—"}
+                    meta={
+                      <>
+                        {actorName(t, e)} · <LogTime iso={e.occurred_at} />
+                      </>
+                    }
+                    opens={t("audit.details")}
+                    onOpen={() => setOpen(e)}
+                  />
+                )}
+              />
+            )}
             <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}

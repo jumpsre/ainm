@@ -1,0 +1,123 @@
+{
+  "groups": [
+    {
+      "group": "auth",
+      "actions": [
+        "auth.logout",
+        "auth.change_password",
+        "auth.reauth",
+        "auth.revoke",
+        "auth.password_accepted",
+        "auth.initial_password",
+        "auth.totp_setup",
+        "auth.totp_confirm",
+        "auth.totp",
+        "auth.recovery"
+      ]
+    },
+    {
+      "group": "admin",
+      "actions": [
+        "admin.create_superadmin",
+        "admin.create",
+        "admin.set_roles",
+        "admin.enable",
+        "admin.disable",
+        "admin.reset_credentials"
+      ]
+    },
+    {
+      "group": "user",
+      "actions": [
+        "user.create",
+        "user.update",
+        "user.enable",
+        "user.disable",
+        "user.reset-password",
+        "user.force-logout",
+        "user.expire"
+      ]
+    },
+    {
+      "group": "device",
+      "actions": [
+        "device.enable",
+        "device.disable",
+        "device.unbind"
+      ]
+    },
+    {
+      "group": "ip",
+      "actions": [
+        "ip.create",
+        "ip.update",
+        "ip.status",
+        "ip.delete",
+        "ip.expire"
+      ]
+    },
+    {
+      "group": "node",
+      "actions": [
+        "node.create",
+        "node.update",
+        "node.delete"
+      ]
+    },
+    {
+      "group": "credential",
+      "actions": [
+        "credential.create",
+        "credential.update",
+        "credential.delete",
+        "credential.reveal-secret"
+      ]
+    },
+    {
+      "group": "panel",
+      "actions": [
+        "panel.create",
+        "panel.update",
+        "panel.delete",
+        "panel.sync"
+      ]
+    },
+    {
+      "group": "allocation",
+      "actions": [
+        "allocation.create",
+        "allocation.auto",
+        "allocation.replace",
+        "allocation.update",
+        "allocation.revoke",
+        "allocation.set-default",
+        "allocation.confirm-upstream-disabled",
+        "allocation.clear-default",
+        "allocation.sync-release"
+      ]
+    },
+    {
+      "group": "system",
+      "actions": [
+        "policy.replace",
+        "settings.update",
+        "audit.export"
+      ]
+    }
+  ],
+  "resources": [
+    "admin",
+    "admin_session",
+    "user",
+    "device",
+    "ip",
+    "node",
+    "credential",
+    "panel",
+    "allocation",
+    "policy",
+    "settings",
+    "audit",
+    "system"
+  ]
+}

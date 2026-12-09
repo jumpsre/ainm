@@ -65,7 +65,7 @@ describe("page header (4.2.0)", () => {
     fakeServer({ "GET /admins": () => page([]), "GET /roles": () => ({ body: { items: [{ name: "auditor", permissions: ["audit:read"] }] } }) });
     renderPage(<AdminsPage />, { session: session(["admin:read", "admin:write"], ["super_admin"]) });
     const roles = await screen.findByRole("heading", { name: "What each role may do", level: 2 });
-    expect(roles.closest("section")).toContainElement(await screen.findByRole("heading", { name: "Read-only auditor", level: 3 }));
+    expect(roles.closest("section")).toContainElement(await screen.findByRole("table", { name: "What each role may do" }));
   });
 });
 
@@ -148,8 +148,8 @@ describe("the details of an audit entry", () => {
     renderPage(<AuditPage />, { session: session(["audit:read"], ["auditor"]) });
     const table = await screen.findByRole("table", { name: "Audit log" });
     // The row's actions are named as the row reads: by the job's name, not its internal one.
-    expect(within(table).getByRole("button", { name: /^Actions: credential\.update · Panel synchronisation · / })).toBeInTheDocument();
-    await ue.click(within(table).getByRole("button", { name: "Details of credential.update" }));
+    expect(within(table).getByRole("button", { name: /^Actions: Edit a credential · Panel synchronisation · / })).toBeInTheDocument();
+    await ue.click(within(table).getByRole("button", { name: "Details of Edit a credential" }));
     const drawer = screen.getByRole("dialog", { name: "Details" });
     expect(drawer).toHaveTextContent("Panel synchronisation");
     expect(drawer).not.toHaveTextContent("(sync)");

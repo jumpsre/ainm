@@ -15,7 +15,7 @@ import { diffRows, valueText } from "./audit/diff";
 import { LoginLogsPage } from "./audit/LoginLogsPage";
 import { CredentialsPage } from "./credentials/CredentialsPage";
 import { SettingsPage } from "./settings/SettingsPage";
-import { rowAction } from "../test/actions";
+import { expectUnusable, rowAction } from "../test/actions";
 
 const superAdmin = session(["audit:read", "audit:export", "admin:manage", "system:read", "system:write", "credential:read", "credential:write", "node:read"], ["super_admin"]);
 const opsAdmin = session(["audit:read", "system:read"], ["ops_admin"]);
@@ -101,8 +101,13 @@ describe("audit log", () => {
   });
 
   it("lists records and sends the filters, leaving out an ID that is not one", async () => {
+    // The four text boxes became drop-downs, a search box and a click on a name (docs/plan/M3i-plan.md 3.3, 5.2).
     const asked: Record<string, string>[] = [];
-    fakeServer({ "GET /audit-logs": (_b, { url }) => (asked.push(Object.fromEntries(url.searchParams)), page([entry(), entry({ actor_type: "system", actor_name: "", action: "allocation.expire", result: "failure" })])) });
+    const nina = adminOf({ username: "nina" });
+    fakeServer({
+      "GET /audit-logs": (_b, { url }) => (asked.push(Object.fromEntries(url.searchParams)), page([entry(), entry({ actor_type: "system", actor_name: "", action: "allocation.expire", result: "failure" })])),
+      "GET /admins": () => ({ body: { items: [nina] } }),
+    });
     const ue = userEvent.setup();
     renderPage(<AuditPage />, { session: superAdmin });
     const table = await screen.findByRole("table", { name: "Audit log" });
@@ -111,15 +116,23 @@ describe("audit log", () => {
     expect(within(table).getByText("Failed")).toBeInTheDocument();
 
     const resource = "0193a000-0000-7000-8000-000000000042";
-    await ue.type(screen.getByLabelText("Action"), "user.disable");
-    await ue.type(screen.getByLabelText("Kind of object"), "user");
+    await ue.selectOptions(screen.getByLabelText("Action"), "user.disable");
+    await ue.selectOptions(screen.getByLabelText("Kind of object"), "user");
+    await ue.type(screen.getByLabelText("Object ID"), "not-an-id");
+    expect(screen.getByText("An ID looks like 0193a000-0000-7000-8000-000000000001.")).toBeInTheDocument();
+    // An ID that is not one is left out of the request.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(asked.some((q) => "resource_id" in q)).toBe(false);
+    await ue.clear(screen.getByLabelText("Object ID"));
     await ue.type(screen.getByLabelText("Object ID"), resource);
-    await ue.type(screen.getByLabelText("Admin ID"), "not-an-id");
+    await screen.findByRole("option", { name: "nina" });
+    await ue.selectOptions(screen.getByLabelText("Who"), nina.id);
+    await ue.selectOptions(screen.getByLabelText("Result"), "failure");
+    await ue.selectOptions(screen.getByLabelText("Time"), "custom");
     await ue.type(screen.getByLabelText("From"), "2026-12-01T00:00");
     await ue.type(screen.getByLabelText("Until"), "2026-12-02T00:00");
-    expect(screen.getByText("An ID looks like 0193a000-0000-7000-8000-000000000001.")).toBeInTheDocument();
     await waitFor(() =>
-      expect(asked[asked.length - 1]).toEqual({ action: "user.disable", resource_type: "user", resource_id: resource, from: new Date("2026-12-01T00:00").toISOString(), to: new Date("2026-12-02T00:00").toISOString(), page_size: "20" }),
+      expect(asked[asked.length - 1]).toEqual({ action: "user.disable", resource_type: "user", resource_id: resource, actor_id: nina.id, result: "failure", from: new Date("2026-12-01T00:00").toISOString(), to: new Date("2026-12-02T00:00").toISOString(), page_size: "20" }),
     );
   });
 
@@ -130,7 +143,7 @@ describe("audit log", () => {
     const ue = userEvent.setup();
     renderPage(<AuditPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Audit log" });
-    await ue.click(await rowAction(ue, "Details of user.update"));
+    await ue.click(await rowAction(ue, "Details of Edit a user"));
     const drawer = screen.getByRole("dialog", { name: "Details" });
     expect(drawer).toHaveTextContent("req-9");
     const diff = within(drawer).getByRole("table", { name: "Before and after" });
@@ -172,11 +185,12 @@ describe("audit log", () => {
     renderPage(<AuditPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Audit log" });
     expect(screen.getByText(/The export contains the records in the chosen time range with the chosen action/)).toBeInTheDocument();
+    await ue.selectOptions(screen.getByLabelText("Time"), "custom");
     await ue.type(screen.getByLabelText("From"), "2026-12-01T00:00");
-    await ue.type(screen.getByLabelText("Kind of object"), "user");
+    await ue.selectOptions(screen.getByLabelText("Kind of object"), "user");
     // A filter the export does not have is said not to apply to the file.
     expect(await screen.findByText(/The export uses the time range and the action only/)).toBeInTheDocument();
-    await ue.type(screen.getByLabelText("Action"), "user.disable");
+    await ue.selectOptions(screen.getByLabelText("Action"), "user.disable");
     // Clicked at once: the export uses what the fields hold now, not what the list has settled on.
     await ue.click(screen.getByRole("button", { name: "Export CSV" }));
 
@@ -305,7 +319,12 @@ describe("admins and roles", () => {
     await userEvent.click(within(row("omar")).getByRole("button", { name: "More actions: omar" }));
     expect(screen.getByRole("menuitem", { name: "Enable omar" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    expect(await screen.findByText("admin:manage user:write")).toBeInTheDocument();
+    // What each role may do, as a grid: a tick where the role has the permission (docs/plan/M3i-plan.md 3.4).
+    const matrix = await screen.findByRole("table", { name: "What each role may do" });
+    expect(within(matrix).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Permission", "Super admin", "Read-only auditor"]);
+    const permission = (name: string) => within(matrix).getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr")!;
+    expect(within(permission("Manage admins")).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Yes", "—No"]);
+    expect(within(permission("See the audit log")).getAllByRole("cell").map((c) => c.textContent)).toEqual(["—No", "Yes"]);
     expect(screen.getByText("Every change on this page asks you to confirm it's you, unless you did so in the last five minutes.")).toBeInTheDocument();
   });
 
@@ -356,21 +375,52 @@ describe("admins and roles", () => {
     expect(puts.map((c) => c.body)).toEqual([{ roles: ["network_admin", "ops_admin"] }, { roles: ["network_admin", "ops_admin"] }]);
   });
 
-  it("says in the reader's language why the last super admin cannot lose the role or be disabled", async () => {
-    fakeServer({ ...lists, [`PUT /admins/${root.id}/roles`]: () => apiError("LAST_SUPER_ADMIN", 409), [`POST /admins/${root.id}/disable`]: () => apiError("LAST_SUPER_ADMIN", 409) });
+  it("does not offer to disable, reset or demote the signed-in admin, and says why", async () => {
+    fakeServer(lists);
     const ue = userEvent.setup();
     renderPage(<AdminsPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Admins and roles" });
+    const SELF = "This cannot be done to your own account. Ask another super admin when it is needed.";
+    for (const name of ["Disable tester", "Reset password and two-factor sign-in of tester"]) expectUnusable(await rowAction(ue, name), SELF, name);
+    await ue.keyboard("{Escape}");
     await ue.click(await rowAction(ue, "Change roles of tester"));
     const form = screen.getByRole("dialog", { name: "Roles of tester" });
+    expect(within(form).getByRole("switch", { name: "Super admin" })).toBeDisabled();
+    expect(within(form).getByRole("switch", { name: "Super admin" })).toBeChecked();
+    expect(form).toHaveTextContent("You cannot take the super admin role away from yourself.");
+    // The server says so too, in the reader's language.
+    expect(catalogs.en["error.SELF_PROTECTED"]).toBe("This cannot be done to your own account. Ask another super admin.");
+    expect(catalogs.zh["error.SELF_PROTECTED"]).toBe("不能对自己的账号执行此操作，请让另一位超级管理员操作。");
+  });
+
+  it("shows the server's refusal of a change to one's own account in words", async () => {
+    // Should the console offer it anyway (a stale page), the server's 409 SELF_PROTECTED is shown as such.
+    fakeServer({ ...lists, [`POST /admins/${nina.id}/disable`]: () => apiError("SELF_PROTECTED", 409) });
+    const ue = userEvent.setup();
+    renderPage(<AdminsPage />, { session: superAdmin });
+    await screen.findByRole("table", { name: "Admins and roles" });
+    await ue.click(await rowAction(ue, "Disable nina"));
+    await ue.click(within(screen.getByRole("dialog", { name: "Disable nina?" })).getByRole("button", { name: "Disable" }));
+    expect(await screen.findByText("This cannot be done to your own account. Ask another super admin.")).toBeInTheDocument();
+  });
+
+  it("says in the reader's language why the last super admin cannot lose the role or be disabled", async () => {
+    // Done to another super admin: the signed-in one cannot do it to itself (docs/plan/M3i-plan.md 5.2).
+    const sam = adminOf({ username: "sam", roles: ["super_admin"] });
+    fakeServer({ ...lists, "GET /admins": () => ({ body: { items: [root, sam, nina, off] } }), [`PUT /admins/${sam.id}/roles`]: () => apiError("LAST_SUPER_ADMIN", 409), [`POST /admins/${sam.id}/disable`]: () => apiError("LAST_SUPER_ADMIN", 409) });
+    const ue = userEvent.setup();
+    renderPage(<AdminsPage />, { session: superAdmin });
+    await screen.findByRole("table", { name: "Admins and roles" });
+    await ue.click(await rowAction(ue, "Change roles of sam"));
+    const form = screen.getByRole("dialog", { name: "Roles of sam" });
     await ue.click(within(form).getByRole("switch", { name: "Super admin" }));
     await ue.click(within(form).getByRole("switch", { name: "Read-only auditor" }));
     await ue.click(within(form).getByRole("button", { name: "Save" }));
     expect(await within(form).findByRole("alert")).toHaveTextContent("At least one enabled super admin must remain.");
     await ue.click(within(form).getByRole("button", { name: "Cancel" }));
 
-    await ue.click(await rowAction(ue, "Disable tester"));
-    await ue.click(within(screen.getByRole("dialog", { name: "Disable tester?" })).getByRole("button", { name: "Disable" }));
+    await ue.click(await rowAction(ue, "Disable sam"));
+    await ue.click(within(screen.getByRole("dialog", { name: "Disable sam?" })).getByRole("button", { name: "Disable" }));
     expect(await screen.findByText("At least one enabled super admin must remain.")).toBeInTheDocument();
 
     // The same, for a reader of Chinese.
@@ -378,14 +428,14 @@ describe("admins and roles", () => {
     expect(zh).toBe("必须至少保留一个启用的超级管理员。");
     useToastStore.setState({ toasts: [] });
     useLangStore.setState({ choice: "zh" });
-    await ue.click(await screen.findByRole("button", { name: catalogs.zh["common.more.of"].replace("{subject}", "tester") }));
-    await ue.click(screen.getByRole("menuitem", { name: catalogs.zh["admins.disable.of"].replace("{username}", "tester") }));
+    await ue.click(await screen.findByRole("button", { name: catalogs.zh["common.more.of"].replace("{subject}", "sam") }));
+    await ue.click(screen.getByRole("menuitem", { name: catalogs.zh["admins.disable.of"].replace("{username}", "sam") }));
     await ue.click(within(screen.getByRole("dialog")).getByRole("button", { name: catalogs.zh["devices.disable"] }));
     expect(await screen.findByText(zh)).toBeInTheDocument();
   });
 
   it("every business error of the contract has its own message in both languages", () => {
-    for (const code of ["LAST_SUPER_ADMIN", "RESOURCE_IN_USE", "INVALID_STATE_TRANSITION", "IP_ALREADY_ALLOCATED", "IP_NOT_AVAILABLE", "CREDENTIAL_NOT_AVAILABLE", "VERSION_CONFLICT", "ALREADY_EXISTS", "REAUTH_REQUIRED"] as const) {
+    for (const code of ["LAST_SUPER_ADMIN", "SELF_PROTECTED", "RESOURCE_IN_USE", "INVALID_STATE_TRANSITION", "IP_ALREADY_ALLOCATED", "IP_NOT_AVAILABLE", "CREDENTIAL_NOT_AVAILABLE", "VERSION_CONFLICT", "ALREADY_EXISTS", "REAUTH_REQUIRED"] as const) {
       const en = catalogs.en[`error.${code}`];
       const zh = catalogs.zh[`error.${code}`];
       expect(en, code).not.toBe(catalogs.en["error.INTERNAL"]);

@@ -4,13 +4,16 @@ import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
 import { QueryState } from "../../components/app/QueryState";
-import { RowActions } from "../../components/app/RowActions";
-import { ConfirmDialog, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
+import { CardList, ListCard } from "../../components/app/CardList";
+import { FilterBar } from "../../components/app/FilterBar";
+import { RowActions, type RowAction } from "../../components/app/RowActions";
+import { Button, ConfirmDialog, EmptyState, Pagination, Table, cn, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
+import { useWide } from "../../lib/useMediaQuery";
 import { DeviceStatusBadge } from "../users/shared";
 
 type Device = Schemas["Device"];
@@ -20,6 +23,7 @@ type Op = "disable" | "enable" | "unbind";
 export function DevicesPage() {
   const t = useT();
   const lang = useLang();
+  const wide = useWide();
   const guard = useWriteGuard(useCan("device:write"));
   const { run, busy } = useAction();
   const [q, setQ] = useState("");
@@ -28,11 +32,21 @@ export function DevicesPage() {
   const search = useDebounced(q.trim());
   const list = useCursorList<Device>("/devices", { q: search, status });
 
-  const userLink = (d: Device) => (
-    <Link to={`/users/${d.user_id}`} className="wrap-anywhere text-(--color-primary)">
+  // In a line of text (a card on a phone) a link is underlined, not told apart by its color alone.
+  const userLink = (d: Device, inText = false) => (
+    <Link to={`/users/${d.user_id}`} className={cn("wrap-anywhere text-(--color-primary)", inText && "underline")}>
       {d.username}
     </Link>
   );
+
+  // Devices of different users may share a name.
+  const subjectOf = (d: Device) => `${d.name || "—"} · ${d.username}`;
+  const actionsOf = (d: Device): RowAction[] => [
+    d.status === "disabled"
+      ? { label: t("devices.enable"), name: t("devices.enable.of", { name: d.name || d.username }), disabledReason: guard, onSelect: () => setPending({ op: "enable", device: d }) }
+      : { label: t("devices.disable"), name: t("devices.disable.of", { name: d.name || d.username }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "disable", device: d }) },
+    { label: t("devices.unbind"), name: t("devices.unbind.of", { name: d.name || d.username }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "unbind", device: d }) },
+  ];
 
   const columns: Array<Column<Device>> = [
     {
@@ -47,7 +61,7 @@ export function DevicesPage() {
         </span>
       ),
     },
-    { key: "user", header: t("devices.user"), cell: userLink, from: "md" },
+    { key: "user", header: t("devices.user"), cell: (d) => userLink(d), from: "md" },
     { key: "os", header: t("devices.os"), cell: (d) => `${d.os} ${d.arch}`.trim(), from: "md" },
     { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "lg", nowrap: true },
     { key: "status", header: t("common.status"), kind: "status", cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
@@ -57,42 +71,77 @@ export function DevicesPage() {
       header: t("common.actions"),
       kind: "actions",
       cell: (d) =>
-        d.status === "unbound" ? null : (
-          <RowActions
-            // Devices of different users may share a name.
-            subject={`${d.name || "—"} · ${d.username}`}
-            actions={[
-              d.status === "disabled"
-                ? { label: t("devices.enable"), name: t("devices.enable.of", { name: d.name || d.username }), disabledReason: guard, onSelect: () => setPending({ op: "enable", device: d }) }
-                : { label: t("devices.disable"), name: t("devices.disable.of", { name: d.name || d.username }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "disable", device: d }) },
-              { label: t("devices.unbind"), name: t("devices.unbind.of", { name: d.name || d.username }), danger: true, disabledReason: guard, onSelect: () => setPending({ op: "unbind", device: d }) },
-            ]}
-          />
-        ),
+        d.status === "unbound" ? null : <RowActions subject={subjectOf(d)} actions={actionsOf(d)} />,
     },
   ];
 
+  const clear = () => {
+    setQ("");
+    setStatus("");
+  };
   const name = pending ? pending.device.name || pending.device.username : "";
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("nav.devices")} />
-      <div className="flex flex-wrap items-end gap-3">
-        <TextField label={t("common.search")} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("devices.search.placeholder")} maxLength={100} />
-        <SelectField label={t("common.status")} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">{t("common.all")}</option>
-          <option value="active">{t("devices.status.active")}</option>
-          <option value="disabled">{t("devices.status.disabled")}</option>
-          <option value="unbound">{t("devices.status.unbound")}</option>
-        </SelectField>
-      </div>
+      <FilterBar
+        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("devices.search.placeholder") }}
+        filters={[
+          {
+            key: "status",
+            label: t("common.status"),
+            value: status,
+            onChange: setStatus,
+            options: [
+              { value: "", label: t("common.all") },
+              { value: "active", label: t("devices.status.active") },
+              { value: "disabled", label: t("devices.status.disabled") },
+              { value: "unbound", label: t("devices.status.unbound") },
+            ],
+          },
+        ]}
+        onClear={clear}
+      />
       <QueryState
         query={list.query}
         isEmpty={(d) => d.items.length === 0}
-        empty={<EmptyState title={search || status ? t("common.noMatches") : t("devices.empty.title")} body={search || status ? undefined : t("devices.empty.body")} />}
+        empty={
+          <EmptyState
+            title={search || status ? t("common.noMatches") : t("devices.empty.title")}
+            body={search || status ? undefined : t("devices.empty.body")}
+            action={
+              search || status ? (
+                <Button variant="primary" onClick={clear}>
+                  {t("filter.clear")}
+                </Button>
+              ) : undefined
+            }
+          />
+        }
       >
         {() => (
           <>
-            <Table caption={t("nav.devices")} columns={columns} rows={list.items} rowKey={(d) => d.id} />
+            {wide ? (
+              <Table caption={t("nav.devices")} columns={columns} rows={list.items} rowKey={(d) => d.id} />
+            ) : (
+              <CardList
+                caption={t("nav.devices")}
+                rows={list.items}
+                rowKey={(d) => d.id}
+                render={(d) => (
+                  <ListCard
+                    title={d.name || "—"}
+                    badge={<DeviceStatusBadge status={d.status} online={d.online} />}
+                    detail={
+                      <>
+                        {t("devices.user")} {userLink(d, true)}
+                      </>
+                    }
+                    meta={[`${d.os} ${d.arch}`.trim() || "—", d.client_version || "—", t("devices.lastSeen.at", { time: formatDateTime(lang, d.last_seen_at) })].join(" · ")}
+                    actions={d.status === "unbound" ? undefined : <RowActions layout="card" subject={subjectOf(d)} actions={actionsOf(d)} />}
+                  />
+                )}
+              />
+            )}
             <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
