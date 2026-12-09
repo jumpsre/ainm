@@ -201,7 +201,7 @@
 | 任务 | 负责 | 依赖 | 写入路径 | 内容 |
 |---|---|---|---|---|
 | M3i-BE 后端 | Codex | — | `services/api`、`tests/backend` | 第 2 节：`result` 筛选、`SELF_PROTECTED` 的三种情况，以及后端测试 |
-| M3i-FE 前端 | Claude | BE | `apps/admin-web`、`tests/e2e` | 第 3 节；按新契约重新生成 `schema.d.ts`；单元测试、合约测试与端到端测试（第 5 节） |
+| M3i-FE 前端 | Claude | BE | `apps/admin-web`、`tests/e2e/web` | 第 3 节；按新契约重新生成 `schema.d.ts`；单元测试、合约测试与端到端测试（第 5 节） |
 | M3i-RP 报告 | Claude | FE | `docs/m3i` | 交付报告；截图（含中文），与设计稿对照 |
 
 ## 5. 验收条件

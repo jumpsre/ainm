@@ -183,7 +183,7 @@
       ],
       "paths": [
         "apps/admin-web",
-        "tests/e2e"
+        "tests/e2e/web"
       ],
       "context": [
         ".ai/PROJECT.md",
