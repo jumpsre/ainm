@@ -1049,8 +1049,10 @@ paths:
         - {name: resource_id, in: query, schema: {type: string, format: uuid}}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: result, in: query, description: "Only the entries with this result; without it, entries of both results.", schema: {type: string, enum: [success, failure]}}
       responses:
         "200": {description: Page of audit entries, content: {application/json: {schema: {$ref: "#/components/schemas/AuditPage"}}}}
+        "400": {$ref: "#/components/responses/Error"}
   /audit-logs/export:
     get:
       tags: [audit]
@@ -1080,6 +1082,7 @@ paths:
         - {name: result, in: query, schema: {type: string, enum: [success, failure]}}
       responses:
         "200": {description: Page of sign-in attempts, content: {application/json: {schema: {$ref: "#/components/schemas/LoginLogPage"}}}}
+        "400": {$ref: "#/components/responses/Error"}
 
   /roles:
     get:
@@ -1147,7 +1150,12 @@ paths:
     put:
       tags: [admins]
       operationId: setAdminRoles
-      description: Requires a recent `reauth`. The last enabled super admin cannot lose that role.
+      description: |
+        Requires a recent `reauth`. The last enabled super admin cannot lose that role
+        (409 `LAST_SUPER_ADMIN`). An admin cannot take the `super_admin` role away from
+        itself (409 `SELF_PROTECTED`, checked first); changing its other roles while
+        keeping `super_admin` is allowed. A refused request changes nothing and, like any
+        refused business rule, writes no audit entry.
       x-permission: admin:manage
       x-requires-reauth: true
       parameters: [{$ref: "#/components/parameters/Id"}]
@@ -1163,6 +1171,7 @@ paths:
                 roles: {type: array, minItems: 1, items: {$ref: "#/components/schemas/RoleName"}}
       responses:
         "200": {description: Updated, content: {application/json: {schema: {$ref: "#/components/schemas/Admin"}}}}
+        "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
@@ -1170,7 +1179,11 @@ paths:
     post:
       tags: [admins]
       operationId: disableAdmin
-      description: Disables the admin and revokes its sessions. The last enabled super admin cannot be disabled.
+      description: |
+        Disables the admin and revokes its sessions. An admin cannot disable itself
+        (409 `SELF_PROTECTED`, checked first). The last enabled super admin cannot be
+        disabled (409 `LAST_SUPER_ADMIN`). A refused request changes nothing, revokes
+        no session and writes no audit entry.
       x-permission: admin:manage
       x-requires-reauth: true
       parameters: [{$ref: "#/components/parameters/Id"}]
@@ -1194,7 +1207,12 @@ paths:
     post:
       tags: [admins]
       operationId: resetAdminCredentials
-      description: Sets a new one-time initial password, removes the authenticator binding and revokes the admin's sessions. The admin binds an authenticator again at the next sign-in.
+      description: |
+        Sets a new one-time initial password, removes the authenticator binding and revokes
+        the admin's sessions. The admin binds an authenticator again at the next sign-in.
+        An admin cannot reset its own credentials (409 `SELF_PROTECTED`); it changes its
+        own password under /auth/password. A refused request changes nothing and writes no
+        audit entry.
       x-permission: admin:manage
       x-requires-reauth: true
       parameters: [{$ref: "#/components/parameters/Id"}]
@@ -1210,6 +1228,7 @@ paths:
                   initial_password: {type: string}
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
 
   /settings:
     get:
@@ -1317,6 +1336,7 @@ components:
         - INVALID_STATE_TRANSITION
         - RESOURCE_IN_USE
         - LAST_SUPER_ADMIN
+        - SELF_PROTECTED
         - SYNCED_READ_ONLY
         - PANEL_UNREACHABLE
         - PANEL_REJECTED
