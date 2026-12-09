@@ -90,7 +90,7 @@ type position struct {
 
 func page(login bool) auth.Handler {
 	return func(r *auth.Request) (any, error) {
-		keys := []string{"actor_id", "action", "resource_type", "resource_id", "from", "to"}
+		keys := []string{"actor_id", "action", "resource_type", "resource_id", "result", "from", "to"}
 		source := auditColumns + " FROM audit_logs"
 		if login {
 			keys = []string{"subject_type", "result"}

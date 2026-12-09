@@ -89,6 +89,9 @@ func (s *Service) create(r *Request) (any, error) {
 	}
 	return gin.H{"admin": a, "initial_password": password}, r.Audit("admin.create", "admin", id.String(), "success", nil, &audit.Changes{Roles: a.Roles, Status: a.Status})
 }
+
+var selfProtected = problem{409, "SELF_PROTECTED"}
+
 func protectLast(r *Request, a Admin) error {
 	if a.Status != "active" || !slices.Contains(a.Roles, "super_admin") {
 		return nil
@@ -112,7 +115,7 @@ func targetAdmin(r *Request) (Admin, error) {
 }
 func (s *Service) setRoles(r *Request) (any, error) {
 	b, err := read[struct {
-		Roles []string `json:"roles"`
+		Roles []*string `json:"roles"`
 	}](r)
 	if err != nil {
 		return nil, err
@@ -120,15 +123,27 @@ func (s *Service) setRoles(r *Request) (any, error) {
 	if len(b.Roles) == 0 {
 		return nil, invalid
 	}
+	// A null array element is a shape error, distinct from an unknown role name.
+	roles := make([]string, len(b.Roles))
+	for i, role := range b.Roles {
+		if role == nil {
+			return nil, invalid
+		}
+		roles[i] = *role
+	}
 	a, err := targetAdmin(r)
 	if err != nil {
 		return nil, err
 	}
+	keepsSuper := slices.Contains(roles, "super_admin")
+	if a.ID == r.Admin.ID && !keepsSuper && slices.Contains(a.Roles, "super_admin") {
+		return nil, selfProtected
+	}
 	before := &audit.Changes{Roles: a.Roles}
-	if err = replaceRoles(r, a.ID, b.Roles); err != nil {
+	if err = replaceRoles(r, a.ID, roles); err != nil {
 		return nil, err
 	}
-	if !slices.Contains(b.Roles, "super_admin") {
+	if !keepsSuper {
 		if err = protectLast(r, a); err != nil {
 			return nil, err
 		}
@@ -151,6 +166,9 @@ func setStatus(r *Request, status string) (any, error) {
 	}
 	action := "admin.enable"
 	if status == "disabled" {
+		if a.ID == r.Admin.ID {
+			return nil, selfProtected
+		}
 		action = "admin.disable"
 		if err = protectLast(r, a); err != nil {
 			return nil, err
@@ -171,6 +189,9 @@ func (s *Service) reset(r *Request) (any, error) {
 	a, err := targetAdmin(r)
 	if err != nil {
 		return nil, err
+	}
+	if a.ID == r.Admin.ID {
+		return nil, selfProtected
 	}
 	password := rand.Text()
 	if _, err = r.Tx.Exec(r, `UPDATE admins SET password_hash=$2,must_change_password=true,totp_enabled_at=NULL,totp_secret_enc=NULL,totp_last_step=NULL,updated_at=now(),version=version+1 WHERE id=$1`, a.ID, HashPassword(password)); err != nil {

@@ -334,8 +334,8 @@ func TestAdminAuthenticationAndManagement(t *testing.T) {
 	}
 	b.call("POST", "/admins", create, 403, "REAUTH_REQUIRED")
 	b.call("POST", "/auth/reauth", object{"password": password}, 204, "")
-	b.call("POST", "/admins/"+root.id+"/disable", nil, 409, "LAST_SUPER_ADMIN")
-	b.call("PUT", "/admins/"+root.id+"/roles", object{"roles": []string{"auditor"}}, 409, "LAST_SUPER_ADMIN")
+	b.call("POST", "/admins/"+root.id+"/disable", nil, 409, "SELF_PROTECTED")
+	b.call("PUT", "/admins/"+root.id+"/roles", object{"roles": []string{"auditor"}}, 409, "SELF_PROTECTED")
 	checkGrants(t, b.call("GET", "/roles", nil, 200, ""))
 	created := b.call("POST", "/admins", create, 201, "")
 	b.call("POST", "/admins", create, 409, "ALREADY_EXISTS")

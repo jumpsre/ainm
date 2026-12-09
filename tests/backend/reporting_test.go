@@ -177,3 +177,31 @@ func TestAuditAndLoginReports(t *testing.T) {
 		t.Fatal("extra login page")
 	}
 }
+
+func TestAuditResultFilter(t *testing.T) {
+	f := allocationFixture(t)
+	const path = "/audit-logs?action=result_filter"
+	for _, result := range []string{"success", "failure"} {
+		f.exec(`INSERT INTO audit_logs(id,actor_type,actor_name,action,resource_type,request_id,result)
+			VALUES($1,'system','system','result_filter','admin',$2,$3)`, uuid.Must(uuid.NewV7()), rand.Text(), result)
+	}
+	for _, tc := range []struct {
+		query string
+		want  map[string]int
+	}{
+		{"&result=failure", map[string]int{"failure": 1}},
+		{"&result=success", map[string]int{"success": 1}},
+		{"", map[string]int{"success": 1, "failure": 1}},
+	} {
+		counts := map[string]int{}
+		for _, item := range f.call("GET", path+tc.query, nil, 200, "")["items"].([]any) {
+			counts[item.(payload)["result"].(string)]++
+		}
+		if !reflect.DeepEqual(counts, tc.want) {
+			t.Errorf("audit results for %q = %v, want %v", tc.query, counts, tc.want)
+		}
+	}
+	for _, query := range []string{"&result=", "&result=SUCCESS", "&result=other"} {
+		f.call("GET", path+query, nil, 400, "VALIDATION_FAILED")
+	}
+}
