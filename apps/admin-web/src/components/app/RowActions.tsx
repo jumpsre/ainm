@@ -44,18 +44,8 @@ export function RowActions({ actions, subject, layout = "row" }: { actions: RowA
             {a.label}
           </Button>
         ))}
-        {rest.length > 0 ? (
-          <Menu
-            label={t("common.more.of", { subject })}
-            trigger={
-              <>
-                <Icon name="more" size={16} />
-                {t("common.more")}
-              </>
-            }
-            items={menuItems(rest)}
-          />
-        ) : null}
+        {/* Only the icon on a card, as drawn (docs/plan/M3k-plan.md 2.6); its name says what it is. */}
+        {rest.length > 0 ? <Menu size="icon" label={t("common.more.of", { subject })} trigger={<Icon name="more" />} items={menuItems(rest)} /> : null}
       </div>
     );
   }

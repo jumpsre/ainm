@@ -15,6 +15,26 @@ export function formatDateTime(lang: Lang, iso: string | null | undefined, preci
 }
 
 /**
+ * A moment in a log list, to the second, without the year when it is the
+ * current one ("Dec 9, 11:52:40 AM"); an earlier year is written out.
+ */
+export function formatLogTime(lang: Lang, iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  if (d.getFullYear() !== now.getFullYear()) return formatDateTime(lang, iso, true);
+  return new Intl.DateTimeFormat(locales[lang], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(d);
+}
+
+const SYSTEMS: Record<string, string> = { darwin: "macOS", macos: "macOS", windows: "Windows", linux: "Linux" };
+
+/** An operating system as people write it ("darwin" and "macos" are macOS); others as reported. */
+export function systemName(os: string | null | undefined): string {
+  if (!os) return "";
+  return SYSTEMS[os.toLowerCase()] ?? os;
+}
+
+/**
  * A day, for fields the admin sets as a date (expiry). Shown in UTC, the
  * way the date input reads and writes them, so list, detail and form agree
  * wherever the admin is.

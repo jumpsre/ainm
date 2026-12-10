@@ -253,7 +253,7 @@ export function AllocationsPage() {
                           {userLink(a, true)} · {a.node_name || "—"}
                         </>
                       }
-                      meta={`${a.credential_label || "—"} · ${t("allocations.expires.at", { date: formatDate(lang, a.expires_at) })}`}
+                      meta={`${t("allocations.credential.at", { label: a.credential_label || "—" })} · ${t("allocations.expires.at", { date: formatDate(lang, a.expires_at) })}`}
                       note={a.status === "revoking" ? waitingNote(a) : undefined}
                       actions={actions.length > 0 ? <RowActions layout="card" subject={a.ip_address} actions={actions} /> : undefined}
                     />

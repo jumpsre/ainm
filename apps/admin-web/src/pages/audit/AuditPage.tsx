@@ -225,7 +225,7 @@ export function AuditPage() {
   );
 
   const columns: Array<Column<Entry>> = [
-    { key: "time", header: t("audit.time"), kind: "datetime", cell: (e) => <LogTime iso={e.occurred_at} /> },
+    { key: "time", header: t("audit.time"), kind: "datetime", cell: (e) => <LogTime iso={e.occurred_at} brief /> },
     { key: "action", header: t("audit.action"), cell: actionCell },
     { key: "resource", header: t("audit.resource"), kind: "id", cell: (e) => <span className="font-sans text-xs">{resourceLabel(t, e)}</span>, from: "md" },
     { key: "actor", header: t("audit.actor"), cell: actorCell, from: "md" },
@@ -251,10 +251,12 @@ export function AuditPage() {
       value: range,
       onChange: pickRange,
       options: (["", "today", "7d", "30d", "custom"] as Range[]).map((r) => ({ value: r, label: t(`audit.range.${r || "all"}` as MessageKey) })),
+      display: "chips",
     },
     { key: "action", label: t("audit.action"), value: action, onChange: setAction, options: actionOptions },
     { key: "type", label: t("audit.resourceType"), value: resourceType, onChange: setResourceType, options: [{ value: "", label: t("common.all") }, ...AUDIT_RESOURCES.map((r) => ({ value: r, label: resourceName(t, r) }))] },
-    ...(canSeeAdmins
+    // Before the result on a wide screen, as drawn; last in the phone's panel, whose design has no "Who" (docs/plan/M3k-plan.md 2.3).
+    ...(canSeeAdmins && wide
       ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => setActor(id ? { id, name: actorOptions.find((o) => o.value === id)?.label ?? id } : null), options: actorOptions }]
       : []),
     {
@@ -267,7 +269,11 @@ export function AuditPage() {
         { value: "success", label: t("login.result.success") },
         { value: "failure", label: t("login.result.failure") },
       ],
+      display: "segments",
     },
+    ...(canSeeAdmins && !wide
+      ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => setActor(id ? { id, name: actorOptions.find((o) => o.value === id)?.label ?? id } : null), options: actorOptions }]
+      : []),
   ];
   // Without the admin list the actor picked from the table is shown as a tag (docs/plan/M3i-plan.md 3.3).
   const actorTag = actor && !canSeeAdmins ? <FilterTag label={t("audit.actor.tag", { name: actor.name })} removeLabel={t("audit.actor.remove", { name: actor.name })} onRemove={() => setActor(null)} /> : null;
@@ -289,6 +295,7 @@ export function AuditPage() {
         onClear={clearAll}
         tags={actorTag}
         tagCount={actorTag ? 1 : 0}
+        pinned="range"
       />
       {range === "custom" ? (
         <div className="flex flex-wrap items-end gap-3">
@@ -330,7 +337,7 @@ export function AuditPage() {
                     detail={resourceLabel(t, e) || "—"}
                     meta={
                       <>
-                        {actorName(t, e)} · <LogTime iso={e.occurred_at} />
+                        {actorName(t, e)} · <LogTime iso={e.occurred_at} brief />
                       </>
                     }
                     opens={t("audit.details")}

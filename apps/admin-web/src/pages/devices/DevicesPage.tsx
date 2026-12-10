@@ -9,7 +9,7 @@ import { FilterBar } from "../../components/app/FilterBar";
 import { RowActions, type RowAction } from "../../components/app/RowActions";
 import { Button, ConfirmDialog, EmptyState, Pagination, Table, cn, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
-import { formatDateTime } from "../../lib/format";
+import { formatDateTime, systemName } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
 import { useDebounced } from "../../lib/useDebounced";
@@ -62,7 +62,7 @@ export function DevicesPage() {
       ),
     },
     { key: "user", header: t("devices.user"), cell: (d) => userLink(d), from: "md" },
-    { key: "os", header: t("devices.os"), cell: (d) => `${d.os} ${d.arch}`.trim(), from: "md" },
+    { key: "os", header: t("devices.os"), cell: (d) => `${systemName(d.os)} ${d.arch}`.trim(), from: "md" },
     { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "lg", nowrap: true },
     { key: "status", header: t("common.status"), kind: "status", cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
     { key: "seen", header: t("devices.lastSeen"), kind: "datetime", cell: (d) => formatDateTime(lang, d.last_seen_at), from: "lg" },
@@ -136,7 +136,7 @@ export function DevicesPage() {
                         {t("devices.user")} {userLink(d, true)}
                       </>
                     }
-                    meta={[`${d.os} ${d.arch}`.trim() || "—", d.client_version || "—", t("devices.lastSeen.at", { time: formatDateTime(lang, d.last_seen_at) })].join(" · ")}
+                    meta={[`${systemName(d.os)} ${d.arch}`.trim() || "—", t("devices.client.at", { version: d.client_version || "—" }), t("devices.lastSeen.at", { time: formatDateTime(lang, d.last_seen_at) })].join(" · ")}
                     actions={d.status === "unbound" ? undefined : <RowActions layout="card" subject={subjectOf(d)} actions={actionsOf(d)} />}
                   />
                 )}

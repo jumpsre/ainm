@@ -867,6 +867,10 @@ export const en = {
   "permission.admin-manage": "Manage admins",
   "admins.matrix.line": "{group}: {list}",
   "common.listSeparator": ", ",
+  "allocations.credential.at": "Credential {label}",
+  "devices.client.at": "Client {version}",
+  "filter.tag": "{label}: {value}",
+  "filter.tag.remove": "Remove the filter {label}: {value}",
 } as const;
 
 export type MessageKey = keyof typeof en;

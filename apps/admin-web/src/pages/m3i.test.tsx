@@ -147,8 +147,8 @@ describe("the filter bar (3.2)", () => {
     expect(screen.getByLabelText("Status").closest("div")).toHaveClass("bg-(--tint-primary)");
     await ue.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(onClear).toHaveBeenCalledOnce();
-    // The search box has no visible label, only its name, and is 280px wide.
-    expect(screen.getByRole("searchbox", { name: "Search" }).closest(".w-70")).not.toBeNull();
+    // The search box has no visible label, only its name, and is up to 280px wide (narrower when the row needs the room, M3k).
+    expect(screen.getByRole("searchbox", { name: "Search" }).closest(".max-w-70")).not.toBeNull();
   });
 
   it("on a phone, shows only the search box where a page has no other filter", () => {

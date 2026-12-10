@@ -868,4 +868,8 @@ export const zh: Record<MessageKey, string> = {
   "permission.admin-manage": "管理管理员",
   "admins.matrix.line": "{group}：{list}",
   "common.listSeparator": "、",
+  "allocations.credential.at": "凭据 {label}",
+  "devices.client.at": "客户端 {version}",
+  "filter.tag": "{label}：{value}",
+  "filter.tag.remove": "移除筛选 {label}：{value}",
 };

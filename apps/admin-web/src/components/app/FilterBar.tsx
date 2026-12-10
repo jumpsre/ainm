@@ -18,6 +18,12 @@ export type Filter = {
   options?: FilterOption[];
   text?: { placeholder: string; maxLength: number };
   initial?: string;
+  /**
+   * How the phone's panel shows the options: a drop-down by default, a row
+   * of pill-shaped choices ("chips"), or equal buttons side by side ("segments")
+   * for a few short ones. On a wide screen it is always a drop-down.
+   */
+  display?: "chips" | "segments";
 };
 
 const isActive = (f: Filter) => f.value !== (f.initial ?? "");
@@ -100,7 +106,8 @@ export function FilterSelect({ filter }: { filter: Filter }) {
           value={filter.value}
           onChange={(e) => filter.onChange(e.target.value)}
           className={cn(
-            "min-h-11 min-w-0 flex-1 cursor-pointer appearance-none border-0 bg-transparent text-sm outline-none",
+            // As wide as the option chosen, not the longest one, where the browser can (docs/plan/M3k-plan.md 2.10).
+            "field-sizing-content min-h-11 min-w-0 flex-1 cursor-pointer appearance-none border-0 bg-transparent text-sm outline-none",
             active
               ? "font-semibold text-(--on-tint-primary)"
               : "text-(--color-fg)",
@@ -127,11 +134,11 @@ export type Search = {
   maxLength?: number;
 };
 
-/** The search box of a list: an icon instead of a visible label; 280px wide, or the whole row on a phone. */
+/** The search box of a list: an icon instead of a visible label; up to 280px wide, narrower when the row needs the room, or the whole row on a phone. */
 export function SearchBox({ search, wide }: { search: Search; wide: boolean }) {
   const errorId = useId();
   return (
-    <div className={cn("flex flex-col gap-1", wide ? "w-70" : "w-full")}>
+    <div className={cn("flex flex-col gap-1", wide ? "max-w-70 min-w-50 flex-1 basis-50" : "w-full")}>
       <div className="relative flex items-center">
         <span className="pointer-events-none absolute left-3 flex text-(--color-fg-muted)">
           <Icon name="search" size={16} />
@@ -161,6 +168,31 @@ export function SearchBox({ search, wide }: { search: Search; wide: boolean }) {
   );
 }
 
+/** One filter in the phone's panel as a group of choices, one of them picked; the arrow keys move between them. */
+function ChoiceGroup({ filter, value, onChange }: { filter: Filter; value: string; onChange: (value: string) => void }) {
+  const name = useId();
+  const segments = filter.display === "segments";
+  return (
+    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+      <legend className="mb-2 p-0 text-sm font-medium">{filter.label}</legend>
+      <div className={cn("gap-2", segments ? "grid auto-cols-fr grid-flow-col" : "flex flex-wrap")}>
+        {(filter.options ?? []).map((o) => (
+          <label
+            key={o.value}
+            className={cn(
+              "flex min-h-11 cursor-pointer items-center justify-center border border-(--color-border) bg-(--color-surface) px-4 text-sm text-(--color-fg) has-checked:border-(--color-primary) has-checked:bg-(--tint-primary) has-checked:font-semibold has-checked:text-(--on-tint-primary) has-focus-visible:outline-2 has-focus-visible:outline-(--color-primary)",
+              segments ? "rounded-md" : "rounded-full",
+            )}
+          >
+            <input type="radio" className="sr-only" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * The filters of a list page (docs/design/10-ui-ux.md 4.2.2). On a wide
  * screen: the search box, then each filter, then "Clear filters" while any
@@ -171,7 +203,12 @@ export function SearchBox({ search, wide }: { search: Search; wide: boolean }) {
  * on a phone as well, and a page with only a search box shows just that.
  *
  * `tags` are filters set some other way (a click on a name), shown with a
- * way to remove each; `tagCount` says how many there are.
+ * way to remove each; `tagCount` says how many there are. On a phone each
+ * filter in force is shown the same way under the button.
+ *
+ * `pinned` names a filter that a phone shows on the page next to the button
+ * (and in the panel too) instead of the search box; the search box then goes
+ * into the panel (docs/plan/M3k-plan.md 2.1).
  */
 export function FilterBar({
   search,
@@ -179,18 +216,23 @@ export function FilterBar({
   onClear,
   tags,
   tagCount = 0,
+  pinned,
 }: {
   search?: Search;
   filters: Filter[];
   onClear: () => void;
   tags?: ReactNode;
   tagCount?: number;
+  pinned?: string;
 }) {
   const t = useT();
   const wide = useWide();
   const [sheet, setSheet] = useState(false);
   const [staged, setStaged] = useState<Record<string, string>>({});
-  const set = filters.filter(isActive).length + tagCount;
+  const pin = filters.find((f) => f.key === pinned);
+  // With a pinned filter the search box is in the panel, and counts as a filter there.
+  const searching = Boolean(pin && search?.value.trim());
+  const set = filters.filter(isActive).length + tagCount + (searching ? 1 : 0);
   const anything = set > 0 || Boolean(search?.value.trim());
   const clear = anything ? (
     <Button
@@ -225,20 +267,36 @@ export function FilterBar({
     );
   }
 
+  // The key the search box is staged under: no filter has it.
+  const SEARCH = " search";
   const open = () => {
-    setStaged(Object.fromEntries(filters.map((f) => [f.key, f.value])));
+    setStaged({ ...Object.fromEntries(filters.map((f) => [f.key, f.value])), ...(pin && search ? { [SEARCH]: search.value } : {}) });
     setSheet(true);
   };
   const apply = () => {
     for (const f of filters)
       if (staged[f.key] !== undefined && staged[f.key] !== f.value)
         f.onChange(staged[f.key]!);
+    if (pin && search && staged[SEARCH] !== undefined && staged[SEARCH] !== search.value) search.onChange(staged[SEARCH]!);
     setSheet(false);
   };
+  const optionLabel = (f: Filter) => (f.text ? f.value : (f.options ?? []).find((o) => o.value === f.value)?.label ?? f.value);
+  const tag = (key: string, label: string, value: string, remove: () => void) => (
+    <FilterTag key={key} label={t("filter.tag", { label, value })} removeLabel={t("filter.tag.remove", { label, value })} onRemove={remove} />
+  );
+  // Each filter in force, but the pinned one, which is in view already.
+  const inForce = [
+    ...filters.filter((f) => isActive(f) && f.key !== pinned).map((f) => tag(f.key, f.label, optionLabel(f), () => f.onChange(f.initial ?? ""))),
+    ...(searching && search ? [tag(SEARCH, search.label, search.value.trim(), () => search.onChange(""))] : []),
+  ];
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-2">
-        {search ? (
+        {pin ? (
+          <div className="flex min-w-0 flex-1 *:flex-1">
+            <FilterSelect filter={pin} />
+          </div>
+        ) : search ? (
           <div className="min-w-0 flex-1">
             <SearchBox search={search} wide={false} />
           </div>
@@ -256,8 +314,14 @@ export function FilterBar({
           {set > 0 ? t("filter.open.count", { count: set }) : t("filter.open")}
         </Button>
       </div>
+      {pin && search?.error ? (
+        <p role="alert" className="m-0 text-xs text-(--color-danger)">
+          {search.error}
+        </p>
+      ) : null}
       {tags || anything ? (
         <div className="flex flex-wrap items-center gap-2">
+          {inForce}
           {tags}
           {clear}
         </div>
@@ -283,8 +347,19 @@ export function FilterBar({
           </>
         }
       >
+        {pin && search ? (
+          <TextField
+            label={search.label}
+            value={staged[SEARCH] ?? search.value}
+            placeholder={search.placeholder}
+            maxLength={search.maxLength ?? 100}
+            onChange={(e) => setStaged({ ...staged, [SEARCH]: e.target.value })}
+          />
+        ) : null}
         {filters.map((f) =>
-          f.text ? (
+          f.display && f.options ? (
+            <ChoiceGroup key={f.key} filter={f} value={staged[f.key] ?? f.value} onChange={(v) => setStaged({ ...staged, [f.key]: v })} />
+          ) : f.text ? (
             <TextField
               key={f.key}
               label={f.label}

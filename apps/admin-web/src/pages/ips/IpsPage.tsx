@@ -238,9 +238,10 @@ export function IpsPage() {
                     title={<span className="font-mono">{ip.address}</span>}
                     badge={<IpStatusBadge status={ip.status} />}
                     detail={ip.label || "—"}
-                    meta={
+                    meta={`${ipPlace(ip)} · ${t("ips.node")} ${ip.node_name || "—"}`}
+                    aside={
                       <>
-                        {ipPlace(ip)} · {t("ips.node")} {ip.node_name || "—"} · {t("ips.allocatedTo")}{" "}
+                        {t("ips.allocatedTo")}{" "}
                         {ip.allocated_to ? (
                           <Link to={`/users/${ip.allocated_to.user_id}`} className="text-(--color-primary) underline">
                             {ip.allocated_to.username}

@@ -69,9 +69,15 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // A drop-down filter: in the filter bar, or on a phone in the Filters panel, applied with Show results (10-ui-ux 4.2.2).
   const setFilter = async (label, value) => {
     if (!phone) return page.getByLabel(label, { exact: true }).selectOption(value);
+    // A filter a phone shows on the page (the audit log's time, M3k) is picked there.
+    const onPage = page.locator("main").getByLabel(label, { exact: true });
+    if ((await onPage.count()) > 0 && (await onPage.first().isVisible())) return onPage.first().selectOption(value);
     await page.getByRole("button", { name: /^Filters/ }).click();
     const sheet = dialog("Filters");
-    await sheet.getByLabel(label, { exact: true }).selectOption(value);
+    // In the panel a filter is a drop-down, or a group of choices (M3k).
+    const group = sheet.getByRole("group", { name: label, exact: true });
+    if ((await group.count()) > 0) await group.locator(`label:has(input[value="${value}"])`).click();
+    else await sheet.getByLabel(label, { exact: true }).selectOption(value);
     await sheet.getByRole("button", { name: "Show results" }).click();
     await expect(sheet).toBeHidden();
   };
@@ -473,13 +479,23 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await shootBoth("audit-filters-panel", openFilters);
     // Taking screenshots reloads the page, which closes the panel; without them it is still open.
     if (!(await dialog("Filters").isVisible())) await openFilters();
-    await dialog("Filters").getByLabel("Result", { exact: true }).selectOption("failure");
+    // Today, from the time's choices, and the failed ones, from the result's segments (M3k).
+    await dialog("Filters").getByRole("group", { name: "Time" }).getByText("Today", { exact: true }).click();
+    await dialog("Filters").getByRole("group", { name: "Result" }).getByText("Failed", { exact: true }).click();
     await dialog("Filters").getByRole("button", { name: "Show results" }).click();
+    await expect(dialog("Filters")).toBeHidden();
+    await expect(page.locator("main").getByLabel("Time", { exact: true })).toHaveValue("today");
+    await expect(page.getByRole("button", { name: "Remove the filter Result: Failed" })).toBeVisible();
     const rows = page.getByRole("list", { name: "Audit log" }).getByRole("listitem");
     await expect(rows.first()).toBeVisible();
     for (const r of await rows.all()) await expect(r).toContainText("Failed");
     await page.getByRole("button", { name: "Clear filters" }).first().click();
   } else {
+    // At 1440 wide the search box, every filter and the clear button sit on one line (M3k).
+    const tops = [];
+    for (const control of [page.getByRole("searchbox", { name: "Object ID" }), ...["Time", "Action", "Kind of object", "Who", "Result"].map((l) => page.getByLabel(l, { exact: true }))]) tops.push(Math.round((await control.boundingBox()).y));
+    // Within a few pixels (a select sits inside its bordered box, the search box is the box), far less than a second line.
+    expect(Math.max(...tops) - Math.min(...tops), `the audit filters on one line: ${tops}`).toBeLessThanOrEqual(4);
     await shootBoth("audit-filter-bar");
   }
   await scan(page, "audit log");
@@ -728,6 +744,14 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await expect(landmark).toBeVisible();
     await scan(page, name);
     if (phone && name === "Devices") await shootBoth("devices-cards");
+    if (phone && name === "Admins and roles") {
+      // What each role may do, a card per role on a phone (M3i), for the report (M3k).
+      const roleCards = () => page.locator("main ul[aria-label]").last().scrollIntoViewIfNeeded();
+      await expect(page.getByRole("list", { name: "What each role may do" })).toBeVisible();
+      await roleCards();
+      await shootBoth("admins-role-cards", roleCards);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
     if (phone) await (["Devices", "Sign-in log"].includes(name) ? cardsFit(name) : tablesFit(name));
   }
   // The sign-in log's result is in view on a phone too.
@@ -742,6 +766,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
       await expect(page.getByRole("list", { name }).first()).toBeVisible();
       await cardsFit(name);
       if (name === "IP pool") await shootBoth("ips-cards");
+      if (name === "Audit log") await shootBoth("audit-rows");
     }
     for (const name of ["Users", "Nodes", "3x-ui panels", "Credentials"]) {
       await open(name);
@@ -766,6 +791,12 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await scan(page, "admins, own More menu");
     await shootBoth("admins-roles");
     await page.keyboard.press("Escape");
+    // The grid itself, for the report (M3k).
+    const toMatrix = () => page.locator("main table").last().scrollIntoViewIfNeeded();
+    await toMatrix();
+    await shootBoth("admins-matrix", toMatrix);
+    // Back to the top: the pages after this are measured from it (without screenshots nothing reloads to reset it).
+    await page.evaluate(() => window.scrollTo(0, 0));
     // The server refuses it too: after a fresh confirmation of identity, with the CSRF token of the session.
     const me = await (await page.request.get("/admin/v1/auth/me")).json();
     const headers = { "X-CSRF-Token": me.csrf_token, "Content-Type": "application/json" };

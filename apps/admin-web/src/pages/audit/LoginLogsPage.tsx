@@ -33,7 +33,7 @@ export function LoginLogsPage() {
   };
 
   const columns: Array<Column<Log>> = [
-    { key: "time", header: t("audit.time"), kind: "datetime", cell: (l) => <LogTime iso={l.occurred_at} /> },
+    { key: "time", header: t("audit.time"), kind: "datetime", cell: (l) => <LogTime iso={l.occurred_at} brief /> },
     { key: "subject", header: t("loginLogs.subject"), cell: (l) => t(`login.subject.${l.subject_type}`), from: "md", nowrap: true },
     { key: "name", header: t("loginLogs.name"), cell: (l) => (l.login_name ? <span className="wrap-anywhere">{l.login_name}</span> : null) },
     { key: "result", header: t("import.result"), kind: "status", cell: (l) => <Badge tone={resultTone(l.result)}>{t(`login.result.${l.result}`)}</Badge> },
@@ -102,7 +102,7 @@ export function LoginLogsPage() {
                     badge={<Badge tone={resultTone(l.result)}>{t(`login.result.${l.result}`)}</Badge>}
                     detail={
                       <>
-                        <LogTime iso={l.occurred_at} /> · {t(`login.subject.${l.subject_type}`)} · {l.source_ip || "—"}
+                        <LogTime iso={l.occurred_at} brief /> · {t(`login.subject.${l.subject_type}`)} · {l.source_ip || "—"}
                       </>
                     }
                     extra={l.reason ? <span className="text-xs text-(--color-danger)">{reasonText(t, l.reason)}</span> : null}

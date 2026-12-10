@@ -9,7 +9,7 @@ import { QueryState } from "../../components/app/QueryState";
 import { Button, Card, ConfirmDialog, EmptyState, Menu, Table, cn, type Column } from "../../components/ui";
 import { Icon } from "../../layout/icons";
 import { useLang, useT } from "../../i18n";
-import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
+import { formatBytes, formatDate, formatDateTime, systemName } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { AllocationStatusBadge, DeviceStatusBadge, UserStatusBadge } from "./shared";
 import { UserFormDialog } from "./UserForm";
@@ -53,7 +53,7 @@ function Devices({ userId }: { userId: string }) {
   const query = useQuery({ queryKey: ["/users", userId, "devices"], queryFn: ({ signal }) => api.get<Schemas["DeviceList"]>(`/users/${userId}/devices`, { signal }) });
   const columns: Array<Column<Device>> = [
     { key: "name", header: t("devices.name"), kind: "primary", cell: (d) => d.name },
-    { key: "os", header: t("devices.os"), cell: (d) => `${d.os} ${d.arch}`.trim(), from: "md" },
+    { key: "os", header: t("devices.os"), cell: (d) => `${systemName(d.os)} ${d.arch}`.trim(), from: "md" },
     { key: "version", header: t("devices.clientVersion"), cell: (d) => d.client_version, from: "md" },
     { key: "status", header: t("common.status"), kind: "status", cell: (d) => <DeviceStatusBadge status={d.status} online={d.online} /> },
     { key: "seen", header: t("devices.lastSeen"), kind: "datetime", cell: (d) => formatDateTime(lang, d.last_seen_at), from: "md" },
