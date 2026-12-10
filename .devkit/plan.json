@@ -1,6 +1,6 @@
 {
-  "feature": "M3i",
-  "requirements": "M3i 按已确认的 docs/plan/M3i-plan.md（产品经理 2026-12-09 批准，D-017）、docs/design/10-ui-ux.md 第 4.2.2、4.3、4.5 节与契约 admin-v1.yaml 的修改：后端为 GET /audit-logs 增加 result 筛选，管理员不能停用自己、去掉自己的超级管理员角色或重置自己的凭据（409 SELF_PROTECTED，先于 LAST_SUPER_ADMIN，拒绝时不改数据、不吊销会话、不写审计）；前端为 IP 分配、IP 资源池、设备管理、登录日志、审计日志 5 页提供手机卡片或行列表（useMediaQuery 切换），所有列表页统一筛选栏（桌面 FilterSelect、手机底部面板），审计日志动作与对象类型中文化、时间快捷项、动作/对象类型/操作人/结果筛选，管理员页权限矩阵与自身保护界面，SELF_PROTECTED 文案。不改客户端与其余接口形状，不新增依赖；部署另行确认。",
+  "feature": "M3j",
+  "requirements": "M3j 按已确认的 docs/plan/M3j-plan.md（产品经理 2026-12-10 批准，D-018）与 docs/design/10-ui-ux.md 4.3\"后台登录\"：后台登录第一步在\"继续\"下方显示次要文字\"此处仅供管理员登录。普通用户请在桌面客户端中登录。\"（英文 This sign-in is for administrators. Users sign in from the desktop client.，键 login.adminOnly），后续步骤不显示；登录错误提示不变。只改 apps/admin-web 与 tests/e2e/web，不改接口、后端、客户端，不新增依赖；交付后只替换节点 admin-dist。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -109,98 +109,31 @@
     "docs/security/11-security.md",
     "packages/contracts/openapi/admin-v1.yaml",
     "packages/contracts/openapi/client-v1.yaml",
-    "require.md"
+    "require.md",
+    "docs/plan/M3j-plan.md"
   ],
   "tasks": [
     {
-      "id": "M3i-BE",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "services/api",
-        "tests/backend"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3i-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/contracts/09-api-contract.md",
-        "docs/architecture/03-architecture.md",
-        "docs/architecture/07-auth-rbac.md",
-        "docs/architecture/08-database.md",
-        "docs/architecture/17-m1-implementation-notes.md",
-        "docs/security/11-security.md"
-      ],
-      "objective": "按 docs/plan/M3i-plan.md 第 2 节与 5.1 实现后端：(1) GET /audit-logs 接受 result=success|failure 精确筛选（reporting/logs.go 已有校验，加入列表筛选键；导出不变；非法值 400 VALIDATION_FAILED）；(2) 管理员对自己 disable、在 PUT /admins/{id}/roles 中去掉 super_admin、reset-credentials 时返回 409 SELF_PROTECTED：按 UUID 值比较调用者与目标，检查放在 wrap 的 CSRF/权限/再次确认身份之后、请求体形状校验之后、任何写操作（replaceRoles、revokeAll、改密码）与 LAST_SUPER_ADMIN 之前；拒绝时事务回滚、不改数据、不吊销会话、不写审计；保留 super_admin 时增减其他角色照常成功；LAST_SUPER_ADMIN 保留为纵深防御。测试使用真实 PostgreSQL，覆盖 5.1 全部各条；service_test.go 中原对自身断言 LAST_SUPER_ADMIN 的两处改为断言 SELF_PROTECTED，不删除断言；LAST_SUPER_ADMIN 在单独测试中用 SQL 临时授予 admin:manage 的第二个账号验证后恢复。不改契约。",
-      "acceptance": [
-        "5.1-1 result 筛选：failure 只返回失败、success 只返回成功、缺省返回全部、其他值 400 VALIDATION_FAILED",
-        "5.1-2/3/4 自身停用、自身去掉 super_admin（含大写 UUID 路径）、自身重置凭据均 409 SELF_PROTECTED，数据（状态、admin_roles、version、密码、TOTP、恢复码）不变、会话有效、该请求无审计记录；保留 super_admin 的角色修改照常成功",
-        "5.1-5/6 对其他管理员的三种操作照常成功；LAST_SUPER_ADMIN 纵深防御在单独测试中经第二个持有 admin:manage 的账号验证且数据不变",
-        "5.1-7/8 检查顺序：缺少再次确认身份先 REAUTH_REQUIRED、请求体形状错误先 400，再 SELF_PROTECTED；既有测试全部通过，仅 service_test.go 两处断言改为 SELF_PROTECTED",
-        "go vet 与 go test（services/api、tests/backend）全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "services/api",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "services/api",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M3i-FE",
+      "id": "M3j-FE",
       "owner": "claude",
-      "depends": [
-        "M3i-BE"
-      ],
+      "depends": [],
       "paths": [
         "apps/admin-web",
         "tests/e2e/web"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3i-plan.md",
+        "docs/plan/M3j-plan.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/admin-v1.yaml",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3i-plan.md 第 3 节、docs/design/10-ui-ux.md 第 4.2.2、4.3、4.5 节实现 apps/admin-web：按新契约重新生成 src/api/schema.d.ts；useMediaQuery(min-width 768px，无 matchMedia 时按桌面)切换表格与卡片；IP 分配、IP 资源池、设备管理卡片与登录日志、审计日志行列表按 3.1 字段表；RowActions layout=card；Dialog side 改为 left|bottom 并提供底部面板；FilterSelect 与统一筛选栏（桌面高亮与清除筛选，手机搜索框加筛选（n）底部面板、暂存后查看结果生效），用于 3.2 所列页面；审计日志按 3.3 冻结的动作与 13 种对象类型中文化（auditActions.ts 与 audit.action.*/audit.resource.* 一一对应，并导出 src/pages/audit/audit-vocabulary.json 供端到端读取，单元测试保证三者一致；METHOD /路径 显示为被拒绝的请求），时间快捷项（选中时计算），动作/对象类型/结果下拉、对象 ID 搜索、admin:manage 才有的操作人下拉、点操作人名字筛选与无下拉时的操作人标签；管理员页权限矩阵按 3.4 分组，自身保护（自己行危险项禁用带原因、编辑自己角色时超级管理员锁定）与 error.SELF_PROTECTED 文案。更新单元、合约、无障碍测试与 tests/e2e（只调整定位方式与改名文案，按计划 5.2/5.3 列出的替换清单替换，不删除其他断言；新增审计译名覆盖检查与 SELF_PROTECTED 的 API 检查；E2E_SCREENSHOTS 时为卡片页、筛选面板、审计筛选栏、管理员矩阵拍中英文截图）。只用设计令牌与合约允许的刻度，类名不写任意值。",
+      "objective": "按 docs/plan/M3j-plan.md 第 2 节在 apps/admin-web/src/auth/LoginPage.tsx 登录第一步的\"继续\"按钮下方加一行次要文字（text-sm text-(--color-fg-muted)，非链接），文案键 login.adminOnly（中：此处仅供管理员登录。普通用户请在桌面客户端中登录。英：This sign-in is for administrators. Users sign in from the desktop client.），改密、双因素、恢复码步骤不显示；登录错误提示不变。补单元测试与 tests/e2e/web 端到端断言（light、dark、phone 登录页可见且 axe 通过），不删除既有断言。只用设计令牌与合约允许的刻度。",
       "acceptance": [
-        "5.2 卡片列表（手机模式 5 页无表格、字段与 3.1 一致、操作同名）、筛选栏（FilterSelect 关联、高亮、清除筛选、筛选（n）、底部面板暂存与放弃）的单元测试",
-        "5.2 审计日志中文化、METHOD /路径、各筛选参数、今天起点为本地 0 点、操作人下拉仅 admin:manage、点名字筛选与操作人标签；权限矩阵 5 列 23 行与分组；自身保护禁用与锁定、SELF_PROTECTED 文案的单元测试",
-        "5.2 全局：仅按清单替换断言、system.test 业务错误清单含 SELF_PROTECTED、无无用文案、键一致、error.* 与契约一致、无障碍名称最低数量不降；schema.d.ts 与契约生成结果一致",
-        "5.3 端到端：手机 5 页无 table、卡片在视口内、无横向滚动、在卡片上完成编辑与回收确认、底部面板筛选失败记录、axe；桌面审计动作加今天筛选与清除；管理员矩阵、自己行停用禁用、经 reauth 与 CSRF 的自身停用请求 409 SELF_PROTECTED；审计译名覆盖检查",
-        "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 在 light、dark、phone 三种布局通过"
+        "单元测试：登录第一步显示 login.adminOnly 文案（en），进入改密或双因素步骤后不显示；中英文键一致、无无用文案",
+        "端到端：light、dark、phone 三种布局登录页第一步可见该说明，axe 通过，既有断言不变",
+        "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 通过"
       ],
       "checks": [
         [
@@ -240,41 +173,6 @@
         [
           "python3",
           "tests/e2e/run.py"
-        ]
-      ]
-    },
-    {
-      "id": "M3i-RP",
-      "owner": "claude",
-      "depends": [
-        "M3i-FE"
-      ],
-      "paths": [
-        "docs/m3i"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3i-plan.md",
-        "docs/design/10-ui-ux.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "tests/e2e/run.py",
-        "tests/e2e/README.md"
-      ],
-      "objective": "编写 docs/m3i/report.md，并在 docs/m3i/screenshots/ 平铺放入修整后（真实端到端运行 E2E_SCREENSHOTS，中英文）截图 after-*，与设计稿（design-preview 分支 4038deb 的 m3i-*.png，可复制为 design-* 对照）对照：逐条对照 docs/plan/M3i-plan.md 第 5 节验收条件给出依据（CI 与部署写作时如实标为未验证，部署需产品经理另行确认）；记录与设计的偏差、补入的审计动作和遗留；未验证项按 REVIEW-STANDARD 分类；不夸大。",
-      "acceptance": [
-        "报告逐条对照第 5 节验收条件并给出依据，附与设计稿对照的中英文截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
-      ],
-      "checks": [
-        [
-          "test",
-          "-s",
-          "docs/m3i/report.md"
-        ],
-        [
-          "bash",
-          "-c",
-          "ls docs/m3i/screenshots/after-*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
