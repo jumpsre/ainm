@@ -47,6 +47,7 @@ export const zh: Record<MessageKey, string> = {
   "login.username": "用户名",
   "login.password": "密码",
   "login.submit": "继续",
+  "login.adminOnly": "此处仅供管理员登录。普通用户请在桌面客户端中登录。",
   "login.changePassword.title": "设置新密码",
   "login.changePassword.body": "你的密码由管理员设置，继续之前必须修改。",
   "login.newPassword": "新密码",

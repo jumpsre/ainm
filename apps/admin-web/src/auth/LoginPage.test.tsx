@@ -45,6 +45,17 @@ describe("signing in", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
+  it("says that it is for admins and that users sign in from the desktop client, on the first step only", async () => {
+    fakeServer({ ...anonymous, "POST /auth/login": () => ({ body: { next: "totp" } }) });
+    const user = userEvent.setup();
+    renderConsole();
+    const note = "This sign-in is for administrators. Users sign in from the desktop client.";
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    await enterPassword(user);
+    expect(await screen.findByLabelText("6-digit code")).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it("says the username or password is wrong, without saying which", async () => {
     fakeServer({ ...anonymous, "POST /auth/login": () => apiError("INVALID_CREDENTIALS", 401) });
     const user = userEvent.setup();

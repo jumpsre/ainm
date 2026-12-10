@@ -120,6 +120,8 @@ export function LoginPage() {
           <Button type="submit" variant="primary" disabled={busy}>
             {t("login.submit")}
           </Button>
+          {/* Users of the desktop client have no account here (docs/design/10-ui-ux.md 4.3). */}
+          <p className="m-0 text-sm text-(--color-fg-muted)">{t("login.adminOnly")}</p>
         </form>
       </Shell>
     );

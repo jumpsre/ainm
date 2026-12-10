@@ -130,6 +130,8 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // ---- First sign-in: one-time password, new password, authenticator, recovery codes.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  // Users of the desktop client are told where they sign in.
+  await expect(page.getByText("This sign-in is for administrators. Users sign in from the desktop client.")).toBeVisible();
   await scan(page, "sign-in");
   await page.getByLabel("Username").fill(account.username);
   await page.getByLabel("Password").fill(account.initialPassword);

@@ -46,6 +46,7 @@ export const en = {
   "login.username": "Username",
   "login.password": "Password",
   "login.submit": "Continue",
+  "login.adminOnly": "This sign-in is for administrators. Users sign in from the desktop client.",
   "login.changePassword.title": "Set a new password",
   "login.changePassword.body": "Your password was set by an administrator and must be changed before you continue.",
   "login.newPassword": "New password",
