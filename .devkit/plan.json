@@ -1,6 +1,6 @@
 {
-  "feature": "M3j",
-  "requirements": "M3j 按已确认的 docs/plan/M3j-plan.md（产品经理 2026-12-10 批准，D-018）与 docs/design/10-ui-ux.md 4.3\"后台登录\"：后台登录第一步在\"继续\"下方显示次要文字\"此处仅供管理员登录。普通用户请在桌面客户端中登录。\"（英文 This sign-in is for administrators. Users sign in from the desktop client.，键 login.adminOnly），后续步骤不显示；登录错误提示不变。只改 apps/admin-web 与 tests/e2e/web，不改接口、后端、客户端，不新增依赖；交付后只替换节点 admin-dist。",
+  "feature": "M3k",
+  "requirements": "M3k 按已确认的 docs/plan/M3k-plan.md（产品经理 2026-12-10 批准，D-019）把 M3i 界面对齐设计稿：手机审计时间下拉在面板外、对象 ID 搜索进面板、面板内时间胶囊快捷项与结果分段按钮、保留仅 admin:manage 的操作人；手机筛选页生效筛选显示为可移除标签；IP 资源池卡片\"分配给\"单独一行、卡片\"更多\"只显示图标、分配卡片\"凭据\"前缀、设备\"客户端\"前缀与系统名大小写；登录与审计日志列表当年省略年份；桌面 1440 审计筛选栏一行；自己行\"更多\"菜单原因只在顶部显示一次；补截图。桌面审计保留详情按钮、不加请求 ID 搜索。只改 apps/admin-web、tests/e2e/web 与 docs/m3k，不改接口与后端，不新增依赖；交付后只替换节点 admin-dist。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -110,11 +110,12 @@
     "packages/contracts/openapi/admin-v1.yaml",
     "packages/contracts/openapi/client-v1.yaml",
     "require.md",
-    "docs/plan/M3j-plan.md"
+    "docs/plan/M3j-plan.md",
+    "docs/plan/M3k-plan.md"
   ],
   "tasks": [
     {
-      "id": "M3j-FE",
+      "id": "M3k-FE",
       "owner": "claude",
       "depends": [],
       "paths": [
@@ -123,16 +124,17 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3j-plan.md",
+        "docs/plan/M3k-plan.md",
+        "docs/plan/M3i-plan.md",
         "docs/design/10-ui-ux.md",
         "docs/plan/REVIEW-STANDARD.md",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3j-plan.md 第 2 节在 apps/admin-web/src/auth/LoginPage.tsx 登录第一步的\"继续\"按钮下方加一行次要文字（text-sm text-(--color-fg-muted)，非链接），文案键 login.adminOnly（中：此处仅供管理员登录。普通用户请在桌面客户端中登录。英：This sign-in is for administrators. Users sign in from the desktop client.），改密、双因素、恢复码步骤不显示；登录错误提示不变。补单元测试与 tests/e2e/web 端到端断言（light、dark、phone 登录页可见且 axe 通过），不删除既有断言。只用设计令牌与合约允许的刻度。",
+      "objective": "按 docs/plan/M3k-plan.md 第 2 节 1–12 项修改 apps/admin-web 与 tests/e2e/web（第 3 节 A、B 保持现状）：手机审计日志的时间下拉在面板外与“筛选（n）”并排，对象 ID 搜索移入面板；面板内时间为胶囊快捷项、结果为分段按钮（单选组语义、键盘可用、选中高亮），查询参数与 M3i 相同；操作人仅 admin:manage、放最后；FilterBar 手机模式为每个生效筛选显示可移除标签；IP 资源池卡片“分配给”单独一行在底部左侧；卡片 RowActions 的“更多”只显示图标、无障碍名称不变；分配卡片“凭据”前缀；设备卡片“客户端”前缀与系统名规范大小写；登录日志与审计日志列表和手机行当年省略年份（详情与悬停仍完整）；桌面 1440 宽度审计筛选栏一行（搜索框可收窄，最小 200px）；管理员自己行“更多”菜单的禁用原因只在菜单顶部显示一次；端到端补权限矩阵本体、手机角色卡片、手机审计行的中英文截图。只用设计令牌与合约允许的刻度，既有断言只调整定位，不删除。",
       "acceptance": [
-        "单元测试：登录第一步显示 login.adminOnly 文案（en），进入改密或双因素步骤后不显示；中英文键一致、无无用文案",
-        "端到端：light、dark、phone 三种布局登录页第一步可见该说明，axe 通过，既有断言不变",
+        "单元测试：手机审计时间下拉在面板外、面板内快捷项与分段按钮的查询参数与 M3i 相同、对象 ID 搜索在面板内且非法 ID 不进请求；手机筛选标签逐个移除并重新请求；IP 资源池分配给一行、更多仅图标名称不变、凭据与客户端前缀和系统名；当年省略年份、跨年保留；自己行更多菜单原因只出现一次",
+        "端到端 light、dark、phone：既有断言保留；手机审计用快捷项今天与分段按钮失败完成筛选；桌面 1440 审计筛选控件在一行；axe 通过；补第 2 节 12 项截图",
         "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 通过"
       ],
       "checks": [
@@ -173,6 +175,41 @@
         [
           "python3",
           "tests/e2e/run.py"
+        ]
+      ]
+    },
+    {
+      "id": "M3k-RP",
+      "owner": "claude",
+      "depends": [
+        "M3k-FE"
+      ],
+      "paths": [
+        "docs/m3k"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3k-plan.md",
+        "docs/plan/M3i-plan.md",
+        "docs/design/10-ui-ux.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "tests/e2e/run.py",
+        "tests/e2e/README.md"
+      ],
+      "objective": "编写 docs/m3k/report.md，在 docs/m3k/screenshots/ 平铺放入真实端到端运行（E2E_SCREENSHOTS，中英文）的 after-* 截图，与 docs/m3i/screenshots/design-* 逐项对照计划第 2 节 1–12 项给出依据；第 3 节 A、B 说明保持现状；CI 与部署写作时如实标为未验证；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大。",
+      "acceptance": [
+        "报告逐项对照计划第 2 节并给出依据，附中英文对照截图；未验证项按 REVIEW-STANDARD 第 2 节分类；不夸大"
+      ],
+      "checks": [
+        [
+          "test",
+          "-s",
+          "docs/m3k/report.md"
+        ],
+        [
+          "bash",
+          "-c",
+          "ls docs/m3k/screenshots/after-*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
