@@ -135,4 +135,15 @@ describe("useListFilters", () => {
     expect(applied()).toMatchObject({ q: "", status: "" });
     expect(screen.getByLabelText("q")).toHaveValue("");
   });
+
+  it("empties a box whose text never applied when the page is opened again from the menu", async () => {
+    const ue = userEvent.setup();
+    open("/list");
+    await ue.type(screen.getByLabelText("id"), "nope");
+    await ue.tab();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await ue.click(screen.getByRole("link", { name: "menu" }));
+    expect(screen.getByLabelText("id")).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

@@ -129,9 +129,12 @@ describe("audit log", () => {
     await screen.findByRole("option", { name: "nina" });
     await ue.selectOptions(screen.getByLabelText("Who"), nina.id);
     await ue.selectOptions(screen.getByLabelText("Result"), "failure");
+    // A custom range is set in its panel and applies from there (docs/plan/M3n-plan.md 2.4).
     await ue.selectOptions(screen.getByLabelText("Time"), "custom");
-    await ue.type(screen.getByLabelText("From"), "2026-12-01T00:00");
-    await ue.type(screen.getByLabelText("Until"), "2026-12-02T00:00");
+    const range = screen.getByRole("dialog", { name: "Custom time range" });
+    await ue.type(within(range).getByLabelText("From"), "2026-12-01T00:00");
+    await ue.type(within(range).getByLabelText("Until"), "2026-12-02T00:00");
+    await ue.click(within(range).getByRole("button", { name: "Apply" }));
     await waitFor(() =>
       expect(asked[asked.length - 1]).toEqual({ action: "user.disable", resource_type: "user", object_or_request_id: resource, actor_id: nina.id, result: "failure", from: new Date("2026-12-01T00:00").toISOString(), to: new Date("2026-12-02T00:00").toISOString(), page_size: "20" }),
     );
@@ -185,15 +188,21 @@ describe("audit log", () => {
     const ue = userEvent.setup();
     renderPage(<AuditPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Audit log" });
-    expect(screen.getByText(/The export contains the records in the chosen time range with the chosen action/)).toBeInTheDocument();
     await ue.selectOptions(screen.getByLabelText("Time"), "custom");
-    await ue.type(screen.getByLabelText("From"), "2026-12-01T00:00");
+    const range = screen.getByRole("dialog", { name: "Custom time range" });
+    await ue.type(within(range).getByLabelText("From"), "2026-12-01T00:00");
+    await ue.click(within(range).getByRole("button", { name: "Apply" }));
     await ue.selectOptions(screen.getByLabelText("Kind of object"), "user");
-    // A filter the export does not have is said not to apply to the file.
-    expect(await screen.findByText(/The export uses the time range and the action only/)).toBeInTheDocument();
     await ue.selectOptions(screen.getByLabelText("Action"), "user.disable");
     // Clicked at once: the export uses what the fields hold now, not what the list has settled on.
+    // It first says what it takes (docs/plan/M3n-plan.md 2.6).
     await ue.click(screen.getByRole("button", { name: "Export CSV" }));
+    const confirm = screen.getByRole("dialog", { name: "Export the audit log" });
+    expect(within(confirm).getByText(/The export contains the records in the chosen time range with the chosen action/)).toBeInTheDocument();
+    expect(within(confirm).getByText("Time: From 12-01 00:00. Action: Disable a user.")).toBeInTheDocument();
+    // A filter the export does not have is said not to apply to the file.
+    expect(within(confirm).getByText("Not applied to the export: Kind of object: User.")).toBeInTheDocument();
+    await ue.click(within(confirm).getByRole("button", { name: "Export CSV" }));
 
     await waitFor(() => expect(clicked).toHaveLength(1));
     expect(asked).toEqual([{ query: { from: new Date("2026-12-01T00:00").toISOString(), action: "user.disable" }, accept: "text/csv" }]);
@@ -208,6 +217,7 @@ describe("audit log", () => {
     const view = renderPage(<AuditPage />, { session: superAdmin });
     await screen.findByRole("table", { name: "Audit log" });
     await ue.click(screen.getByRole("button", { name: "Export CSV" }));
+    await ue.click(within(screen.getByRole("dialog", { name: "Export the audit log" })).getByRole("button", { name: "Export CSV" }));
     expect(await screen.findByText("You don't have permission to do that.")).toBeInTheDocument();
     view.unmount();
     renderPage(<AuditPage />, { session: opsAdmin });

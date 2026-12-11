@@ -21,6 +21,9 @@ export type FilterSpec = { count?: boolean } & (
   | { kind: "time" }
 );
 
+/** The history state of an entry these filters wrote, told apart from another visit to the page. */
+const ours = (state: unknown) => ({ ...((state as Record<string, unknown> | null) ?? {}), filters: true });
+
 /** The value of a filter as it may apply, or "" when the address holds something it cannot take. */
 function accept(spec: FilterSpec, raw: string): string {
   switch (spec.kind) {
@@ -100,7 +103,7 @@ export function useListFilters<K extends string>(specs: Record<K, FilterSpec>) {
       const next = compose({ ...kept(base), ...changes }, base);
       if (next.toString() === base.toString()) return;
       latest.current = next;
-      setParams(next, { replace: true, state: state.current });
+      setParams(next, { replace: true, state: ours(state.current) });
     },
     [compose, kept, setParams],
   );
@@ -111,7 +114,7 @@ export function useListFilters<K extends string>(specs: Record<K, FilterSpec>) {
     const right = compose(kept(from), from);
     if (right.toString() !== address) {
       latest.current = right;
-      setParams(right, { replace: true, state: state.current });
+      setParams(right, { replace: true, state: ours(state.current) });
     }
   }, [address, compose, kept, setParams]);
 
@@ -126,6 +129,18 @@ export function useListFilters<K extends string>(specs: Record<K, FilterSpec>) {
     setSeen(applied);
     const follow = textKeys.filter((k) => applied[k] !== seen[k] && (typed[k] ?? "").trim() !== applied[k]);
     if (follow.length > 0) setTyped({ ...typed, ...Object.fromEntries(follow.map((k) => [k, applied[k]])) });
+  }
+  // Another visit to the page (the menu, a link, even to the same address; not a write of these filters
+  // or a page of the list): the boxes hold what its address does, text that never applied included
+  // (docs/plan/M3n-plan.md 2.1).
+  const [visit, setVisit] = useState(location.key);
+  if (visit !== location.key) {
+    setVisit(location.key);
+    const kept = location.state as { filters?: boolean; cursors?: unknown } | null;
+    if (!kept?.filters && !kept?.cursors) {
+      setTyped(Object.fromEntries(textKeys.map((k) => [k, params.get(k) ?? ""])));
+      setSettled(Object.fromEntries(textKeys.map((k) => [k, true])));
+    }
   }
 
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -161,7 +176,10 @@ export function useListFilters<K extends string>(specs: Record<K, FilterSpec>) {
     if (!composing.current[key]) schedule(key, value);
   };
 
-  /** Sets several filters in one write, text included, at once; the others keep their values. */
+  /**
+   * Sets several filters in one write, text included, at once; the others keep their values.
+   * Text that is not valid goes into its box, with its error, and leaves the last valid value in force.
+   */
   const setMany = (changes: Partial<Record<K, string>>) => {
     const text = textKeys.filter((k) => k in changes);
     for (const k of text) clearTimeout(timers.current[k]);
@@ -170,7 +188,12 @@ export function useListFilters<K extends string>(specs: Record<K, FilterSpec>) {
       setSettled((s) => ({ ...s, ...Object.fromEntries(text.map((k) => [k, true])) }));
     }
     const valid = Object.fromEntries(
-      Object.entries(changes).map(([k, v]) => [k, specs[k as K].kind === "text" ? accept(specs[k as K], String(v ?? "")) : String(v ?? "")]),
+      Object.entries(changes).flatMap(([k, v]) => {
+        const value = String(v ?? "");
+        if (specs[k as K].kind !== "text") return [[k, value]];
+        const ok = accept(specs[k as K], value);
+        return ok || !value.trim() ? [[k, ok]] : [];
+      }),
     ) as Partial<Record<K, string>>;
     write(valid);
   };

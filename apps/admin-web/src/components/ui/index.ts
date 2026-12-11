@@ -7,6 +7,7 @@ export { RadioGroup, SelectField, Switch, TextAreaField, TextField } from "./Fie
 export { SECRET_VISIBLE_MS, SecretField } from "./SecretField";
 export { EmptyState, ErrorState, ForbiddenState, Skeleton } from "./States";
 export { Menu, type MenuItem } from "./Menu";
+export { Popover } from "./Popover";
 export { Pagination, Table, type Column } from "./Table";
 export { LogTime } from "./Time";
 export { Toaster, useToastStore } from "./Toast";

@@ -51,6 +51,8 @@ export function LoginLogsPage() {
           {
             key: "subject",
             label: t("loginLogs.subject"),
+            // "Kind of account: Admin" needs 182px in English (docs/m3n/report.md).
+            width: "lg",
             value: f.values.subject,
             onChange: (v) => f.set("subject", v),
             options: [
@@ -62,6 +64,7 @@ export function LoginLogsPage() {
           {
             key: "result",
             label: t("import.result"),
+            width: "sm",
             value: f.values.result,
             onChange: (v) => f.set("result", v),
             options: [

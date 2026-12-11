@@ -1,8 +1,9 @@
-import { useId, useState, type CompositionEvent, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CompositionEvent, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { useT } from "../../i18n";
 import { Icon } from "../../layout/icons";
+import { SETTLE_MS } from "../../lib/useListFilters";
 import { useWide } from "../../lib/useMediaQuery";
-import { Button, Dialog, SelectField, TextField, cn } from "../ui";
+import { Button, Dialog, Popover, SelectField, TextField, cn } from "../ui";
 
 export type FilterOption = { value: string; label: string; group?: string };
 
@@ -32,7 +33,15 @@ export type Filter = {
    * for a few short ones. On a wide screen it is always a drop-down.
    */
   display?: "chips" | "segments";
+  /** How wide it is on a wide screen: 140, 160 (the default) or 200px, whatever is picked (docs/plan/M3n-plan.md 2.3). */
+  width?: "sm" | "md" | "lg";
+  /** The box, for a panel that opens under it (a custom time range). */
+  anchor?: RefObject<HTMLDivElement | null>;
 };
+
+/** The widths a filter can have on a wide screen, as measured in both languages (docs/m3n/report.md). */
+export const FILTER_WIDTH = { sm: 140, md: 160, lg: 200 } as const;
+const WIDTH_CLASS = { sm: "w-35", md: "w-40", lg: "w-50" } as const;
 
 const isActive = (f: Filter) => f.value !== (f.initial ?? "");
 
@@ -68,25 +77,29 @@ function Options({ options }: { options: FilterOption[] }) {
 }
 
 /**
- * A drop-down filter with its label inside the box ("Status: All"), as wide
- * as it needs and at least 140px. It stands out while it filters something
- * (docs/design/10-ui-ux.md 4.2.2).
+ * A drop-down filter with its label inside the box ("Status: All"). On a
+ * wide screen (`fixed`) it has its filter's width whatever is picked, and
+ * what does not fit ends in an ellipsis, in full on hover; elsewhere at least
+ * 140px. It stands out while it filters something (docs/design/10-ui-ux.md 4.2.2).
  */
-export function FilterSelect({ filter }: { filter: Filter }) {
+export function FilterSelect({ filter, fixed }: { filter: Filter; fixed?: boolean }) {
   const t = useT();
   const id = useId();
   const active = isActive(filter);
+  const picked = filter.text ? filter.value : (filter.options ?? []).find((o) => o.value === filter.value)?.label;
   return (
     <div
+      ref={filter.anchor}
       className={cn(
-        "relative flex min-h-11 min-w-35 items-center gap-1 rounded-md border pl-3 text-sm focus-within:outline-2 focus-within:outline-(--color-primary)",
+        "relative flex min-h-11 items-center gap-1 rounded-md border pl-3 text-sm focus-within:outline-2 focus-within:outline-(--color-primary)",
+        fixed ? cn("shrink-0", WIDTH_CLASS[filter.width ?? "md"]) : "min-w-35",
         filter.text ? "pr-3" : "pr-8",
         active
           ? "border-(--color-primary) bg-(--tint-primary)"
           : "border-(--color-border) bg-(--color-surface)",
       )}
     >
-      <label htmlFor={id} className="whitespace-nowrap text-(--color-fg-muted)">
+      <label htmlFor={id} className="shrink-0 whitespace-nowrap text-(--color-fg-muted)">
         {t("filter.label", { label: filter.label })}
       </label>
       {filter.text ? (
@@ -113,10 +126,11 @@ export function FilterSelect({ filter }: { filter: Filter }) {
           // Named by the label alone, without the colon shown with it.
           aria-label={filter.label}
           value={filter.value}
+          title={picked}
           onChange={(e) => filter.onChange(e.target.value)}
           className={cn(
-            // As wide as the option chosen, not the longest one, where the browser can (docs/plan/M3k-plan.md 2.10).
-            "field-sizing-content min-h-11 min-w-0 flex-1 cursor-pointer appearance-none border-0 bg-transparent text-sm outline-none",
+            // Its width does not follow what is picked, so the bar never moves (docs/plan/M3n-plan.md 2.3).
+            "min-h-11 min-w-0 flex-1 cursor-pointer appearance-none truncate border-0 bg-transparent text-sm outline-none",
             active
               ? "font-semibold text-(--on-tint-primary)"
               : "text-(--color-fg)",
@@ -229,6 +243,7 @@ export function FilterBar({
   search,
   filters,
   onClear,
+  onApply,
   tags,
   tagCount = 0,
   pinned,
@@ -236,6 +251,12 @@ export function FilterBar({
   search?: Search;
   filters: Filter[];
   onClear: () => void;
+  /**
+   * What the phone's panel applies, in one go: each filter by its key, the
+   * search box (when it is in the panel) as "search". Without it, each
+   * changed filter's onChange is called.
+   */
+  onApply?: (values: Record<string, string>) => void;
   tags?: ReactNode;
   tagCount?: number;
   pinned?: string;
@@ -259,25 +280,20 @@ export function FilterBar({
     </Button>
   ) : null;
 
-  if (wide || filters.length === 0 || (!search && filters.length <= 2)) {
+  if (wide) return <WideBar search={search} filters={filters} clear={clear} tags={tags} />;
+  if (filters.length === 0 || (!search && filters.length <= 2)) {
     return (
       <div className="flex flex-col gap-2">
-        <div
-          className={cn(
-            "flex flex-wrap items-start gap-2",
-            !wide && "*:flex-1",
-          )}
-        >
-          {search ? <SearchBox search={search} wide={wide} /> : null}
+        <div className="flex flex-wrap items-start gap-2 *:flex-1">
+          {search ? <SearchBox search={search} wide={false} /> : null}
           {filters.map((f) => (
             <FilterSelect key={f.key} filter={f} />
           ))}
-          {wide ? clear : null}
         </div>
         {tags ? (
           <div className="flex flex-wrap items-center gap-2">{tags}</div>
         ) : null}
-        {!wide && clear ? <div>{clear}</div> : null}
+        {clear ? <div>{clear}</div> : null}
       </div>
     );
   }
@@ -289,6 +305,11 @@ export function FilterBar({
     setSheet(true);
   };
   const apply = () => {
+    if (onApply) {
+      onApply({ ...Object.fromEntries(filters.map((f) => [f.key, staged[f.key] ?? f.value])), ...(pin && search ? { search: staged[SEARCH] ?? search.value } : {}) });
+      setSheet(false);
+      return;
+    }
     for (const f of filters)
       if (staged[f.key] !== undefined && staged[f.key] !== f.value)
         f.onChange(staged[f.key]!);
@@ -348,14 +369,8 @@ export function FilterBar({
         onClose={() => setSheet(false)}
         footer={
           <>
-            <Button
-              onClick={() => {
-                onClear();
-                setSheet(false);
-              }}
-            >
-              {t("filter.clear")}
-            </Button>
+            {/* Clears the choices in the panel; like any change there, it applies with "Show results" (docs/plan/M3n-plan.md 2.5). */}
+            <Button onClick={() => setStaged({ ...Object.fromEntries(filters.map((f) => [f.key, f.initial ?? ""])), ...(pin && search ? { [SEARCH]: "" } : {}) })}>{t("filter.clear")}</Button>
             <Button variant="primary" onClick={apply}>
               {t("filter.apply")}
             </Button>
@@ -363,14 +378,7 @@ export function FilterBar({
         }
       >
         {pin && search ? (
-          <TextField
-            label={search.label}
-            value={staged[SEARCH] ?? search.value}
-            placeholder={search.placeholder}
-            maxLength={search.maxLength ?? 100}
-            error={search.validate?.(staged[SEARCH] ?? search.value)}
-            onChange={(e) => setStaged({ ...staged, [SEARCH]: e.target.value })}
-          />
+          <PanelSearch search={search} value={staged[SEARCH] ?? search.value} onChange={(v) => setStaged({ ...staged, [SEARCH]: v })} />
         ) : null}
         {filters.map((f) =>
           f.display && f.options ? (
@@ -400,6 +408,121 @@ export function FilterBar({
           ),
         )}
       </Dialog>
+    </div>
+  );
+}
+
+/** The search box in the phone's panel: what is wrong with it is said once typing pauses or the box is left (docs/plan/M3n-plan.md 2.5). */
+function PanelSearch({ search, value, onChange }: { search: Search; value: string; onChange: (value: string) => void }) {
+  const [settled, setSettled] = useState(true);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <TextField
+      label={search.label}
+      value={value}
+      placeholder={search.placeholder}
+      maxLength={search.maxLength ?? 100}
+      error={settled ? search.validate?.(value) : undefined}
+      onChange={(e) => {
+        onChange(e.target.value);
+        setSettled(false);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setSettled(true), SETTLE_MS);
+      }}
+      onBlur={() => {
+        clearTimeout(timer.current);
+        setSettled(true);
+      }}
+    />
+  );
+}
+
+const GAP = 8;
+/** The least width of the search box (its min-w-50) and the width of "More filters" (its w-40). */
+const SEARCH_LEAST = 200;
+const MORE_WIDTH = 160;
+
+/**
+ * The bar on a wide screen (docs/plan/M3n-plan.md 2.3): the search box, each
+ * filter at its fixed width, and a place kept for "Clear filters" at the end,
+ * so that nothing moves when it shows. When the bar is too narrow, the last
+ * filters not in force go, in order, into "More filters"; while its panel is
+ * open, what is in it stays put.
+ */
+function WideBar({ search, filters, clear, tags }: { search?: Search; filters: Filter[]; clear: ReactNode; tags?: ReactNode }) {
+  const t = useT();
+  const row = useRef<HTMLDivElement>(null);
+  const clearBox = useRef<HTMLDivElement>(null);
+  const moreBox = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<{ width: number; clear: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setRoom({ width: entry!.contentRect.width, clear: clearBox.current?.offsetWidth ?? 0 }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const [open, setOpen] = useState(false);
+  const [held, setHeld] = useState<string[]>([]);
+
+  const fit = (): string[] => {
+    if (!room) return [];
+    const out: string[] = [];
+    const need = () => {
+      const shown = filters.filter((f) => !out.includes(f.key));
+      const widths = shown.reduce((sum, f) => sum + FILTER_WIDTH[f.width ?? "md"] + GAP, 0);
+      return (search ? SEARCH_LEAST + GAP : 0) + widths + (out.length > 0 ? MORE_WIDTH + GAP : 0) + room.clear;
+    };
+    // Filters in force stay in view, and so does one a panel opens under (a custom time range).
+    // With all of them in force on a narrow screen, the row wraps: the one case it does.
+    const movable = filters.filter((f) => !isActive(f) && !f.anchor).map((f) => f.key).reverse();
+    for (const key of movable) {
+      if (need() <= room.width) break;
+      out.push(key);
+    }
+    return out;
+  };
+  const moved = open ? held : fit();
+  const shown = filters.filter((f) => !moved.includes(f.key));
+  const inMore = filters.filter((f) => moved.includes(f.key));
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div ref={row} className="flex flex-wrap items-start gap-2">
+        {search ? <SearchBox search={search} wide /> : null}
+        {shown.map((f) => (
+          <FilterSelect key={f.key} filter={f} fixed />
+        ))}
+        {inMore.length > 0 ? (
+          <div ref={moreBox} className="shrink-0">
+            <Button
+              className="w-40"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              onClick={() => {
+                setHeld(moved);
+                setOpen(!open);
+              }}
+            >
+              <Icon name="filter" size={16} />
+              {t("filter.more", { count: inMore.length })}
+            </Button>
+          </div>
+        ) : null}
+        {/* Kept in its place while hidden, so that showing it moves nothing. */}
+        <div ref={clearBox} className={cn("shrink-0", !clear && "invisible")} aria-hidden={clear ? undefined : true}>
+          {clear ?? <Button variant="ghost" tabIndex={-1}>{t("filter.clear")}</Button>}
+        </div>
+      </div>
+      {tags ? <div className="flex flex-wrap items-center gap-2">{tags}</div> : null}
+      <Popover open={open && inMore.length > 0} anchor={moreBox} label={t("filter.more.title")} onClose={() => setOpen(false)}>
+        <div className="flex w-72 flex-col gap-2">
+          {inMore.map((f) => (
+            <FilterSelect key={f.key} filter={f} />
+          ))}
+        </div>
+      </Popover>
     </div>
   );
 }

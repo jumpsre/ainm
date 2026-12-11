@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
@@ -8,7 +8,7 @@ import { FilterBar, FilterTag, type Filter, type FilterOption } from "../../comp
 import { PageHeader } from "../../components/app/PageHeader";
 import { ListState } from "../../components/app/ListState";
 import { RowActions } from "../../components/app/RowActions";
-import { Badge, Button, Drawer, EmptyState, LogTime, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, Dialog, Drawer, EmptyState, LogTime, Popover, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { Icon } from "../../layout/icons";
 import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
 import { downloadText } from "../../lib/download";
@@ -35,6 +35,67 @@ function toLocal(iso: string): string {
   const time = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}T${pad(time.getHours())}:${pad(time.getMinutes())}`;
+}
+
+/**
+ * A custom time range in short: "12-01 10:00 – 12-03 18:00", or "From 12-01 10:00" with no end;
+ * with the years when either end is not in this year, as elsewhere (M3k).
+ */
+export function rangeText(t: Translate, from: string, to: string, now = new Date()): string {
+  const year = String(now.getFullYear());
+  const thisYear = [from, to].every((iso) => !iso || toLocal(iso).startsWith(year));
+  const short = (iso: string) => toLocal(iso).slice(thisYear ? 5 : 0).replace("T", " ");
+  if (from && to) return `${short(from)} – ${short(to)}`;
+  if (from) return t("audit.range.since", { time: short(from) });
+  return to ? t("audit.range.until", { time: short(to) }) : "";
+}
+
+/**
+ * The panel for a custom time range, under the time filter (docs/plan/M3n-plan.md 2.4):
+ * nothing applies until "Apply", and an end before the start cannot be applied.
+ */
+function CustomRange({ open, anchor, from, to, onApply, onClose }: { open: boolean; anchor: RefObject<HTMLDivElement | null>; from: string; to: string; onApply: (from: string, to: string) => void; onClose: () => void }) {
+  const t = useT();
+  const [start, setStart] = useState(toLocal(from));
+  const [end, setEnd] = useState(toLocal(to));
+  const [error, setError] = useState<string | undefined>(undefined);
+  // Each time it opens it starts from the range in force.
+  const [was, setWas] = useState(open);
+  if (open !== was) {
+    setWas(open);
+    if (open) {
+      setStart(toLocal(from));
+      setEnd(toLocal(to));
+      setError(undefined);
+    }
+  }
+  const apply = () => {
+    const a = toIso(start);
+    const b = toIso(end);
+    if (!a && !b) return setError(t("audit.range.needOne"));
+    if (a && b && b < a) return setError(t("audit.range.order"));
+    onApply(a ?? "", b ?? "");
+  };
+  return (
+    <Popover open={open} anchor={anchor} label={t("audit.range.title")} onClose={onClose}>
+      <div className="flex w-72 flex-col gap-3">
+        <TextField label={t("audit.from")} type="datetime-local" value={start} onChange={(e) => {
+            setStart(e.target.value);
+            setError(undefined);
+          }} />
+        <TextField label={t("audit.to")} type="datetime-local" value={end} error={error} onChange={(e) => {
+            setEnd(e.target.value);
+            setError(undefined);
+          }} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
+          <Button variant="primary" onClick={apply}>
+            {t("audit.range.apply")}
+          </Button>
+        </div>
+      </div>
+    </Popover>
+  );
 }
 
 /**
@@ -155,6 +216,8 @@ function Line({ label, value, copy, action, children }: { label: string; value: 
 }
 
 type Range = "" | "today" | "7d" | "30d" | "custom";
+/** The time filter's choice that opens the panel of a custom range already in force. */
+const EDIT_RANGE = "edit";
 
 /** The filters, kept in the address in this order (docs/plan/M3n-plan.md 2.1). */
 const FILTERS = {
@@ -197,11 +260,21 @@ export function AuditPage() {
   const [names, setNames] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<Entry | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [confirmingExport, setConfirmingExport] = useState(false);
+  const [editingRange, setEditingRange] = useState(false);
+  const timeBox = useRef<HTMLDivElement>(null);
   const admins = useQuery({ queryKey: ["/admins"], queryFn: ({ signal }) => api.get<{ items: Schemas["Admin"][] }>("/admins", { signal }), enabled: canSeeAdmins });
 
+  /** A preset applies at once; "Custom" (or changing it) opens its panel, and applies from there. */
   const pickRange = (next: string) => {
+    if (next === "custom" || next === EDIT_RANGE) return setEditingRange(true);
     setStart({ range: next as Range, since: rangeStart(next as Range) });
-    f.setMany(next === "custom" ? { range: next } : { range: next, from: "", to: "" });
+    f.setMany({ range: next, from: "", to: "" });
+  };
+  const applyRange = (from: string, to: string) => {
+    setStart({ range: "custom", since: undefined });
+    f.setMany({ range: "custom", from, to });
+    setEditingRange(false);
   };
   const filters = {
     action: f.applied.action || undefined,
@@ -228,9 +301,9 @@ export function AuditPage() {
   };
   // The export takes the time range and the action; it has no other filters.
   const exportFilters = { from: filters.from, to: filters.to, action: filters.action };
-  const exportIgnores = Boolean(filters.resource_type || filters.object_or_request_id || filters.actor_id || filters.result);
 
   const exportCsv = async () => {
+    setConfirmingExport(false);
     setExporting(true);
     try {
       const csv = await api.get<string>("/audit-logs/export", { query: exportFilters, headers: { Accept: "text/csv" } });
@@ -280,14 +353,20 @@ export function AuditPage() {
   const actor = f.applied.actor ? { id: f.applied.actor, name: listed.find((o) => o.value === f.applied.actor)?.label ?? names[f.applied.actor] ?? f.applied.actor.slice(0, 8) } : null;
   // An actor picked from the table who is not in the list (removed since) is still shown as the filter in force.
   const actorOptions: FilterOption[] = [{ value: "", label: t("common.all") }, ...listed, ...(actor && !listed.some((o) => o.value === actor.id) ? [{ value: actor.id, label: actor.name }] : [])];
+  const customText = range === "custom" ? rangeText(t, f.applied.from, f.applied.to) : "";
   const filterList: Filter[] = [
     {
       key: "range",
       label: t("audit.range"),
       value: range,
       onChange: pickRange,
-      options: (["", "today", "7d", "30d", "custom"] as Range[]).map((r) => ({ value: r, label: t(`audit.range.${r || "all"}` as MessageKey) })),
+      options: [
+        ...(["", "today", "7d", "30d", "custom"] as Range[]).map((r) => ({ value: r, label: r === "custom" && customText ? customText : t(`audit.range.${r || "all"}` as MessageKey) })),
+        // With a custom range in force, picking it again changes nothing: this opens its panel.
+        ...(range === "custom" ? [{ value: EDIT_RANGE, label: t("audit.range.edit") }] : []),
+      ],
       display: "chips",
+      anchor: timeBox,
     },
     { key: "action", label: t("audit.action"), value: f.applied.action, onChange: (v) => f.set("action", v), options: actionOptions },
     { key: "type", label: t("audit.resourceType"), value: f.applied.type, onChange: (v) => f.set("type", v), options: [{ value: "", label: t("common.all") }, ...AUDIT_RESOURCES.map((r) => ({ value: r, label: resourceName(t, r) }))] },
@@ -306,6 +385,7 @@ export function AuditPage() {
         { value: "failure", label: t("login.result.failure") },
       ],
       display: "segments",
+      width: "sm",
     },
     ...(canSeeAdmins && !wide
       ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => f.set("actor", id), options: actorOptions }]
@@ -313,6 +393,13 @@ export function AuditPage() {
   ];
   // Without the admin list the actor picked from the table is shown as a tag (docs/plan/M3i-plan.md 3.3).
   const actorTag = actor && !canSeeAdmins ? <FilterTag label={t("audit.actor.tag", { name: actor.name })} removeLabel={t("audit.actor.remove", { name: actor.name })} onRemove={() => f.set("actor", "")} /> : null;
+  // The filters in force that the export leaves out, named as their tags are.
+  const ignored = [
+    ...(f.applied.type ? [t("filter.tag", { label: t("audit.resourceType"), value: resourceName(t, f.applied.type) })] : []),
+    ...(actor ? [t("filter.tag", { label: t("audit.actor"), value: actor.name })] : []),
+    ...(f.applied.result ? [t("filter.tag", { label: t("import.result"), value: t(`login.result.${f.applied.result}` as MessageKey) })] : []),
+    ...(f.applied.id ? [t("filter.tag", { label: t("audit.search"), value: `${f.applied.id.slice(0, 8)}…` })] : []),
+  ];
   const idError = (value: string) => (value.trim() !== "" && !UUID.test(value.trim()) ? t("audit.id.invalid") : undefined);
 
   return (
@@ -320,7 +407,7 @@ export function AuditPage() {
       <PageHeader
         title={t("nav.audit")}
         actions={
-          <Button onClick={() => void exportCsv()} disabled={exporting} disabledReason={canExport ? undefined : t("audit.export.denied")}>
+          <Button onClick={() => setConfirmingExport(true)} disabled={exporting} disabledReason={canExport ? undefined : t("audit.export.denied")}>
             {t("audit.export")}
           </Button>
         }
@@ -329,17 +416,36 @@ export function AuditPage() {
         search={{ label: t("audit.search"), value: f.values.id, onChange: (v) => f.set("id", v), bind: f.bind("id"), placeholder: t("audit.search"), error: f.invalid("id") ? t("audit.id.invalid") : undefined, validate: idError, tagValue: (v) => (UUID.test(v) ? v.slice(0, 8) : v), maxLength: 36 }}
         filters={filterList}
         onClear={clearAll}
+        onApply={(v) => {
+          // The panel's choices in one write; "Custom" opens its panel once they apply.
+          const custom = v.range === EDIT_RANGE || (v.range === "custom" && range !== "custom");
+          const keep = v.range === "custom" || v.range === EDIT_RANGE;
+          if (!keep) setStart({ range: v.range as Range, since: rangeStart(v.range as Range) });
+          f.setMany({ ...(keep ? {} : { range: v.range, from: "", to: "" }), action: v.action ?? "", type: v.type ?? "", result: v.result ?? "", ...("actor" in v ? { actor: v.actor } : {}), id: v.search ?? "" });
+          if (custom) setEditingRange(true);
+        }}
         tags={actorTag}
         tagCount={actorTag ? 1 : 0}
         pinned="range"
       />
-      {range === "custom" ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <TextField label={t("audit.from")} type="datetime-local" value={toLocal(f.applied.from)} onChange={(e) => f.set("from", toIso(e.target.value) ?? "")} />
-          <TextField label={t("audit.to")} type="datetime-local" value={toLocal(f.applied.to)} onChange={(e) => f.set("to", toIso(e.target.value) ?? "")} />
-        </div>
-      ) : null}
-      <p className="m-0 text-xs text-(--color-fg-muted)">{exportIgnores ? t("audit.export.partial") : t("audit.export.scope")}</p>
+      <CustomRange open={editingRange} anchor={timeBox} from={f.applied.from} to={f.applied.to} onApply={applyRange} onClose={() => setEditingRange(false)} />
+      <Dialog
+        open={confirmingExport}
+        title={t("audit.export.title")}
+        onClose={() => setConfirmingExport(false)}
+        footer={
+          <>
+            <Button onClick={() => setConfirmingExport(false)}>{t("common.cancel")}</Button>
+            <Button variant="primary" onClick={() => void exportCsv()}>
+              {t("audit.export")}
+            </Button>
+          </>
+        }
+      >
+        <p className="m-0 text-sm">{t("audit.export.what", { time: range === "custom" ? customText || t("audit.range.custom") : t(`audit.range.${range || "all"}` as MessageKey), action: f.applied.action ? actionName(t, f.applied.action) : t("common.all") })}</p>
+        {ignored.length > 0 ? <p className="m-0 text-sm">{t("audit.export.ignored", { list: ignored.join(t("audit.export.separator")) })}</p> : null}
+        <p className="m-0 text-xs text-(--color-fg-muted)">{t("audit.export.scope")}</p>
+      </Dialog>
 
       <ListState
         list={list}

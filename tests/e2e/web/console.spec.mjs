@@ -508,6 +508,83 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     // Within a few pixels (a select sits inside its bordered box, the search box is the box), far less than a second line.
     expect(Math.max(...tops) - Math.min(...tops), `the audit filters on one line: ${tops}`).toBeLessThanOrEqual(4);
     await shootBoth("audit-filter-bar");
+
+    // ---- The bar does not move (M3n): each control keeps its place and width whatever is picked, in either language.
+    const controls = () => page.locator('main input[type="search"], main select').evaluateAll((all) => all.map((e) => { const b = e.parentElement.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width)]; }));
+    const before = await controls();
+    const action = page.getByLabel("Action", { exact: true });
+    const longest = await action.locator("option").evaluateAll((os) => os.reduce((a, o) => (o.textContent.length > a.textContent.length ? o : a)).value);
+    await action.selectOption(longest);
+    await page.getByLabel("Result", { exact: true }).selectOption("failure");
+    await expect(page.getByRole("button", { name: "Clear filters" }).first()).toBeVisible();
+    expect(await controls(), "the controls stay where they were").toEqual(before);
+    await expect(action, "the whole name on hover").toHaveAttribute("title", /.+/);
+    await page.getByRole("button", { name: "Clear filters" }).first().click();
+    for (const lang of ["zh", "en"]) {
+      await page.evaluate((l) => localStorage.setItem("anm.lang", l), lang);
+      await page.reload();
+      await page.locator("main select").first().waitFor();
+      const boxes = await controls();
+      console.log(`[m3n] ${layout} ${lang} audit filter boxes at ${page.viewportSize().width}px (x, y, width): ${JSON.stringify(boxes)}`);
+      // What each box needs, measured in the page's own fonts: the label and "All" as it opens, the label and its longest
+      // option picked (semibold); and how many options do not fit and end in an ellipsis (docs/plan/M3n-plan.md 2.3).
+      const natural = await page.locator("main select").evaluateAll((all) =>
+        all.map((select) => {
+          const box = select.parentElement;
+          const label = box.querySelector("label");
+          const pen = document.createElement("canvas").getContext("2d");
+          const style = (el, weight) => { const s = getComputedStyle(el); return `${weight ?? s.fontWeight} ${s.fontSize} ${s.fontFamily}`; };
+          pen.font = style(label);
+          const labelWidth = pen.measureText(label.textContent).width;
+          const s = getComputedStyle(box);
+          const frame = parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.columnGap || "0") + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth);
+          const need = (text, weight) => { pen.font = style(select, weight); return Math.ceil(labelWidth + pen.measureText(text).width + frame); };
+          const options = [...select.options].map((o) => o.textContent);
+          const width = box.getBoundingClientRect().width;
+          return { label: label.textContent, width: Math.round(width), all: need(options[0], 400), longest: Math.max(...options.slice(1).map((o) => need(o, 600))), cut: options.slice(1).filter((o) => need(o, 600) > width).length, of: options.length - 1 };
+        }),
+      );
+      console.log(`[m3n] ${layout} ${lang} audit filter widths needed (px): ${JSON.stringify(natural)}`);
+      for (const n of natural) expect(n.all, `"${n.label}" fits unfiltered in ${n.width}px (${lang})`).toBeLessThanOrEqual(n.width);
+      const ys = boxes.map((b) => b[1]);
+      expect(Math.max(...ys) - Math.min(...ys), `the audit filters on one line in ${lang}`).toBeLessThanOrEqual(4);
+      await expect(page.locator('main button[aria-haspopup="dialog"][aria-expanded]'), `no More filters at 1440 in ${lang}`).toHaveCount(0);
+    }
+
+    // A custom time range: set in its panel, applied from there (M3n 2.4).
+    await page.getByLabel("Time", { exact: true }).selectOption("custom");
+    const custom = dialog("Custom time range");
+    await expect(custom.getByLabel("From")).toBeFocused();
+    await custom.getByLabel("From").fill("2026-01-01T00:00");
+    await custom.getByLabel("Until").fill("2020-01-01T00:00");
+    await custom.getByRole("button", { name: "Apply" }).click();
+    await expect(custom).toContainText("The end is before the start.");
+    await custom.getByLabel("Until").fill("2099-01-01T00:00");
+    await scan(page, "custom time range");
+    await shoot(page, layout, "audit-custom-range");
+    await custom.getByRole("button", { name: "Apply" }).click();
+    await expect(custom).toBeHidden();
+    await expect(page.getByLabel("Time", { exact: true })).toHaveValue("custom");
+    await expect(page.getByLabel("Time", { exact: true }).locator("option:checked")).toHaveText("2026-01-01 00:00 – 2099-01-01 00:00");
+    await expect(page).toHaveURL(/range=custom&from=.+&to=.+/);
+    await expect(page.locator("main table tbody tr").first()).toBeVisible();
+
+    // Narrower, the last filters not in force go into More filters; the time range in force stays.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1024, height: size.height });
+    const more = page.getByRole("button", { name: /^More filters \(\d\)$/ });
+    await expect(more).toBeVisible();
+    await expect(page.getByLabel("Time", { exact: true })).toBeVisible();
+    await more.click();
+    await expect(dialog("More filters")).toBeVisible();
+    await scan(page, "more filters");
+    await shoot(page, layout, "audit-more-filters");
+    await page.keyboard.press("Escape");
+    await expect(dialog("More filters")).toBeHidden();
+    await expect(more).toBeFocused();
+    await page.setViewportSize(size);
+    await page.getByRole("button", { name: "Clear filters" }).first().click();
+    await expect(page).toHaveURL(/\/audit$/);
   }
   await scan(page, "audit log");
 

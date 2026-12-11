@@ -39,11 +39,15 @@ describe("searching the audit log by ID", () => {
     await screen.findByRole("table", { name: "Audit log" });
     const box = screen.getByRole("searchbox", { name: "Object or request ID" });
     expect(box).toHaveAttribute("placeholder", "Object or request ID");
-    expect(screen.getByText(/The export contains the records in the chosen time range/)).toBeInTheDocument();
+    // What the export takes is said before it runs (docs/plan/M3n-plan.md 2.6).
+    await ue.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(within(screen.getByRole("dialog", { name: "Export the audit log" })).getByText(/The export contains the records in the chosen time range/)).toBeInTheDocument();
+    await ue.click(screen.getByRole("button", { name: "Cancel" }));
     await ue.type(box, REQUEST.toUpperCase());
     await waitFor(() => expect(asked[asked.length - 1]).toEqual({ object_or_request_id: REQUEST.toUpperCase(), page_size: "20" }));
     expect(asked.some((q) => "resource_id" in q)).toBe(false);
-    expect(screen.getByText(/The export uses the time range and the action only/)).toBeInTheDocument();
+    await ue.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(within(screen.getByRole("dialog", { name: "Export the audit log" })).getByText(`Not applied to the export: Object or request ID: ${REQUEST.toUpperCase().slice(0, 8)}….`)).toBeInTheDocument();
   });
 
   it("lists every entry of the request from the details, whatever the other filters were, and closes them", async () => {
@@ -79,7 +83,8 @@ describe("searching the audit log by ID", () => {
     const field = within(sheet).getByLabelText("Object or request ID");
     await ue.type(field, "0193a000-zz");
     // Before "Show results": the field says what is wrong.
-    expect(field).toHaveAttribute("aria-invalid", "true");
+    // Once typing pauses (docs/plan/M3n-plan.md 2.5).
+    await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
     expect(within(sheet).getByText("An ID looks like 0193a000-0000-7000-8000-000000000001.")).toBeInTheDocument();
     await ue.clear(field);
     expect(field).not.toHaveAttribute("aria-invalid");
