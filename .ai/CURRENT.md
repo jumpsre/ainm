@@ -1,8 +1,8 @@
 # 当前研发上下文
-当前功能：M3k M3i 界面对齐设计稿（feature `M3k`，产品经理 2026-12-10 批准，D-019）。计划 `docs/plan/M3k-plan.md`。只改前端，交付后经授权快进 main 并只替换节点 `admin-dist`（已在批准时授权）。
-当前计划/基线：`.devkit/plan.json`，2 个任务：M3k-FE、M3k-RP（Claude）。提交前先 `git diff --cached --check`。
+当前功能：M3l 审计按请求 ID 搜索、部署变体入库、未签名安装说明（feature `M3l`，产品经理 2026-12-11 批准，D-020）。计划 `docs/plan/M3l-plan.md`。CI 通过后经授权快进 main，并部署 API（含迁移 0011）与 admin-dist（先备份）；节点改用仓库部署文件、修改 v0.1.1 Release 说明另行授权。
+当前计划/基线：`.devkit/plan.json`，4 个任务：M3l-BE、M3l-DP（Codex），M3l-FE、M3l-RP（Claude）。提交前先 `git diff --cached --check`。
 交付门禁：DevKit CI 已启用（`.devkit/ci.json`，custom profile，六个原生目标）。本地验证通过后需按 devkit-ci 流程推送并核对产物才算完成。
-已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）、M3a（2711492，CI 47337399484）、M3b（1241f47，CI 47462015072）、M3c（607662f，CI 47492194432）、M3d（f24781c，CI 由 M3d1 证明）、M3d1（7c243c9，CI 47852799041；已快进 main 并发布 v0.1.0）。M3e（ec8a50c，CI 48022188307；main 与 v0.1.1 正式 Release）。M3f（f0cd71e，CI 48064013592；main，已部署后台）。M3g（05f1efe，CI 48115726462；main，已部署后台）。M3h（92a4d1e，CI 48258830462；main，已部署后台）。M3i（9e54d71，CI 48332853389；main，已部署 API 与后台）。M3j（5ac41cd，CI 48493888412；main，已部署后台）。服务端已于 2026-12-08 部署到 37.60.238.178（三个域名经 Cloudflare 代理）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
+已完成：M0（04f65db）、M1/M1b/M1c、M2（8554733，CI 47058595605）、M2b（e5bed91，CI 47241284347）、M2c（c9cec6d，CI 47287018282）、M2d（37569dd，CI 47299444759）、M3a（2711492，CI 47337399484）、M3b（1241f47，CI 47462015072）、M3c（607662f，CI 47492194432）、M3d（f24781c，CI 由 M3d1 证明）、M3d1（7c243c9，CI 47852799041；已快进 main 并发布 v0.1.0）。M3e（ec8a50c，CI 48022188307；main 与 v0.1.1 正式 Release）。M3f（f0cd71e，CI 48064013592；main，已部署后台）。M3g（05f1efe，CI 48115726462；main，已部署后台）。M3h（92a4d1e，CI 48258830462；main，已部署后台）。M3i（9e54d71，CI 48332853389；main，已部署 API 与后台）。M3j（5ac41cd，CI 48493888412；main，已部署后台）。M3k（6c180d9，CI 48572861115；main，已部署后台）。服务端已于 2026-12-08 部署到 37.60.238.178（三个域名经 Cloudflare 代理）。自动化测试使用锁定摘要的本机 3x-ui 容器（3.12.0 与 3.4.2）；产品经理的已部署面板只做过一次只读实测，令牌已从会话临时目录删除。
 环境提示（2026-12-03 实测）：本机 VMware Tools 定时对时与 systemd-timesyncd 同时生效，时钟约每分钟来回跳 30～90 秒，曾导致 PostgreSQL 测试容器 60 秒未就绪与镜像拉取失败；产品经理选择暂不修改。最终验收偶发失败时先查 `journalctl | grep 'Clock change'`。
 审核口径：`docs/plan/REVIEW-STANDARD.md`。Claude 工作进程没有 Bash，需要工具链的 Claude 任务由主控 prepare 后在独立 worktree 实现并 submit，再独立审核。
 状态以 devctl status --json 为准。

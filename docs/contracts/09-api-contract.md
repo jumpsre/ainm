@@ -170,6 +170,7 @@ SSE 断开不代表授权失效；客户端按 `poll_seconds` 定期拉取兜底
 - `POST /allocations/{id}/replace`：入参为新 IP 或地区条件；返回替换流程的状态，可轮询。
 - 列表与详情中的凭据字段一律返回掩码；明文只能通过 `reveal-secret` 获取。
 - 导出接口对以 `=`、`+`、`-`、`@` 开头的单元格转义，防止表格公式注入。
+- `GET /audit-logs?object_or_request_id=`：返回对象 ID 或请求 ID 等于该 UUID 的记录（M3l，D-020）。服务端先把输入转成小写带连字符的规范形式再做等值比较（库中的对象 ID、请求 ID 一律是这种形式），所以输入大小写不影响结果。可与其他筛选组合；同时带 `resource_id=A` 时语义为 `resource_id=A AND (resource_id=X OR request_id=X)`；没有对象 ID 的记录只能按请求 ID 命中。空值、前后带空格或不是 UUID 时返回 400 `VALIDATION_FAILED`。导出接口只按 `from`、`to`、`action` 筛选，忽略该参数。列表的 `next_cursor` 只在筛选条件不变时有效。
 
 ## 4. 与 3x-ui 的对接（外部契约，只读）
 
