@@ -57,8 +57,12 @@ function ResultBadge({ result }: { result: Entry["result"] }) {
   return <Badge tone={resultTone(result)}>{t(`login.result.${result}`)}</Badge>;
 }
 
-/** One audit record in full, with what the change replaced next to what it put there. */
-function Details({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
+/**
+ * One audit record in full, with what the change replaced next to what it put
+ * there. `onRequest` lists every record the same request left: one action can
+ * change several records, such as a synchronisation.
+ */
+function Details({ entry, onClose, onRequest }: { entry: Entry | null; onClose: () => void; onRequest: (id: string) => void }) {
   const t = useT();
   const rows = entry ? diffRows(entry.before, entry.after) : [];
   const columns: Array<Column<(typeof rows)[number]>> = [
@@ -94,7 +98,18 @@ function Details({ entry, onClose }: { entry: Entry | null; onClose: () => void 
             <Line label={t("audit.resource")} value={resourceName(t, entry.resource_type)} />
             <Line label={t("audit.resourceId")} value={entry.resource_id ?? ""} copy />
             <Line label={t("audit.sourceIp")} value={entry.source_ip} />
-            <Line label={t("audit.requestId")} value={entry.request_id} />
+            <Line
+              label={t("audit.requestId")}
+              value={entry.request_id}
+              copy
+              action={
+                entry.request_id ? (
+                  <Button variant="secondary" onClick={() => onRequest(entry.request_id)}>
+                    {t("audit.request.all")}
+                  </Button>
+                ) : null
+              }
+            />
           </dl>
           {rows.length > 0 ? <Table caption={t("audit.diff")} columns={columns} rows={rows} rowKey={(r) => r.field} /> : <p className="m-0 text-sm text-(--color-fg-muted)">{t("audit.noDiff")}</p>}
         </>
@@ -103,8 +118,8 @@ function Details({ entry, onClose }: { entry: Entry | null; onClose: () => void 
   );
 }
 
-/** One fact of the entry. `children` shows it differently from its plain text, such as a time. */
-function Line({ label, value, copy, children }: { label: string; value: string; copy?: boolean; children?: ReactNode }) {
+/** One fact of the entry. `children` shows it differently from its plain text, such as a time; `action` goes under it. */
+function Line({ label, value, copy, action, children }: { label: string; value: string; copy?: boolean; action?: ReactNode; children?: ReactNode }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   const copyValue = async () => {
@@ -115,7 +130,8 @@ function Line({ label, value, copy, children }: { label: string; value: string; 
       // No clipboard access: the text is on screen to be copied by hand.
     }
   };
-  const copyName = copied ? t("common.copied") : t("common.copy");
+  // Named by what it copies: the details have more than one.
+  const copyName = copied ? t("common.copied") : t("common.copy.of", { label });
   return (
     <div className="flex flex-col gap-1">
       <dt className="text-xs text-(--color-fg-muted)">{label}</dt>
@@ -127,6 +143,7 @@ function Line({ label, value, copy, children }: { label: string; value: string; 
           </Button>
         ) : null}
       </dd>
+      {action ? <dd className="m-0">{action}</dd> : null}
     </div>
   );
 }
@@ -160,7 +177,7 @@ export function AuditPage() {
   const [resourceType, setResourceType] = useState("");
   const [result, setResult] = useState("");
   const [actor, setActor] = useState<{ id: string; name: string } | null>(null);
-  const [resourceId, setResourceId] = useState("");
+  const [searchId, setSearchId] = useState("");
   const [open, setOpen] = useState<Entry | null>(null);
   const [exporting, setExporting] = useState(false);
   const admins = useQuery({ queryKey: ["/admins"], queryFn: ({ signal }) => api.get<{ items: Schemas["Admin"][] }>("/admins", { signal }), enabled: canSeeAdmins });
@@ -170,11 +187,12 @@ export function AuditPage() {
     setRange(r);
     setSince(rangeStart(r));
   };
-  const searchedId = useDebounced(resourceId.trim());
+  const searchedId = useDebounced(searchId.trim());
   const filters = {
     action: action || undefined,
     resource_type: resourceType || undefined,
-    resource_id: UUID.test(searchedId) ? searchedId : undefined,
+    // An object's ID or a request's: whoever holds one need not know which (docs/plan/M3l-plan.md 2.2).
+    object_or_request_id: UUID.test(searchedId) ? searchedId : undefined,
     actor_id: actor?.id,
     result: result || undefined,
     from: range === "custom" ? toIso(from) : since,
@@ -190,11 +208,17 @@ export function AuditPage() {
     setResourceType("");
     setResult("");
     setActor(null);
-    setResourceId("");
+    setSearchId("");
+  };
+  /** Every record of one request, whatever the other filters were. */
+  const showRequest = (id: string) => {
+    clearAll();
+    setSearchId(id);
+    setOpen(null);
   };
   // The export takes the time range and the action; it has no other filters.
   const exportFilters = { from: filters.from, to: filters.to, action: filters.action };
-  const exportIgnores = Boolean(filters.resource_type || filters.resource_id || filters.actor_id || filters.result);
+  const exportIgnores = Boolean(filters.resource_type || filters.object_or_request_id || filters.actor_id || filters.result);
 
   const exportCsv = async () => {
     setExporting(true);
@@ -277,7 +301,7 @@ export function AuditPage() {
   ];
   // Without the admin list the actor picked from the table is shown as a tag (docs/plan/M3i-plan.md 3.3).
   const actorTag = actor && !canSeeAdmins ? <FilterTag label={t("audit.actor.tag", { name: actor.name })} removeLabel={t("audit.actor.remove", { name: actor.name })} onRemove={() => setActor(null)} /> : null;
-  const badId = resourceId.trim() !== "" && !UUID.test(resourceId.trim()) ? t("audit.id.invalid") : undefined;
+  const idError = (value: string) => (value.trim() !== "" && !UUID.test(value.trim()) ? t("audit.id.invalid") : undefined);
 
   return (
     <div className="flex flex-col gap-4">
@@ -290,7 +314,7 @@ export function AuditPage() {
         }
       />
       <FilterBar
-        search={{ label: t("audit.resourceId"), value: resourceId, onChange: setResourceId, placeholder: t("audit.resourceId.placeholder"), error: badId, maxLength: 36 }}
+        search={{ label: t("audit.search"), value: searchId, onChange: setSearchId, placeholder: t("audit.search"), error: idError(searchId), validate: idError, tagValue: (v) => (UUID.test(v) ? v.slice(0, 8) : v), maxLength: 36 }}
         filters={filterList}
         onClear={clearAll}
         tags={actorTag}
@@ -350,7 +374,7 @@ export function AuditPage() {
           </>
         )}
       </QueryState>
-      <Details entry={open} onClose={() => setOpen(null)} />
+      <Details entry={open} onClose={() => setOpen(null)} onRequest={showRequest} />
     </div>
   );
 }

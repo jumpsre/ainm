@@ -131,6 +131,10 @@ export type Search = {
   onChange: (value: string) => void;
   placeholder: string;
   error?: string;
+  /** What is wrong with a value, for the phone's panel to say as it is typed, before it applies. */
+  validate?: (value: string) => string | undefined;
+  /** How the value reads in its tag on a phone, such as the start of a long ID. */
+  tagValue?: (value: string) => string;
   maxLength?: number;
 };
 
@@ -287,7 +291,7 @@ export function FilterBar({
   // Each filter in force, but the pinned one, which is in view already.
   const inForce = [
     ...filters.filter((f) => isActive(f) && f.key !== pinned).map((f) => tag(f.key, f.label, optionLabel(f), () => f.onChange(f.initial ?? ""))),
-    ...(searching && search ? [tag(SEARCH, search.label, search.value.trim(), () => search.onChange(""))] : []),
+    ...(searching && search ? [tag(SEARCH, search.label, (search.tagValue ?? ((v: string) => v))(search.value.trim()), () => search.onChange(""))] : []),
   ];
   return (
     <div className="flex flex-col gap-2">
@@ -353,6 +357,7 @@ export function FilterBar({
             value={staged[SEARCH] ?? search.value}
             placeholder={search.placeholder}
             maxLength={search.maxLength ?? 100}
+            error={search.validate?.(staged[SEARCH] ?? search.value)}
             onChange={(e) => setStaged({ ...staged, [SEARCH]: e.target.value })}
           />
         ) : null}

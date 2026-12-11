@@ -1001,7 +1001,9 @@ export interface paths {
          * @description The filtered entries as CSV. Cells that start with `=`, `+`, `-` or `@`
          *     are escaped. The export itself is audited. One export holds at most
          *     5000 entries; a filter that matches more answers 400
-         *     `VALIDATION_FAILED`, and the time range must be narrowed.
+         *     `VALIDATION_FAILED`, and the time range must be narrowed. Only `from`,
+         *     `to` and `action` filter the export; other list filters,
+         *     `object_or_request_id` included, are ignored.
          */
         get: operations["exportAuditLogs"];
         put?: never;
@@ -3558,6 +3560,19 @@ export interface operations {
                 action?: string;
                 resource_type?: string;
                 resource_id?: string;
+                /**
+                 * @description Only the entries whose `resource_id` or `request_id` is this ID: an
+                 *     admin who holds an ID need not know which one it is. The value is
+                 *     normalised to the lowercase hyphenated form before an equality
+                 *     comparison; stored `resource_id` and `request_id` values are always
+                 *     in that form, so letter case in the query does not matter. Combines
+                 *     with the other filters (AND), `resource_id` included; an entry
+                 *     without an object ID matches by its request ID only. Accepted
+                 *     spellings are those of `resource_id`; the 36-character hyphenated
+                 *     form in any letter case is guaranteed. Surrounding whitespace is
+                 *     not trimmed. Empty or not a UUID: 400 `VALIDATION_FAILED`.
+                 */
+                object_or_request_id?: string;
                 from?: string;
                 to?: string;
                 /** @description Only the entries with this result; without it, entries of both results. */

@@ -118,13 +118,13 @@ describe("audit log", () => {
     const resource = "0193a000-0000-7000-8000-000000000042";
     await ue.selectOptions(screen.getByLabelText("Action"), "user.disable");
     await ue.selectOptions(screen.getByLabelText("Kind of object"), "user");
-    await ue.type(screen.getByLabelText("Object ID"), "not-an-id");
+    await ue.type(screen.getByLabelText("Object or request ID"), "not-an-id");
     expect(screen.getByText("An ID looks like 0193a000-0000-7000-8000-000000000001.")).toBeInTheDocument();
     // An ID that is not one is left out of the request.
     await new Promise((r) => setTimeout(r, 400));
-    expect(asked.some((q) => "resource_id" in q)).toBe(false);
-    await ue.clear(screen.getByLabelText("Object ID"));
-    await ue.type(screen.getByLabelText("Object ID"), resource);
+    expect(asked.some((q) => "object_or_request_id" in q)).toBe(false);
+    await ue.clear(screen.getByLabelText("Object or request ID"));
+    await ue.type(screen.getByLabelText("Object or request ID"), resource);
     await screen.findByRole("option", { name: "nina" });
     await ue.selectOptions(screen.getByLabelText("Who"), nina.id);
     await ue.selectOptions(screen.getByLabelText("Result"), "failure");
@@ -132,7 +132,7 @@ describe("audit log", () => {
     await ue.type(screen.getByLabelText("From"), "2026-12-01T00:00");
     await ue.type(screen.getByLabelText("Until"), "2026-12-02T00:00");
     await waitFor(() =>
-      expect(asked[asked.length - 1]).toEqual({ action: "user.disable", resource_type: "user", resource_id: resource, actor_id: nina.id, result: "failure", from: new Date("2026-12-01T00:00").toISOString(), to: new Date("2026-12-02T00:00").toISOString(), page_size: "20" }),
+      expect(asked[asked.length - 1]).toEqual({ action: "user.disable", resource_type: "user", object_or_request_id: resource, actor_id: nina.id, result: "failure", from: new Date("2026-12-01T00:00").toISOString(), to: new Date("2026-12-02T00:00").toISOString(), page_size: "20" }),
     );
   });
 

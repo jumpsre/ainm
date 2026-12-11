@@ -493,12 +493,63 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   } else {
     // At 1440 wide the search box, every filter and the clear button sit on one line (M3k).
     const tops = [];
-    for (const control of [page.getByRole("searchbox", { name: "Object ID" }), ...["Time", "Action", "Kind of object", "Who", "Result"].map((l) => page.getByLabel(l, { exact: true }))]) tops.push(Math.round((await control.boundingBox()).y));
+    for (const control of [page.getByRole("searchbox", { name: "Object or request ID" }),...["Time", "Action", "Kind of object", "Who", "Result"].map((l) => page.getByLabel(l, { exact: true }))]) tops.push(Math.round((await control.boundingBox()).y));
     // Within a few pixels (a select sits inside its bordered box, the search box is the box), far less than a second line.
     expect(Math.max(...tops) - Math.min(...tops), `the audit filters on one line: ${tops}`).toBeLessThanOrEqual(4);
     await shootBoth("audit-filter-bar");
   }
   await scan(page, "audit log");
+
+  // ---- An object's ID or a request's in the one search (M3l): the reclaimed allocation, then the request that reclaimed it.
+  const reclaimEntry = (await api(`/audit-logs?action=allocation.revoke&resource_id=${allocation.id}`)).items[0];
+  const ofAllocation = (await api(`/audit-logs?object_or_request_id=${allocation.id}`)).items;
+  const ofRequest = (await api(`/audit-logs?object_or_request_id=${reclaimEntry.request_id}`)).items;
+  expect(ofAllocation.length).toBeGreaterThan(1);
+  expect(ofRequest.length).toBeGreaterThan(0);
+  expect(ofRequest.every((e) => e.request_id === reclaimEntry.request_id)).toBe(true);
+  // Found by their kind, not their name, so they are found in either language for the screenshots.
+  const auditRows = () => page.locator(phone ? "main ul[aria-label] > li" : "main table tbody tr");
+  // Typed on a wide screen; on a phone in the Filters panel, which says a malformed ID is wrong as it is typed.
+  const searchFor = async (id, malformedFirst) => {
+    if (!phone) return page.locator('main input[type="search"]').fill(id);
+    await page.locator('main button[aria-haspopup="dialog"]').click();
+    const field = page.getByRole("dialog").locator('input:not([type="radio"])').first();
+    if (malformedFirst) {
+      await field.fill("0193a000-zz");
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      return;
+    }
+    await field.fill(id);
+    await page.getByRole("dialog").getByRole("button").filter({ hasText: /Show results|查看结果/ }).click();
+  };
+  if (phone) {
+    await searchFor("", true);
+    await expect(dialog("Filters")).toContainText("An ID looks like 0193a000-0000-7000-8000-000000000001.");
+    await scan(page, "filters panel, malformed ID");
+    await shootBoth("audit-id-panel", () => searchFor("", true));
+    if (!(await dialog("Filters").isVisible())) await page.locator('main button[aria-haspopup="dialog"]').click();
+    await dialog("Filters").getByLabel("Object or request ID").fill(allocation.id);
+    await expect(dialog("Filters")).not.toContainText("An ID looks like");
+    await dialog("Filters").getByRole("button", { name: "Show results" }).click();
+    await expect(dialog("Filters")).toBeHidden();
+  } else await searchFor(allocation.id);
+  // The allocation's entries, its creation and its reclaim among them, and no others.
+  await expect(auditRows()).toHaveCount(ofAllocation.length);
+  await (phone ? page.getByRole("button", { name: /^Details:\s?Reclaim an IP/ }) : page.getByRole("button", { name: "Details of Reclaim an IP" })).first().click();
+  await expect(dialog("Details")).toContainText(reclaimEntry.request_id);
+  await dialog("Details").getByRole("button", { name: "Show every entry of this request" }).click();
+  await expect(dialog("Details")).toBeHidden();
+  await expect(auditRows()).toHaveCount(ofRequest.length);
+  if (phone) await expect(page.getByRole("button", { name: `Remove the filter Object or request ID: ${reclaimEntry.request_id.slice(0, 8)}` })).toBeVisible();
+  else await expect(page.getByRole("searchbox", { name: "Object or request ID" })).toHaveValue(reclaimEntry.request_id);
+  await scan(page, "audit log, one request");
+  // Shot only once the list is the request's: the search applies after a short pause.
+  await shootBoth("audit-request", async () => {
+    await searchFor(reclaimEntry.request_id);
+    await expect(auditRows()).toHaveCount(ofRequest.length);
+  });
+  // The screenshots reload the page, which drops the search; without them it is still in force.
+  if (await page.getByRole("button", { name: "Clear filters" }).first().isVisible()) await page.getByRole("button", { name: "Clear filters" }).first().click();
 
   // ---- 3x-ui: ops create an inbound and a client in the panel; the admin registers the panel.
   const synced = { panel: `web-panel-${layout}`, inbound: `web-inbound-${layout}`, ip: `192.0.2.${n}5` };

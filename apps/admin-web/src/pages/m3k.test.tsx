@@ -57,22 +57,22 @@ describe("the audit log on a phone (2.1–2.3)", () => {
     await ue.click(within(time).getByRole("radio", { name: "Today" }));
     await ue.click(within(result).getByRole("radio", { name: "Failed" }));
     // An ID that is not one is left out of the request.
-    await ue.type(within(sheet).getByLabelText("Object ID"), "not-an-id");
+    await ue.type(within(sheet).getByLabelText("Object or request ID"), "not-an-id");
     await ue.click(within(sheet).getByRole("button", { name: "Show results" }));
     await waitFor(() => expect(asked[asked.length - 1]).toMatchObject({ result: "failure" }));
     const last = asked[asked.length - 1]!;
     expect(new Date(last.from!).getHours()).toBe(0);
-    expect(asked.some((q) => "resource_id" in q)).toBe(false);
+    expect(asked.some((q) => "object_or_request_id" in q)).toBe(false);
     expect(screen.getByRole("alert")).toHaveTextContent("An ID looks like");
     // The time is shown on the page; the others as tags. The count says all three in force: time, result and the object ID.
     expect(screen.getByLabelText("Time")).toHaveValue("today");
     expect(screen.getByRole("button", { name: "Filters (3)" })).toBeInTheDocument();
-    await ue.click(screen.getByRole("button", { name: "Remove the filter Object ID: not-an-id" }));
+    await ue.click(screen.getByRole("button", { name: "Remove the filter Object or request ID: not-an-id" }));
     await ue.click(screen.getByRole("button", { name: "Filters (2)" }));
     const valid = "0193a000-0000-7000-8000-0000000000aa";
-    await ue.type(within(screen.getByRole("dialog", { name: "Filters" })).getByLabelText("Object ID"), valid);
+    await ue.type(within(screen.getByRole("dialog", { name: "Filters" })).getByLabelText("Object or request ID"), valid);
     await ue.click(within(screen.getByRole("dialog", { name: "Filters" })).getByRole("button", { name: "Show results" }));
-    await waitFor(() => expect(asked[asked.length - 1]).toMatchObject({ resource_id: valid, result: "failure" }), { timeout: 2000 });
+    await waitFor(() => expect(asked[asked.length - 1]).toMatchObject({ object_or_request_id: valid, result: "failure" }), { timeout: 2000 });
   });
 
   it("puts \"Who\" last in the panel for those who may list admins", async () => {

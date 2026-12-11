@@ -153,7 +153,7 @@ describe("the details of an audit entry", () => {
     const drawer = screen.getByRole("dialog", { name: "Details" });
     expect(drawer).toHaveTextContent("Panel synchronisation");
     expect(drawer).not.toHaveTextContent("(sync)");
-    await ue.click(within(drawer).getByRole("button", { name: "Copy" }));
+    await ue.click(within(drawer).getByRole("button", { name: "Copy Object ID" }));
     expect(within(drawer).getByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(await navigator.clipboard.readText()).toBe("0193a000-0000-7000-8000-00000000abcd");
   });
