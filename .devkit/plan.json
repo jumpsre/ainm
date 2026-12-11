@@ -1,6 +1,6 @@
 {
-  "feature": "M3m",
-  "requirements": "M3m 按已确认的 docs/plan/M3m-plan.md（产品经理 2026-12-11 批准，D-021）：Dialog 增加 side=\"right\"（贴右、满高、桌面 480px、窄屏满宽、左分隔线、头部同左侧抽屉、内容区滚动）；抽屉打开时从所在一侧滑入约 200ms，减少动态效果时不播放；Drawer 增加 side 参数默认 right，手机导航菜单显式 left；审计日志详情与 IP 分配历史因此从右侧出现；焦点、Esc、遮罩关闭、焦点返回等行为与抽屉内容不变；规范 docs/design/10-ui-ux.md 4.2.4。只改前端，不改接口、文案与筛选栏。",
+  "feature": "M3n",
+  "requirements": "M3n 按已确认的 docs/plan/M3n-plan.md（产品经理 2026-12-11 批准，D-022，第 8 节三点按推荐）：8 个列表页改用统一 useListFilters（筛选写进网址、replace、合并写入、非法值规则、停顿 300ms、输入法组字、校验不通过沿用上次值、错误停顿或失焦后提示、时间快捷项起点固定、游标存历史状态）；加载与出错反馈（aria-busy、150ms 进度条至少 300ms、旧行 70%、翻页按钮不闪、只在改筛选时播报、出错保留旧列表）；下拉固定宽度、清除筛选留位、更多筛选（未生效的靠后筛选，修订 D-019）、1440 审计中英文一行；自定义时间弹出面板；审计导出确认；手机面板改动含清除点查看结果才生效。规范 docs/design/10-ui-ux.md 4.2.2。只改前端，不改接口。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -113,11 +113,12 @@
     "docs/plan/M3j-plan.md",
     "docs/plan/M3k-plan.md",
     "docs/plan/M3l-plan.md",
-    "docs/plan/M3m-plan.md"
+    "docs/plan/M3m-plan.md",
+    "docs/plan/M3n-plan.md"
   ],
   "tasks": [
     {
-      "id": "M3m-FE",
+      "id": "M3n-FE1",
       "owner": "claude",
       "depends": [],
       "paths": [
@@ -126,17 +127,18 @@
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3m-plan.md",
+        "docs/plan/M3n-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
         "docs/design/10-ui-ux.md",
+        "docs/plan/M3k-plan.md",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3m-plan.md 第 2 节修改后台：Dialog 增加 side=\"right\"（贴右、满高、桌面 480px、窄于 480px 满宽、左边线、头部与左侧抽屉相同、内容区单独滚动）；左右抽屉打开时从所在一侧滑入约 200ms（styles.css 关键帧，沿用减少动态效果规则）；Drawer 增加 side 参数默认 right，AppLayout 手机导航菜单显式 side=\"left\"；审计详情与 IP 分配历史不改调用即为右侧。焦点、Esc、遮罩、焦点返回不变。单元测试与端到端测试（详情与分配历史贴右、桌面宽 480、手机满宽、导航抽屉贴左、axe）与截图（桌面浅色/深色与手机审计详情、桌面 IP 分配历史）。既有断言只调整定位，不删除。",
+      "objective": "按 docs/plan/M3n-plan.md 2.1、2.2 实现 lib/useListFilters（网址状态与全部规则）与 useCursorList 的加载/出错反馈（aria-busy、延迟进度条、旧行变淡、翻页按钮不闪、改筛选后播报、出错保留旧列表与提示条）；迁移审计日志与登录日志（含 showRequest 一次写入、ID 不合法沿用上次值、操作人标签无名称时显示 ID 前 8 位）。单元与端到端测试按第 6 节对应条目；既有断言只调整定位。",
       "acceptance": [
-        "单元测试：审计详情与 IP 分配历史的对话框为右侧样式，手机导航抽屉为左侧样式；Esc 与关闭按钮关闭后焦点回到触发按钮；既有用例通过",
-        "端到端 light、dark、phone：既有断言保留；审计详情对话框右边缘贴视口右边缘，桌面宽 480px、手机宽等于视口；IP 分配历史贴右；导航抽屉左边缘贴视口左边缘；axe 通过；新增截图",
-        "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 通过"
+        "第 6 节单元测试中 useListFilters、加载与出错、审计与登录日志各条通过",
+        "端到端：审计筛选（含操作人）刷新后仍在、离开再按浏览器后退回来仍在、侧栏进入清空、逐字输入 ID 期间不报错且不发不带 ID 的查询；既有断言保留；axe 通过",
+        "npm ci、typecheck、lint、test、build、tests/e2e/run.py 通过"
       ],
       "checks": [
         [
@@ -180,33 +182,166 @@
       ]
     },
     {
-      "id": "M3m-RP",
+      "id": "M3n-FE2",
       "owner": "claude",
       "depends": [
-        "M3m-FE"
+        "M3n-FE1"
       ],
       "paths": [
-        "docs/m3m"
+        "apps/admin-web",
+        "tests/e2e/web"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3m-plan.md",
+        "docs/plan/M3n-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/design/10-ui-ux.md",
+        "docs/plan/M3k-plan.md",
+        "tests/e2e/run.py",
+        "tests/e2e/README.md"
+      ],
+      "objective": "按 docs/plan/M3n-plan.md 2.3 至 2.6 实现：中英文实测控件宽度后定三档固定宽度、省略与悬停全文、清除筛选留位、更多筛选（容器测量、只收未生效的靠后筛选、焦点规则）、1440 审计中英文一行；自定义时间弹出面板；审计导出确认对话框；手机面板清除改为暂存。单元与端到端测试按第 6 节对应条目。",
+      "acceptance": [
+        "第 6 节筛选栏、自定义时间、导出确认、手机面板各条单元测试通过",
+        "端到端：选不同长度选项栏高与控件位置不变、自定义时间面板、1440 审计中英文一行、1024 出现更多筛选；既有断言保留；axe 通过；报告用的宽度实测数据写入测试输出或截图",
+        "npm ci、typecheck、lint、test、build、tests/e2e/run.py 通过"
+      ],
+      "checks": [
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
+        ],
+        [
+          "python3",
+          "tests/e2e/run.py"
+        ]
+      ]
+    },
+    {
+      "id": "M3n-FE3",
+      "owner": "claude",
+      "depends": [
+        "M3n-FE2"
+      ],
+      "paths": [
+        "apps/admin-web",
+        "tests/e2e/web"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3n-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/design/10-ui-ux.md",
+        "docs/plan/M3k-plan.md",
+        "tests/e2e/run.py",
+        "tests/e2e/README.md"
+      ],
+      "objective": "按 docs/plan/M3n-plan.md 2.1 把用户、设备、IP 资源池、IP 分配、代理节点、凭据 6 个列表页迁移到 useListFilters（删去各自 useState/useDebounced/清空函数；IP 分配 ?status= 链接照常；国家代码防抖；节点等动态选项只校验 UUID）；pickers.tsx 不写网址。每页单元测试：筛选写进网址并在重新挂载后仍在、文字类连续输入只发一次请求。",
+      "acceptance": [
+        "6 个页面各有网址保留与只发一次请求的单元测试并通过；IP 分配 ?status=revoking 与无参数的端到端断言照常通过",
+        "端到端：用户列表设筛选，进入用户详情再按浏览器后退，筛选仍在（页码保留由单元测试覆盖，测试数据不足一页）",
+        "既有断言保留；axe 通过",
+        "npm ci、typecheck、lint、test、build、tests/e2e/run.py 通过"
+      ],
+      "checks": [
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "ci"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "lint"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "test"
+        ],
+        [
+          "npm",
+          "--prefix",
+          "apps/admin-web",
+          "run",
+          "build"
+        ],
+        [
+          "python3",
+          "tests/e2e/run.py"
+        ]
+      ]
+    },
+    {
+      "id": "M3n-RP",
+      "owner": "claude",
+      "depends": [
+        "M3n-FE3"
+      ],
+      "paths": [
+        "docs/m3n"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M3n-plan.md",
         "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "写 docs/m3m/report.md（任务、提交、测试、偏差、未验证项），并复制端到端 after-* 截图到 docs/m3m/screenshots。",
+      "objective": "写 docs/m3n/report.md（任务、提交、测试、宽度实测数据、偏差、未验证项），复制端到端 after-* 截图到 docs/m3n/screenshots，并附改动前对比。",
       "acceptance": [
-        "docs/m3m/report.md 记录任务、提交、测试、偏差与未验证项，并附 after-* 截图"
+        "docs/m3n/report.md 记录任务、提交、测试、宽度实测、偏差与未验证项，并附 after-* 截图"
       ],
       "checks": [
         [
           "test",
           "-s",
-          "docs/m3m/report.md"
+          "docs/m3n/report.md"
         ],
         [
           "bash",
           "-c",
-          "ls docs/m3m/screenshots/after-*.png | wc -l | grep -qv '^0$'"
+          "ls docs/m3n/screenshots/after-*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
