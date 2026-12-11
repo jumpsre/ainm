@@ -48,6 +48,18 @@ func parseFilters(r *auth.Request, keys []string) (filters, error) {
 		var value any = raw
 		column, op := key, "="
 		switch key {
+		case "object_or_request_id":
+			// Parse alone ignores the delimiters around a 38-byte UUID.
+			if len(raw) == 38 && (raw[0] != '{' || raw[37] != '}') {
+				return f, invalid
+			}
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				return f, invalid
+			}
+			f.args = append(f.args, id.String())
+			f.clauses = append(f.clauses, fmt.Sprintf("(resource_id = $%[1]d OR request_id = $%[1]d)", len(f.args)))
+			continue
 		case "actor_id", "resource_id":
 			id, err := uuid.Parse(raw)
 			if err != nil {
@@ -90,7 +102,7 @@ type position struct {
 
 func page(login bool) auth.Handler {
 	return func(r *auth.Request) (any, error) {
-		keys := []string{"actor_id", "action", "resource_type", "resource_id", "result", "from", "to"}
+		keys := []string{"actor_id", "action", "resource_type", "resource_id", "object_or_request_id", "result", "from", "to"}
 		source := auditColumns + " FROM audit_logs"
 		if login {
 			keys = []string{"subject_type", "result"}

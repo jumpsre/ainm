@@ -23,7 +23,8 @@ func TestDiagnosticPolicyMigration(t *testing.T) {
 	}
 	migrate("up")
 	for _, tc := range []struct{ before, after, version int }{{300, 600, 19}, {730, 730, 18}} {
-		migrate("down")
+		migrate("down") // 0011 audit ID indexes
+		migrate("down") // 0010 client events
 		first, existing := uuid.New(), uuid.New()
 		execSQL(t, pool, `INSERT INTO users(id,username,password_hash) VALUES($1,$2,'test'),($3,$4,'test')`, first, first.String(), existing, existing.String())
 		execSQL(t, pool, "INSERT INTO config_versions(user_id,version,reason) VALUES($1,9,'old')", existing)

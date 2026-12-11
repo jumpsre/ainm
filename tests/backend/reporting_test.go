@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -131,7 +133,7 @@ func TestAuditAndLoginReports(t *testing.T) {
 		check(t, err)
 		return records
 	}
-	records := export(q.Encode())
+	records := export(q.Encode() + "&object_or_request_id=ignored")
 	if len(records) != 5 || records[0][4] != "actor_name" {
 		t.Fatal("unexpected CSV")
 	}
@@ -164,7 +166,7 @@ func TestAuditAndLoginReports(t *testing.T) {
 		}
 		f.exec("INSERT INTO login_logs(id,subject_type,login_name,result) VALUES($1,$2,$3,$4)", uuid.Must(uuid.NewV7()), s, fmt.Sprint(i), result)
 	}
-	path := "/login-logs?subject_type=admin&result=failure&page_size=1"
+	path := "/login-logs?subject_type=admin&result=failure&page_size=1&object_or_request_id=ignored"
 	first := f.call("GET", path, nil, 200, "")
 	second := f.call("GET", path+"&cursor="+first["next_cursor"].(string), nil, 200, "")
 	for i, page := range []payload{first, second} {
@@ -175,6 +177,57 @@ func TestAuditAndLoginReports(t *testing.T) {
 	}
 	if second["next_cursor"] != nil {
 		t.Fatal("extra login page")
+	}
+}
+
+func TestAuditObjectOrRequestID(t *testing.T) {
+	f := allocationFixture(t)
+	const request = "12345678-abcd-4321-abcd-123456789abc"
+	object, otherRequest := uuid.NewString(), uuid.NewString()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	insert := func(hour int, resourceID any, requestID, result string) string {
+		t.Helper()
+		id := uuid.NewString()
+		f.exec(`INSERT INTO audit_logs(id,occurred_at,actor_type,actor_name,action,resource_type,resource_id,request_id,result)
+			VALUES($1,$2,'system','system','sample','node',$3,$4,$5)`, id, start.Add(time.Duration(hour)*time.Hour), resourceID, requestID, result)
+		return id
+	}
+	first := insert(0, object, request, "success")
+	noObject := insert(1, nil, request, "success")
+	failed := insert(2, object, request, "failure")
+	byObject := insert(3, request, otherRequest, "success")
+	unrelated := insert(4, object, otherRequest, "success")
+
+	const path = "/audit-logs?object_or_request_id="
+	page := func(query string, want ...string) payload {
+		t.Helper()
+		p := f.call("GET", path+query, nil, 200, "")
+		var ids []string
+		for _, item := range p["items"].([]any) {
+			ids = append(ids, item.(payload)["id"].(string))
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("object_or_request_id=%s: got IDs %v, want %v", query, ids, want)
+		}
+		return p
+	}
+	page(strings.ToUpper(request), byObject, failed, noObject, first)
+	page(object, unrelated, failed, first)
+	page(request+"&resource_id="+object, failed, first)
+	page(request+"&result=failure", failed)
+	page(request+"&from=2026-01-01T01:00:00Z&to=2026-01-01T02:00:00Z", failed, noObject)
+
+	query := request + "&page_size=2"
+	p := page(query, byObject, failed)
+	cursor, ok := p["next_cursor"].(string)
+	if !ok || cursor == "" {
+		t.Fatal("missing next_cursor on first page")
+	}
+	if p := page(query+"&cursor="+url.QueryEscape(cursor), noObject, first); p["next_cursor"] != nil {
+		t.Fatal("unexpected next_cursor on final page")
+	}
+	for _, bad := range []string{"", "invalid", " " + request, request + " ", " " + request + " ", "[" + request + "]"} {
+		f.call("GET", path+url.QueryEscape(bad), nil, 400, "VALIDATION_FAILED")
 	}
 }
 

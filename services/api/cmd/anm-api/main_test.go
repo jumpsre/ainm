@@ -93,8 +93,22 @@ func TestPostgresLifecycle(t *testing.T) {
 	expected := strings.Fields("admin_recovery_codes admin_roles admin_sessions admins audit_logs config_versions devices idempotency_keys ip_allocations ip_resources login_logs nodes panels policies proxy_credentials roles schema_migrations settings user_sessions users")
 	allTables := append(slices.Clone(expected), "client_signing_keys", "rotated_refresh_tokens", "refresh_challenges")
 	slices.Sort(allTables)
+	checkAuditIndexes := func(want []string) {
+		t.Helper()
+		var names []string
+		err := owner.QueryRow(ctx, `SELECT ARRAY(
+			SELECT indexname::text FROM pg_indexes WHERE schemaname='public' AND tablename='audit_logs'
+			AND indexname IN ('audit_logs_request_id','audit_logs_resource_id') ORDER BY indexname
+		)`).Scan(&names)
+		if err != nil || !slices.Equal(names, want) {
+			t.Fatalf("audit ID indexes: got %v, want %v, err=%v", names, want, err)
+		}
+	}
 	checkClientStep := func() {
 		t.Helper()
+		checkAuditIndexes([]string{"audit_logs_request_id", "audit_logs_resource_id"})
+		migrate("down")
+		checkAuditIndexes(nil)
 		withEvents := append(slices.Clone(allTables), "client_events")
 		slices.Sort(withEvents)
 		if got := tables(); !slices.Equal(got, withEvents) {
@@ -106,6 +120,9 @@ func TestPostgresLifecycle(t *testing.T) {
 		}
 		migrate("down")
 	}
+	migrate("up")
+	migrate("down")
+	checkAuditIndexes(nil)
 	migrate("up")
 	migrate("up")
 	checkClientStep()
