@@ -107,3 +107,7 @@ M3i 报告审核指出若干与设计稿不一致且未列为偏差的外观。�
 - 宿主机 nginx 在前的部署变体（`compose.nginx.yaml`、`Caddyfile.nginx`、nginx 模板）、`create-superadmin` 命令修正与原地升级步骤收进 `deploy`；节点是否改用仓库文件另行授权。
 - 客户端暂不购买 Apple Developer ID 与 Windows 代码签名证书（修订 Q6）；被系统拦截时用户按 `docs/user/install.md` 手动信任。
 - 批准时同时授权本地运行计划内测试、推送 GitHub CI，以及 CI 通过后部署 API 与 admin-dist（先备份）。改动已发布的 v0.1.1 Release 说明另行授权。
+
+## D-021 详情抽屉改为右侧滑出（2026-12-11）
+
+产品经理询问"这个详情是不是可以在右侧以抽屉的效果显示"，并答复"批准 M3m"，批准 `docs/plan/M3m-plan.md`：审计日志详情与 IP 分配历史改为从右侧滑入的抽屉（桌面 480px，窄屏占满宽度），手机导航菜单仍在左侧，两侧都有滑入动画；规范见 `docs/design/10-ui-ux.md` 4.2.4。只改前端，同时授权本地测试、推送 CI 与 CI 通过后快进 main、只替换节点 `admin-dist`。筛选栏重构按产品经理"筛选按你的建议写 M3n 计划"另立 M3n，待计划批准。

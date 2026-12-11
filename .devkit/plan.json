@@ -1,6 +1,6 @@
 {
-  "feature": "M3l",
-  "requirements": "M3l 按已确认的 docs/plan/M3l-plan.md（产品经理 2026-12-11 批准，D-020）：A. GET /audit-logs 新增 object_or_request_id（UUID，匹配 resource_id 或 request_id，规范形式比较、不分大小写、可与其他筛选组合、非 UUID 返回 400 VALIDATION_FAILED），迁移 0011 为 audit_logs.resource_id、request_id 建索引；后台审计搜索框（桌面与手机面板）改为“对象 ID 或请求 ID”并发送新参数，手机面板输入时即提示格式错误，详情抽屉可查看同一请求的全部记录；B. deploy 收入宿主机 nginx 在前的变体（compose.nginx.yaml、Caddyfile.nginx、deploy/nginx/ainm.conf.example）、create-superadmin 命令修正、原地升级与回滚步骤、配置检查脚本；C. 客户端暂不签名，docs/user/install.md 说明 macOS、Windows 被拦截时手动信任与 SHA256SUMS 核对。不改客户端，不新增依赖；导出接口与登录日志不变。",
+  "feature": "M3m",
+  "requirements": "M3m 按已确认的 docs/plan/M3m-plan.md（产品经理 2026-12-11 批准，D-021）：Dialog 增加 side=\"right\"（贴右、满高、桌面 480px、窄屏满宽、左分隔线、头部同左侧抽屉、内容区滚动）；抽屉打开时从所在一侧滑入约 200ms，减少动态效果时不播放；Drawer 增加 side 参数默认 right，手机导航菜单显式 left；审计日志详情与 IP 分配历史因此从右侧出现；焦点、Esc、遮罩关闭、焦点返回等行为与抽屉内容不变；规范 docs/design/10-ui-ux.md 4.2.4。只改前端，不改接口、文案与筛选栏。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -112,118 +112,30 @@
     "require.md",
     "docs/plan/M3j-plan.md",
     "docs/plan/M3k-plan.md",
-    "docs/plan/M3l-plan.md"
+    "docs/plan/M3l-plan.md",
+    "docs/plan/M3m-plan.md"
   ],
   "tasks": [
     {
-      "id": "M3l-BE",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "services/api",
-        "tests/backend"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3l-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/contracts/09-api-contract.md",
-        "docs/architecture/08-database.md",
-        "docs/architecture/17-m1-implementation-notes.md"
-      ],
-      "objective": "按 docs/plan/M3l-plan.md 2.2、2.3 实现：reporting 包 GET /audit-logs 接受 object_or_request_id（uuid.Parse 后取规范小写形式，生成 (resource_id = $n OR request_id = $n)，与其他筛选 AND 组合，含 resource_id；非 UUID 或空值 400 VALIDATION_FAILED；导出与登录日志不变）；新增迁移 0011（up 为 audit_logs.resource_id 与 audit_logs.request_id 各建 btree 索引，down 删除）。测试使用真实 PostgreSQL。不改契约。",
-      "acceptance": [
-        "object_or_request_id 按请求 ID 命中同一请求的全部记录、按对象 ID 命中，不命中其他记录；SQL 为 (resource_id = $n OR request_id = $n)，比较的列上不包任何函数",
-        "与 result、from/to、resource_id（两值不同时取交集）组合时为 AND；大写输入命中；非 UUID、空值与前后带空格 400 VALIDATION_FAILED；命中超过 page_size 时第二页不重复、不遗漏",
-        "迁移 0011 up 用普通 CREATE INDEX（不加 IF NOT EXISTS、索引名固定且不与 audit_logs_order 冲突），down 用 DROP INDEX IF EXISTS；up、down、再 up 成功，索引存在且 down 后消失；既有测试全部通过",
-        "go vet 与 go test（services/api、tests/backend）全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "services/api",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "services/api",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "tests/backend",
-          "test",
-          "-count=1",
-          "-v",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M3l-DP",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "deploy"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M3l-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/plan/15-deployment.md"
-      ],
-      "objective": "按 docs/plan/M3l-plan.md 3.2 修改 deploy：新增 deploy/compose/compose.nginx.yaml（Caddy 只发布 127.0.0.1:${CADDY_LOOPBACK_PORT:-18480}:80，挂载 Caddyfile.nginx，其余挂载与 compose.yaml 一致）；新增 deploy/compose/Caddyfile.nginx（auto_https off，trusted_proxies 取 {$EDGE_GATEWAY}，默认值与 EDGE_SUBNET 默认 172.28.71.0/24 的网关 172.28.71.1 一致；三站点 http:// 路由、安全头、X-Forwarded-For {client_ip}、客户端 API flush_interval -1，与直连版 Caddyfile 路由一致）；新增 deploy/nginx/ainm.conf.example（三个站点、域名与证书路径为占位符、可选的 Cloudflare 真实 IP 段并注明来源、只转发 $remote_addr、客户端 API 不缓冲长超时）；README 增加“放在宿主机 nginx 后面”与“原地升级与回滚”两节（镜像打 pre-* 标签、数据库导出、admin-dist 用 rsync --delete 原地替换的原因、up -d --no-deps api probe、回滚），create-superadmin 改为 docker compose exec -T api /bin/sh /app-entry.sh admin create-superadmin 并说明初始密码登录改密后删除；新增 deploy/compose/check-config.sh：用示例环境变量（临时目录）对直连版与 COMPOSE_FILE=compose.yaml:compose.nginx.yaml 各执行 docker compose config --quiet，并断言 nginx 版 caddy 端口只绑定 127.0.0.1、挂载 Caddyfile.nginx；不拉镜像、不启动容器、不访问网络。不改 compose.yaml 的服务定义。",
-      "acceptance": [
-        "bash deploy/compose/check-config.sh 通过：直连版与 nginx 版配置都能渲染，nginx 版 caddy 只绑定 127.0.0.1 且使用 Caddyfile.nginx",
-        "Caddyfile.nginx 的路由、安全头与直连版 Caddyfile 一致，只信任 EDGE_GATEWAY；nginx 模板含三站点、事件流不缓冲、只转发 $remote_addr",
-        "README 的 create-superadmin 命令改为 exec 形式，含 nginx 变体与原地升级、回滚步骤"
-      ],
-      "checks": [
-        [
-          "bash",
-          "deploy/compose/check-config.sh"
-        ]
-      ]
-    },
-    {
-      "id": "M3l-FE",
+      "id": "M3m-FE",
       "owner": "claude",
-      "depends": [
-        "M3l-BE"
-      ],
+      "depends": [],
       "paths": [
         "apps/admin-web",
         "tests/e2e/web"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3l-plan.md",
+        "docs/plan/M3m-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/openapi/admin-v1.yaml",
-        "docs/plan/M3k-plan.md",
         "docs/design/10-ui-ux.md",
         "tests/e2e/run.py",
         "tests/e2e/README.md"
       ],
-      "objective": "按 docs/plan/M3l-plan.md 2.4 修改后台：重新生成 schema.d.ts；审计日志搜索框（桌面与手机面板）占位“对象 ID 或请求 ID”，发送 object_or_request_id 替代 resource_id；非法 ID 不发请求，手机面板输入时即显示格式错误；详情抽屉请求 ID 一行加“查看这个请求的全部记录”按钮，关闭抽屉并按该请求 ID 搜索；exportIgnores 加入 object_or_request_id（导出不按 ID 筛选，契约已写明）；生效筛选标签“对象 ID 或请求 ID：前 8 位”；中英文文案；单元测试与端到端测试（桌面粘贴请求 ID 只出现对应记录、抽屉按钮跳转、手机面板即时提示）与截图（桌面按请求 ID 搜索结果、手机面板）。既有断言只调整定位，不删除。",
+      "objective": "按 docs/plan/M3m-plan.md 第 2 节修改后台：Dialog 增加 side=\"right\"（贴右、满高、桌面 480px、窄于 480px 满宽、左边线、头部与左侧抽屉相同、内容区单独滚动）；左右抽屉打开时从所在一侧滑入约 200ms（styles.css 关键帧，沿用减少动态效果规则）；Drawer 增加 side 参数默认 right，AppLayout 手机导航菜单显式 side=\"left\"；审计详情与 IP 分配历史不改调用即为右侧。焦点、Esc、遮罩、焦点返回不变。单元测试与端到端测试（详情与分配历史贴右、桌面宽 480、手机满宽、导航抽屉贴左、axe）与截图（桌面浅色/深色与手机审计详情、桌面 IP 分配历史）。既有断言只调整定位，不删除。",
       "acceptance": [
-        "重新生成 schema.d.ts 后 contract.test 通过；exportIgnores 包含 object_or_request_id，带 ID 搜索时提示导出不按 ID 筛选；单元测试：搜索框发送 object_or_request_id、非法 ID 不发请求、手机面板输入时即提示、抽屉按钮按请求 ID 搜索并关闭抽屉、筛选标签文字",
-        "端到端 light、dark、phone：既有断言保留；桌面按请求 ID 搜索只出现该请求的记录；抽屉按钮跳转；axe 通过；新增截图",
+        "单元测试：审计详情与 IP 分配历史的对话框为右侧样式，手机导航抽屉为左侧样式；Esc 与关闭按钮关闭后焦点回到触发按钮；既有用例通过",
+        "端到端 light、dark、phone：既有断言保留；审计详情对话框右边缘贴视口右边缘，桌面宽 480px、手机宽等于视口；IP 分配历史贴右；导航抽屉左边缘贴视口左边缘；axe 通过；新增截图",
         "npm ci、typecheck、lint、test、build 通过；tests/e2e/run.py 通过"
       ],
       "checks": [
@@ -268,42 +180,33 @@
       ]
     },
     {
-      "id": "M3l-RP",
+      "id": "M3m-RP",
       "owner": "claude",
       "depends": [
-        "M3l-FE",
-        "M3l-DP"
+        "M3m-FE"
       ],
       "paths": [
-        "docs/user",
-        "docs/m3l"
+        "docs/m3m"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M3l-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/plan/M3l-plan.md"
+        "docs/plan/M3m-plan.md",
+        "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "按 docs/plan/M3l-plan.md 第 4 节写 docs/user/install.md（中文：macOS 系统设置隐私与安全性“仍要打开”、macOS 15 起右键打开不再可行；Windows SmartScreen“更多信息→仍要运行”；Linux deb 与 tar.gz+install.sh；只从 GitHub Release 下载并用 SHA256SUMS 核对；注明未在实机验证），写 docs/m3l/report.md 并复制端到端 after-* 截图到 docs/m3l/screenshots。",
+      "objective": "写 docs/m3m/report.md（任务、提交、测试、偏差、未验证项），并复制端到端 after-* 截图到 docs/m3m/screenshots。",
       "acceptance": [
-        "docs/user/install.md 覆盖 macOS、Windows、Linux 与来源核对，并标注未实机验证",
-        "docs/m3l/report.md 记录任务、提交、测试、偏差与未验证项，并附 after-* 截图"
+        "docs/m3m/report.md 记录任务、提交、测试、偏差与未验证项，并附 after-* 截图"
       ],
       "checks": [
         [
           "test",
           "-s",
-          "docs/user/install.md"
-        ],
-        [
-          "test",
-          "-s",
-          "docs/m3l/report.md"
+          "docs/m3m/report.md"
         ],
         [
           "bash",
           "-c",
-          "ls docs/m3l/screenshots/after-*.png | wc -l | grep -qv '^0$'"
+          "ls docs/m3m/screenshots/after-*.png | wc -l | grep -qv '^0$'"
         ]
       ]
     }
