@@ -1,16 +1,22 @@
-import { useState } from "react";
 import type { Schemas } from "../../api/client";
+import { ListState } from "../../components/app/ListState";
 import { PageHeader } from "../../components/app/PageHeader";
-import { QueryState } from "../../components/app/QueryState";
 import { LogList, LogRow } from "../../components/app/CardList";
 import { FilterBar } from "../../components/app/FilterBar";
-import { Badge, Button, EmptyState, LogTime, Pagination, Table, type Column } from "../../components/ui";
+import { Badge, Button, EmptyState, LogTime, Table, type Column } from "../../components/ui";
 import { catalogs, useT, type MessageKey, type Translate } from "../../i18n";
 import { resultTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { useWide } from "../../lib/useMediaQuery";
 
 type Log = Schemas["LoginLog"];
+
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  subject: { kind: "choice", options: ["admin", "user"] },
+  result: { kind: "choice", options: ["success", "failure"] },
+} satisfies Record<string, FilterSpec>;
 
 /** Why a sign-in failed, in words; a code the console does not know yet is shown as it is. */
 function reasonText(t: Translate, reason: string) {
@@ -22,15 +28,11 @@ function reasonText(t: Translate, reason: string) {
 /** Every attempt to sign in, by admins and by users. */
 export function LoginLogsPage() {
   const t = useT();
-  const [subject, setSubject] = useState("");
-  const [result, setResult] = useState("");
-  const list = useCursorList<Log>("/login-logs", { subject_type: subject, result });
-  const filtered = Boolean(subject || result);
+  const f = useListFilters(FILTERS);
+  const list = useCursorList<Log>("/login-logs", { subject_type: f.applied.subject, result: f.applied.result }, 20, { remember: true });
+  const filtered = f.activeCount > 0;
   const wide = useWide();
-  const clear = () => {
-    setSubject("");
-    setResult("");
-  };
+  const clear = f.clear;
 
   const columns: Array<Column<Log>> = [
     { key: "time", header: t("audit.time"), kind: "datetime", cell: (l) => <LogTime iso={l.occurred_at} brief /> },
@@ -49,8 +51,8 @@ export function LoginLogsPage() {
           {
             key: "subject",
             label: t("loginLogs.subject"),
-            value: subject,
-            onChange: setSubject,
+            value: f.values.subject,
+            onChange: (v) => f.set("subject", v),
             options: [
               { value: "", label: t("common.all") },
               { value: "admin", label: t("login.subject.admin") },
@@ -60,8 +62,8 @@ export function LoginLogsPage() {
           {
             key: "result",
             label: t("import.result"),
-            value: result,
-            onChange: setResult,
+            value: f.values.result,
+            onChange: (v) => f.set("result", v),
             options: [
               { value: "", label: t("common.all") },
               { value: "success", label: t("login.result.success") },
@@ -71,9 +73,8 @@ export function LoginLogsPage() {
         ]}
         onClear={clear}
       />
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={filtered ? t("common.noMatches") : t("loginLogs.empty")}
@@ -87,14 +88,13 @@ export function LoginLogsPage() {
           />
         }
       >
-        {() => (
-          <>
-            {wide ? (
-              <Table caption={t("nav.loginLogs")} columns={columns} rows={list.items} rowKey={(l) => l.id} />
+        {(items) =>
+          wide ? (
+              <Table caption={t("nav.loginLogs")} columns={columns} rows={items} rowKey={(l) => l.id} />
             ) : (
               <LogList
                 caption={t("nav.loginLogs")}
-                rows={list.items}
+                rows={items}
                 rowKey={(l) => l.id}
                 render={(l) => (
                   <LogRow
@@ -109,11 +109,9 @@ export function LoginLogsPage() {
                   />
                 )}
               />
-            )}
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
-          </>
-        )}
-      </QueryState>
+            )
+        }
+      </ListState>
     </div>
   );
 }

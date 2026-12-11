@@ -6,29 +6,35 @@ import { useCan } from "../../auth/store";
 import { LogList, LogRow } from "../../components/app/CardList";
 import { FilterBar, FilterTag, type Filter, type FilterOption } from "../../components/app/FilterBar";
 import { PageHeader } from "../../components/app/PageHeader";
+import { ListState } from "../../components/app/ListState";
 import { RowActions } from "../../components/app/RowActions";
-import { QueryState } from "../../components/app/QueryState";
-import { Badge, Button, Drawer, EmptyState, LogTime, Pagination, Table, TextField, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, Drawer, EmptyState, LogTime, Table, TextField, useToastStore, type Column } from "../../components/ui";
 import { Icon } from "../../layout/icons";
 import { useLang, useT, type MessageKey, type Translate } from "../../i18n";
 import { downloadText } from "../../lib/download";
 import { formatDateTime } from "../../lib/format";
 import { resultTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { UUID, useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { useWide } from "../../lib/useMediaQuery";
 import { AUDIT_GROUPS, AUDIT_RESOURCES, actionName, resourceName } from "./auditActions";
 import { diffRows } from "./diff";
 
 type Entry = Schemas["AuditEntry"];
 
-const UUID = /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
-
 /** The value of a date-and-time input as an ISO time, or nothing when empty or not a time. */
 function toIso(local: string): string | undefined {
   if (!local) return undefined;
   const time = new Date(local);
   return Number.isNaN(time.getTime()) ? undefined : time.toISOString();
+}
+
+/** An ISO time as the value of a date-and-time input, in local time. */
+function toLocal(iso: string): string {
+  if (!iso) return "";
+  const time = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}T${pad(time.getHours())}:${pad(time.getMinutes())}`;
 }
 
 /**
@@ -150,6 +156,18 @@ function Line({ label, value, copy, action, children }: { label: string; value: 
 
 type Range = "" | "today" | "7d" | "30d" | "custom";
 
+/** The filters, kept in the address in this order (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  range: { kind: "choice", options: ["today", "7d", "30d", "custom"] },
+  from: { kind: "time", count: false },
+  to: { kind: "time", count: false },
+  action: { kind: "choice", options: AUDIT_GROUPS.flatMap((g) => g.actions) },
+  type: { kind: "choice", options: AUDIT_RESOURCES },
+  actor: { kind: "id" },
+  result: { kind: "choice", options: ["success", "failure"] },
+  id: { kind: "text", valid: (v: string) => UUID.test(v) },
+} satisfies Record<string, FilterSpec>;
+
 /** Where a preset time range starts, worked out once when it is picked so the query stays the same. */
 export function rangeStart(range: Range, now = new Date()): string | undefined {
   if (range === "today") {
@@ -169,52 +187,44 @@ export function AuditPage() {
   const canExport = useCan("audit:export");
   const canSeeAdmins = useCan("admin:manage");
   const showToast = useToastStore((s) => s.show);
-  const [range, setRange] = useState<Range>("");
-  const [since, setSince] = useState<string | undefined>(undefined);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [action, setAction] = useState("");
-  const [resourceType, setResourceType] = useState("");
-  const [result, setResult] = useState("");
-  const [actor, setActor] = useState<{ id: string; name: string } | null>(null);
-  const [searchId, setSearchId] = useState("");
+  const f = useListFilters(FILTERS);
+  const range = f.applied.range as Range;
+  // Where a preset range starts, worked out when it is picked or the page opens, so the query stays the same.
+  const [start, setStart] = useState(() => ({ range, since: rangeStart(range) }));
+  if (start.range !== range) setStart({ range, since: rangeStart(range) });
+  const since = start.since;
+  // The names of admins picked from the table, for one without the list of admins.
+  const [names, setNames] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<Entry | null>(null);
   const [exporting, setExporting] = useState(false);
   const admins = useQuery({ queryKey: ["/admins"], queryFn: ({ signal }) => api.get<{ items: Schemas["Admin"][] }>("/admins", { signal }), enabled: canSeeAdmins });
 
   const pickRange = (next: string) => {
-    const r = next as Range;
-    setRange(r);
-    setSince(rangeStart(r));
+    setStart({ range: next as Range, since: rangeStart(next as Range) });
+    f.setMany(next === "custom" ? { range: next } : { range: next, from: "", to: "" });
   };
-  const searchedId = useDebounced(searchId.trim());
   const filters = {
-    action: action || undefined,
-    resource_type: resourceType || undefined,
+    action: f.applied.action || undefined,
+    resource_type: f.applied.type || undefined,
     // An object's ID or a request's: whoever holds one need not know which (docs/plan/M3l-plan.md 2.2).
-    object_or_request_id: UUID.test(searchedId) ? searchedId : undefined,
-    actor_id: actor?.id,
-    result: result || undefined,
-    from: range === "custom" ? toIso(from) : since,
-    to: range === "custom" ? toIso(to) : undefined,
+    // A malformed one typed leaves the last valid one in force (docs/plan/M3n-plan.md 2.1).
+    object_or_request_id: f.applied.id || undefined,
+    actor_id: f.applied.actor || undefined,
+    result: f.applied.result || undefined,
+    from: range === "custom" ? f.applied.from || undefined : since,
+    to: range === "custom" ? f.applied.to || undefined : undefined,
   };
-  const list = useCursorList<Entry>("/audit-logs", filters);
+  const list = useCursorList<Entry>("/audit-logs", filters, 20, { remember: true });
   const filtered = Object.values(filters).some(Boolean);
-  const clearAll = () => {
-    pickRange("");
-    setFrom("");
-    setTo("");
-    setAction("");
-    setResourceType("");
-    setResult("");
-    setActor(null);
-    setSearchId("");
-  };
-  /** Every record of one request, whatever the other filters were. */
+  const clearAll = f.clear;
+  /** Every record of one request, whatever the other filters were, in one change of the address. */
   const showRequest = (id: string) => {
-    clearAll();
-    setSearchId(id);
+    f.setMany({ range: "", from: "", to: "", action: "", type: "", actor: "", result: "", id });
     setOpen(null);
+  };
+  const pickActor = (id: string, name: string) => {
+    setNames((known) => ({ ...known, [id]: name }));
+    f.set("actor", id);
   };
   // The export takes the time range and the action; it has no other filters.
   const exportFilters = { from: filters.from, to: filters.to, action: filters.action };
@@ -235,7 +245,7 @@ export function AuditPage() {
   /** An admin's name filters the list by that admin; a system job is not one to pick. */
   const actorCell = (e: Entry) =>
     e.actor_type === "admin" && e.actor_id ? (
-      <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-left text-sm wrap-anywhere text-(--color-primary)" aria-label={t("audit.actor.filter", { name: actorName(t, e) })} onClick={() => setActor({ id: e.actor_id!, name: actorName(t, e) })}>
+      <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-left text-sm wrap-anywhere text-(--color-primary)" aria-label={t("audit.actor.filter", { name: actorName(t, e) })} onClick={() => pickActor(e.actor_id!, actorName(t, e))}>
         {actorName(t, e)}
       </button>
     ) : (
@@ -266,6 +276,8 @@ export function AuditPage() {
 
   const actionOptions: FilterOption[] = [{ value: "", label: t("common.all") }, ...AUDIT_GROUPS.flatMap((g) => g.actions.map((a) => ({ value: a, label: actionName(t, a), group: t(`audit.group.${g.group}` as MessageKey) })))];
   const listed = (admins.data?.items ?? []).map((a) => ({ value: a.id, label: a.username }));
+  // Without a name, from the list or the table, an admin is shown by the start of the ID.
+  const actor = f.applied.actor ? { id: f.applied.actor, name: listed.find((o) => o.value === f.applied.actor)?.label ?? names[f.applied.actor] ?? f.applied.actor.slice(0, 8) } : null;
   // An actor picked from the table who is not in the list (removed since) is still shown as the filter in force.
   const actorOptions: FilterOption[] = [{ value: "", label: t("common.all") }, ...listed, ...(actor && !listed.some((o) => o.value === actor.id) ? [{ value: actor.id, label: actor.name }] : [])];
   const filterList: Filter[] = [
@@ -277,17 +289,17 @@ export function AuditPage() {
       options: (["", "today", "7d", "30d", "custom"] as Range[]).map((r) => ({ value: r, label: t(`audit.range.${r || "all"}` as MessageKey) })),
       display: "chips",
     },
-    { key: "action", label: t("audit.action"), value: action, onChange: setAction, options: actionOptions },
-    { key: "type", label: t("audit.resourceType"), value: resourceType, onChange: setResourceType, options: [{ value: "", label: t("common.all") }, ...AUDIT_RESOURCES.map((r) => ({ value: r, label: resourceName(t, r) }))] },
+    { key: "action", label: t("audit.action"), value: f.applied.action, onChange: (v) => f.set("action", v), options: actionOptions },
+    { key: "type", label: t("audit.resourceType"), value: f.applied.type, onChange: (v) => f.set("type", v), options: [{ value: "", label: t("common.all") }, ...AUDIT_RESOURCES.map((r) => ({ value: r, label: resourceName(t, r) }))] },
     // Before the result on a wide screen, as drawn; last in the phone's panel, whose design has no "Who" (docs/plan/M3k-plan.md 2.3).
     ...(canSeeAdmins && wide
-      ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => setActor(id ? { id, name: actorOptions.find((o) => o.value === id)?.label ?? id } : null), options: actorOptions }]
+      ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => f.set("actor", id), options: actorOptions }]
       : []),
     {
       key: "result",
       label: t("import.result"),
-      value: result,
-      onChange: setResult,
+      value: f.applied.result,
+      onChange: (v) => f.set("result", v),
       options: [
         { value: "", label: t("common.all") },
         { value: "success", label: t("login.result.success") },
@@ -296,11 +308,11 @@ export function AuditPage() {
       display: "segments",
     },
     ...(canSeeAdmins && !wide
-      ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => setActor(id ? { id, name: actorOptions.find((o) => o.value === id)?.label ?? id } : null), options: actorOptions }]
+      ? [{ key: "actor", label: t("audit.actor"), value: actor?.id ?? "", onChange: (id: string) => f.set("actor", id), options: actorOptions }]
       : []),
   ];
   // Without the admin list the actor picked from the table is shown as a tag (docs/plan/M3i-plan.md 3.3).
-  const actorTag = actor && !canSeeAdmins ? <FilterTag label={t("audit.actor.tag", { name: actor.name })} removeLabel={t("audit.actor.remove", { name: actor.name })} onRemove={() => setActor(null)} /> : null;
+  const actorTag = actor && !canSeeAdmins ? <FilterTag label={t("audit.actor.tag", { name: actor.name })} removeLabel={t("audit.actor.remove", { name: actor.name })} onRemove={() => f.set("actor", "")} /> : null;
   const idError = (value: string) => (value.trim() !== "" && !UUID.test(value.trim()) ? t("audit.id.invalid") : undefined);
 
   return (
@@ -314,7 +326,7 @@ export function AuditPage() {
         }
       />
       <FilterBar
-        search={{ label: t("audit.search"), value: searchId, onChange: setSearchId, placeholder: t("audit.search"), error: idError(searchId), validate: idError, tagValue: (v) => (UUID.test(v) ? v.slice(0, 8) : v), maxLength: 36 }}
+        search={{ label: t("audit.search"), value: f.values.id, onChange: (v) => f.set("id", v), bind: f.bind("id"), placeholder: t("audit.search"), error: f.invalid("id") ? t("audit.id.invalid") : undefined, validate: idError, tagValue: (v) => (UUID.test(v) ? v.slice(0, 8) : v), maxLength: 36 }}
         filters={filterList}
         onClear={clearAll}
         tags={actorTag}
@@ -323,15 +335,14 @@ export function AuditPage() {
       />
       {range === "custom" ? (
         <div className="flex flex-wrap items-end gap-3">
-          <TextField label={t("audit.from")} type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <TextField label={t("audit.to")} type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
+          <TextField label={t("audit.from")} type="datetime-local" value={toLocal(f.applied.from)} onChange={(e) => f.set("from", toIso(e.target.value) ?? "")} />
+          <TextField label={t("audit.to")} type="datetime-local" value={toLocal(f.applied.to)} onChange={(e) => f.set("to", toIso(e.target.value) ?? "")} />
         </div>
       ) : null}
       <p className="m-0 text-xs text-(--color-fg-muted)">{exportIgnores ? t("audit.export.partial") : t("audit.export.scope")}</p>
 
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={filtered ? t("common.noMatches") : t("audit.empty")}
@@ -345,14 +356,13 @@ export function AuditPage() {
           />
         }
       >
-        {() => (
-          <>
-            {wide ? (
-              <Table caption={t("nav.audit")} columns={columns} rows={list.items} rowKey={(e) => e.id} />
+        {(items) =>
+          wide ? (
+              <Table caption={t("nav.audit")} columns={columns} rows={items} rowKey={(e) => e.id} />
             ) : (
               <LogList
                 caption={t("nav.audit")}
-                rows={list.items}
+                rows={items}
                 rowKey={(e) => e.id}
                 render={(e) => (
                   <LogRow
@@ -369,11 +379,9 @@ export function AuditPage() {
                   />
                 )}
               />
-            )}
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
-          </>
-        )}
-      </QueryState>
+            )
+        }
+      </ListState>
       <Details entry={open} onClose={() => setOpen(null)} onRequest={showRequest} />
     </div>
   );

@@ -119,7 +119,8 @@ describe("audit log", () => {
     await ue.selectOptions(screen.getByLabelText("Action"), "user.disable");
     await ue.selectOptions(screen.getByLabelText("Kind of object"), "user");
     await ue.type(screen.getByLabelText("Object or request ID"), "not-an-id");
-    expect(screen.getByText("An ID looks like 0193a000-0000-7000-8000-000000000001.")).toBeInTheDocument();
+    // Said once typing pauses (docs/plan/M3n-plan.md 2.1).
+    expect(await screen.findByText("An ID looks like 0193a000-0000-7000-8000-000000000001.")).toBeInTheDocument();
     // An ID that is not one is left out of the request.
     await new Promise((r) => setTimeout(r, 400));
     expect(asked.some((q) => "object_or_request_id" in q)).toBe(false);

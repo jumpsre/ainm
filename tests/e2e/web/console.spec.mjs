@@ -565,6 +565,63 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   // The screenshots reload the page, which drops the search; without them it is still in force.
   if (await page.getByRole("button", { name: "Clear filters" }).first().isVisible()) await page.getByRole("button", { name: "Clear filters" }).first().click();
 
+  // ---- Filters kept in the address (M3n): a reload and "back" keep them, the menu starts afresh.
+  if (phone) {
+    await page.locator('main button[aria-haspopup="dialog"]').click();
+    await dialog("Filters").getByRole("group", { name: "Result" }).getByText("Success", { exact: true }).click();
+    await dialog("Filters").getByLabel("Who", { exact: true }).selectOption({ label: account.username });
+    await dialog("Filters").getByRole("button", { name: "Show results" }).click();
+    await expect(dialog("Filters")).toBeHidden();
+  } else {
+    await page.getByLabel("Result", { exact: true }).selectOption("success");
+    await page.getByLabel("Who", { exact: true }).selectOption({ label: account.username });
+  }
+  await expect(page).toHaveURL(/\/audit\?actor=[0-9a-f-]{36}&result=success$/);
+  const filteredAt = page.url();
+  const stillFiltered = async (where) => {
+    await expect(page, where).toHaveURL(filteredAt);
+    if (phone) {
+      await expect(page.getByRole("button", { name: "Remove the filter Result: Success" }), where).toBeVisible();
+      await expect(page.getByRole("button", { name: `Remove the filter Who: ${account.username}` }), where).toBeVisible();
+    } else {
+      await expect(page.getByLabel("Result", { exact: true }), where).toHaveValue("success");
+      await expect(page.getByLabel("Who", { exact: true }).locator("option:checked"), where).toHaveText(account.username);
+    }
+    await expect(auditRows().first(), where).toBeVisible();
+  };
+  await page.reload();
+  await stillFiltered("after a reload");
+  await open("IP pool");
+  await page.goBack();
+  await stillFiltered("after going back");
+  await scan(page, "audit log, filters from the address");
+  await open("Audit log");
+  await expect(page).toHaveURL(/\/audit$/);
+  if (!phone) await expect(page.getByLabel("Result", { exact: true })).toHaveValue("");
+  else await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeVisible();
+
+  // Typed one key at a time, an ID is not called wrong before typing pauses, and the list is never asked for without it.
+  if (!phone) {
+    const asked = [];
+    const record = (request) => {
+      if (request.url().includes("/admin/v1/audit-logs?")) asked.push(new URL(request.url()).searchParams);
+    };
+    page.on("request", record);
+    const box = page.getByRole("searchbox", { name: "Object or request ID" });
+    await box.pressSequentially(reclaimEntry.request_id.slice(0, 20), { delay: 40 });
+    await expect(page.getByText("An ID looks like")).toHaveCount(0);
+    await box.pressSequentially(reclaimEntry.request_id.slice(20), { delay: 40 });
+    await expect(auditRows()).toHaveCount(ofRequest.length);
+    // One character less: the error once typing pauses, the request's entries still listed.
+    await box.press("Backspace");
+    await expect(page.getByText("An ID looks like")).toBeVisible();
+    await expect(auditRows()).toHaveCount(ofRequest.length);
+    page.off("request", record);
+    expect(asked.length, "the list was asked for once the ID was whole").toBeGreaterThan(0);
+    expect(asked.every((q) => q.get("object_or_request_id") === reclaimEntry.request_id), "never without the ID typed").toBe(true);
+    await page.getByRole("button", { name: "Clear filters" }).first().click();
+  }
+
   // ---- Who held the reclaimed IP: a record's details, on the right as well (M3m).
   await open("IP pool");
   await page.getByLabel("Search").fill(ip);

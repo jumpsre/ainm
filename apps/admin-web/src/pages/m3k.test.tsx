@@ -63,7 +63,8 @@ describe("the audit log on a phone (2.1–2.3)", () => {
     const last = asked[asked.length - 1]!;
     expect(new Date(last.from!).getHours()).toBe(0);
     expect(asked.some((q) => "object_or_request_id" in q)).toBe(false);
-    expect(screen.getByRole("alert")).toHaveTextContent("An ID looks like");
+    // Said once typing pauses (docs/plan/M3n-plan.md 2.1).
+    expect(await screen.findByRole("alert")).toHaveTextContent("An ID looks like");
     // The time is shown on the page; the others as tags. The count says all three in force: time, result and the object ID.
     expect(screen.getByLabelText("Time")).toHaveValue("today");
     expect(screen.getByRole("button", { name: "Filters (3)" })).toBeInTheDocument();

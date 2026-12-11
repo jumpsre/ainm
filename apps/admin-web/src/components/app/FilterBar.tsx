@@ -1,10 +1,17 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type CompositionEvent, type FocusEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { Icon } from "../../layout/icons";
 import { useWide } from "../../lib/useMediaQuery";
 import { Button, Dialog, SelectField, TextField, cn } from "../ui";
 
 export type FilterOption = { value: string; label: string; group?: string };
+
+/** Ties a text box to its filter (`useListFilters().bind`): leaving it, and an input method composing in it. */
+export type InputBind = {
+  onBlur?: (e: FocusEvent<HTMLInputElement>) => void;
+  onCompositionStart?: () => void;
+  onCompositionEnd?: (e: CompositionEvent<HTMLInputElement>) => void;
+};
 
 /**
  * One filter of a list: a drop-down, or with `text` a short text box (such as
@@ -17,6 +24,7 @@ export type Filter = {
   onChange: (value: string) => void;
   options?: FilterOption[];
   text?: { placeholder: string; maxLength: number };
+  bind?: InputBind;
   initial?: string;
   /**
    * How the phone's panel shows the options: a drop-down by default, a row
@@ -90,6 +98,7 @@ export function FilterSelect({ filter }: { filter: Filter }) {
           placeholder={filter.text.placeholder}
           maxLength={filter.text.maxLength}
           onChange={(e) => filter.onChange(e.target.value)}
+          {...filter.bind}
           className={cn(
             "min-h-11 w-12 min-w-0 flex-1 border-0 bg-transparent text-sm outline-none placeholder:text-(--color-fg-muted)",
             active
@@ -136,6 +145,7 @@ export type Search = {
   /** How the value reads in its tag on a phone, such as the start of a long ID. */
   tagValue?: (value: string) => string;
   maxLength?: number;
+  bind?: InputBind;
 };
 
 /** The search box of a list: an icon instead of a visible label; up to 280px wide, narrower when the row needs the room, or the whole row on a phone. */
@@ -154,6 +164,7 @@ export function SearchBox({ search, wide }: { search: Search; wide: boolean }) {
           placeholder={search.placeholder}
           maxLength={search.maxLength ?? 100}
           onChange={(e) => search.onChange(e.target.value)}
+          {...search.bind}
           aria-invalid={search.error ? true : undefined}
           aria-describedby={search.error ? errorId : undefined}
           className="min-h-11 w-full rounded-sm border border-(--color-border) bg-(--color-surface) pr-3 pl-8 text-sm text-(--color-fg) placeholder:text-(--color-fg-muted) aria-invalid:border-(--color-danger)"

@@ -61,6 +61,13 @@ body {
 .drawer-from-left { animation: drawer-from-left 200ms ease-out; }
 .drawer-from-right { animation: drawer-from-right 200ms ease-out; }
 
+/* The bar above a list while its next page or filters load (docs/plan/M3n-plan.md 2.2). */
+@keyframes list-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+.list-progress { animation: list-progress 1s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
