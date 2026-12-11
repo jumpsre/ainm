@@ -52,6 +52,16 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
   };
   const dialog = (name) => page.getByRole("dialog", { name });
+  // A drawer against its side of the screen, once it has slid in: the details of a record on the right,
+  // 480px wide or the whole width of a phone; the phone's menu on the left (docs/plan/M3m-plan.md 2).
+  const against = async (drawer, side) => {
+    const width = page.viewportSize().width;
+    await expect.poll(async () => {
+      const box = await drawer.boundingBox();
+      return side === "left" ? Math.round(box.x) : Math.round(width - box.x - box.width);
+    }, { message: `the drawer is against the ${side} edge` }).toBe(0);
+    if (side === "right") expect(Math.round((await drawer.boundingBox()).width), "the details drawer's width").toBe(phone ? width : 480);
+  };
   // A record's action (10-ui-ux 4.2.1, 4.5): a button in the row or card, or else in its More menu.
   // On a phone, a table row shows no action of its own, only its Actions menu; a card (M3i) shows
   // its actions as a wide row does.
@@ -207,6 +217,7 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
     await page.getByRole("button", { name: "Menu" }).click();
     const drawer = page.getByRole("dialog");
     await expect(drawer.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Operations console" })).toHaveAttribute("aria-current", "page");
+    await against(drawer, "left");
     await shoot(page, layout, "drawer");
     await scan(page, "navigation drawer");
     await page.keyboard.press("Escape");
@@ -537,6 +548,9 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(auditRows()).toHaveCount(ofAllocation.length);
   await (phone ? page.getByRole("button", { name: /^Details:\s?Reclaim an IP/ }) : page.getByRole("button", { name: "Details of Reclaim an IP" })).first().click();
   await expect(dialog("Details")).toContainText(reclaimEntry.request_id);
+  await against(dialog("Details"), "right");
+  await scan(page, "audit details");
+  await shoot(page, layout, "audit-details");
   await dialog("Details").getByRole("button", { name: "Show every entry of this request" }).click();
   await expect(dialog("Details")).toBeHidden();
   await expect(auditRows()).toHaveCount(ofRequest.length);
@@ -550,6 +564,18 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   });
   // The screenshots reload the page, which drops the search; without them it is still in force.
   if (await page.getByRole("button", { name: "Clear filters" }).first().isVisible()) await page.getByRole("button", { name: "Clear filters" }).first().click();
+
+  // ---- Who held the reclaimed IP: a record's details, on the right as well (M3m).
+  await open("IP pool");
+  await page.getByLabel("Search").fill(ip);
+  await act(`History of ${ip}`, ip);
+  const history = dialog(`Who held ${ip}`);
+  await expect(history).toContainText(names.user);
+  await against(history, "right");
+  await scan(page, "IP history");
+  await shoot(page, layout, "ip-history");
+  await history.getByRole("button", { name: "Close" }).click();
+  await expect(history).toBeHidden();
 
   // ---- 3x-ui: ops create an inbound and a client in the panel; the admin registers the panel.
   const synced = { panel: `web-panel-${layout}`, inbound: `web-inbound-${layout}`, ip: `192.0.2.${n}5` };

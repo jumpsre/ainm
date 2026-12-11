@@ -11,11 +11,12 @@ type DialogProps = {
   children: ReactNode;
   footer?: ReactNode;
   /**
-   * "left": a drawer that slides in from the side. "bottom": a panel along
-   * the bottom of a phone's screen, such as its filters. Otherwise the
-   * dialog sits in the middle.
+   * "left" or "right": a drawer that slides in from that side; on the left
+   * the phone's menu, on the right the details of one record. "bottom": a
+   * panel along the bottom of a phone's screen, such as its filters.
+   * Otherwise the dialog sits in the middle.
    */
-  side?: "left" | "bottom";
+  side?: "left" | "right" | "bottom";
   /**
    * For a drawer: the content fills the height below the title, without
    * padding, and decides itself what scrolls. Otherwise the content scrolls.
@@ -63,6 +64,7 @@ export function Dialog({ open, title, onClose, children, footer, side, fill, lea
   }, [open]);
 
   if (!open) return null;
+  const drawer = side === "left" || side === "right";
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -91,7 +93,7 @@ export function Dialog({ open, title, onClose, children, footer, side, fill, lea
   return (
     <div
       data-testid="dialog-veil"
-      className={cn("fixed inset-0 z-50 flex bg-(--scrim)", side === "left" ? "justify-start" : side === "bottom" ? "items-end" : "items-center justify-center p-4")}
+      className={cn("fixed inset-0 z-50 flex bg-(--scrim)", side === "left" ? "justify-start" : side === "right" ? "justify-end" : side === "bottom" ? "items-end" : "items-center justify-center p-4")}
       onMouseDown={(e) => {
         if (dismissible && e.target === e.currentTarget) close.current();
       }}
@@ -101,18 +103,21 @@ export function Dialog({ open, title, onClose, children, footer, side, fill, lea
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        data-side={side ?? "center"}
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className={cn(
           "flex max-h-full flex-col bg-(--color-surface) text-(--color-fg) outline-none",
           side === "left"
-            ? "h-full w-72 max-w-full"
-            : side === "bottom"
+            ? "drawer-from-left h-full w-72 max-w-full"
+            : side === "right"
+              ? "drawer-from-right h-full w-120 max-w-full border-l border-(--color-border)"
+              : side === "bottom"
               ? "w-full gap-4 overflow-y-auto rounded-t-lg border-t border-(--color-border) p-4"
               : "w-full max-w-lg gap-4 overflow-y-auto rounded-lg border border-(--color-border) p-6",
         )}
       >
-        {side === "left" ? (
+        {drawer ? (
           <>
             <div className="flex items-center gap-3 border-b border-(--color-border) px-4 py-3">
               {leading}
@@ -153,8 +158,9 @@ function CloseButton({ label, onClick, className }: { label: string; onClick: ()
   );
 }
 
-export function Drawer(props: Omit<DialogProps, "side" | "footer">) {
-  return <Dialog {...props} side="left" />;
+/** A drawer: on the right by default, for the details of one record; on the left for the phone's menu (docs/design/10-ui-ux.md 4.2.4). */
+export function Drawer({ side = "right", ...props }: Omit<DialogProps, "side" | "footer"> & { side?: "left" | "right" }) {
+  return <Dialog {...props} side={side} />;
 }
 
 type ConfirmProps = {

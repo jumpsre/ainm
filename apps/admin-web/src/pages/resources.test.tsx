@@ -206,6 +206,8 @@ describe("IP pool", () => {
     await screen.findByRole("table", { name: "IP pool" });
     await ue.click(await rowAction(ue, "History of 203.0.113.11"));
     const drawer = screen.getByRole("dialog", { name: "Who held 203.0.113.11" });
+    // The details of one record open on the right (docs/plan/M3m-plan.md 2).
+    expect(drawer).toHaveAttribute("data-side", "right");
     expect(await within(drawer).findByText("bob")).toBeInTheDocument();
     expect(within(drawer).getByText("Reason: left")).toBeInTheDocument();
     expect(within(drawer).getByText("In effect")).toBeInTheDocument();

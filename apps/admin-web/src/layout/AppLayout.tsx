@@ -270,7 +270,7 @@ export function AppLayout({ pages, children }: { pages: PageEntry[]; children: R
         </main>
       </div>
 
-      <Drawer fill open={drawer} title={t("app.name")} subtitle={t("app.subtitle")} leading={<Logo />} onClose={() => setDrawer(false)}>
+      <Drawer side="left" fill open={drawer} title={t("app.name")} subtitle={t("app.subtitle")} leading={<Logo />} onClose={() => setDrawer(false)}>
         <Sidebar pages={pages} touch onNavigate={() => setDrawer(false)} />
       </Drawer>
     </div>

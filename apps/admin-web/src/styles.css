@@ -51,6 +51,16 @@ body {
   outline-offset: 2px;
 }
 
+/* A drawer slides in from its side (docs/design/10-ui-ux.md 4.2.4). */
+@keyframes drawer-from-left {
+  from { transform: translateX(-100%); }
+}
+@keyframes drawer-from-right {
+  from { transform: translateX(100%); }
+}
+.drawer-from-left { animation: drawer-from-left 200ms ease-out; }
+.drawer-from-right { animation: drawer-from-right 200ms ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -83,6 +83,9 @@ describe("navigation", () => {
     renderAt("/", ["user:read"]);
     await user.click(await screen.findByRole("button", { name: "Menu" }));
     const drawer = screen.getByRole("dialog", { name: "AI Network Manager" });
+    // The menu stays on the left; details open on the right (docs/plan/M3m-plan.md 2).
+    expect(drawer).toHaveAttribute("data-side", "left");
+    expect(drawer).toHaveClass("drawer-from-left");
     await user.click(within(drawer).getByRole("link", { name: "Users" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByText("users page")).toBeInTheDocument();
