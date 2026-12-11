@@ -112,10 +112,7 @@
     "require.md",
     "docs/plan/M3j-plan.md",
     "docs/plan/M3k-plan.md",
-    "docs/plan/M3l-plan.md",
-    "deploy/compose/README.md",
-    "deploy/compose/compose.yaml",
-    "deploy/compose/Caddyfile"
+    "docs/plan/M3l-plan.md"
   ],
   "tasks": [
     {
