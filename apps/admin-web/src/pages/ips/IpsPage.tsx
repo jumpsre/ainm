@@ -5,16 +5,17 @@ import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { FormDialog } from "../../components/app/FormDialog";
 import { PageHeader } from "../../components/app/PageHeader";
+import { ListState } from "../../components/app/ListState";
 import { QueryState } from "../../components/app/QueryState";
 import { CardList, ListCard } from "../../components/app/CardList";
 import { FilterBar } from "../../components/app/FilterBar";
 import { RowActions, type RowAction } from "../../components/app/RowActions";
-import { Button, ConfirmDialog, Drawer, EmptyState, Pagination, SelectField, Table, TextField, type Column } from "../../components/ui";
+import { Button, ConfirmDialog, Drawer, EmptyState, SelectField, Table, TextField, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { useIdempotent } from "../../lib/useIdempotencyKey";
 import { useWide } from "../../lib/useMediaQuery";
 import { useNodes } from "../../lib/useNodes";
@@ -99,6 +100,15 @@ function History({ ip, onClose }: { ip: Ip | null; onClose: () => void }) {
   );
 }
 
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  q: { kind: "text" },
+  status: { kind: "choice", options: IP_STATUSES },
+  // Two letters, applied once typing pauses, like any text (docs/plan/M3n-plan.md 1, P8).
+  country: { kind: "text", valid: (v: string) => /^[A-Za-z]{2}$/.test(v) },
+  node: { kind: "id" },
+} satisfies Record<string, FilterSpec>;
+
 /** The pool of egress IPs that can be allocated to users. */
 export function IpsPage() {
   const t = useT();
@@ -109,19 +119,17 @@ export function IpsPage() {
   const { run, busy } = useAction();
   const nodesQuery = useNodes(useCan("node:read"));
   const nodes = nodesQuery.data ?? [];
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [country, setCountry] = useState("");
-  const [nodeId, setNodeId] = useState("");
+  const f = useListFilters(FILTERS);
+  const { status, node: nodeId } = f.applied;
   const [adding, setAdding] = useState(false);
   const idempotent = useIdempotent(adding);
   const [editing, setEditing] = useState<Ip | null>(null);
   const [changing, setChanging] = useState<Ip | null>(null);
   const [removing, setRemoving] = useState<Ip | null>(null);
   const [history, setHistory] = useState<Ip | null>(null);
-  const search = useDebounced(q.trim());
-  const countryFilter = /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : "";
-  const list = useCursorList<Ip>("/ips", { q: search, status, country: countryFilter, node_id: nodeId });
+  const search = f.applied.q;
+  const countryFilter = f.applied.country.toUpperCase();
+  const list = useCursorList<Ip>("/ips", { q: search, status, country: countryFilter, node_id: nodeId }, 20, { remember: true });
   const filtered = Boolean(search || status || countryFilter || nodeId);
   const refresh = () => queryClient.invalidateQueries();
 
@@ -131,12 +139,7 @@ export function IpsPage() {
     { label: t("ips.history"), name: t("ips.history.of", { address: ip.address }), onSelect: () => setHistory(ip) },
     { label: t("common.delete"), name: t("ips.delete.of", { address: ip.address }), danger: true, disabledReason: guard, onSelect: () => setRemoving(ip) },
   ];
-  const clear = () => {
-    setQ("");
-    setStatus("");
-    setCountry("");
-    setNodeId("");
-  };
+  const clear = f.clear;
 
   const columns: Array<Column<Ip>> = [
     {
@@ -194,18 +197,17 @@ export function IpsPage() {
         }
       />
       <FilterBar
-        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("ips.search.placeholder") }}
+        search={{ label: t("common.search"), value: f.values.q, onChange: (v) => f.set("q", v), bind: f.bind("q"), placeholder: t("ips.search.placeholder") }}
         filters={[
-          { key: "status", label: t("common.status"), value: status, onChange: setStatus, options: [{ value: "", label: t("common.all") }, ...IP_STATUSES.map((s) => ({ value: s, label: t(`ip.status.${s}` as MessageKey) }))] },
-          { key: "country", label: t("ips.country"), value: country, onChange: setCountry, text: { placeholder: t("ips.country.placeholder"), maxLength: 2 } },
-          ...(nodes.length > 0 ? [{ key: "node", label: t("ips.node"), value: nodeId, onChange: setNodeId, options: [{ value: "", label: t("common.all") }, ...nodes.map((n) => ({ value: n.id, label: n.name }))] }] : []),
+          { key: "status", label: t("common.status"), value: status, onChange: (v) => f.set("status", v), options: [{ value: "", label: t("common.all") }, ...IP_STATUSES.map((s) => ({ value: s, label: t(`ip.status.${s}` as MessageKey) }))] },
+          { key: "country", label: t("ips.country"), value: f.values.country, onChange: (v) => f.set("country", v), bind: f.bind("country"), width: "sm" as const, text: { placeholder: t("ips.country.placeholder"), maxLength: 2 } },
+          ...(nodes.length > 0 ? [{ key: "node", label: t("ips.node"), value: nodeId, onChange: (v: string) => f.set("node", v), options: [{ value: "", label: t("common.all") }, ...nodes.map((n) => ({ value: n.id, label: n.name }))] }] : []),
         ]}
         onClear={clear}
       />
 
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={filtered ? t("common.noMatches") : t("ips.empty.title")}
@@ -256,10 +258,9 @@ export function IpsPage() {
                 )}
               />
             )}
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
-      </QueryState>
+      </ListState>
 
       <IpFormDialog
         open={adding}

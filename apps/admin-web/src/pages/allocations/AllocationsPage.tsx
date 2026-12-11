@@ -1,16 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api, type Schemas } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { useCan } from "../../auth/store";
 import { ReasonDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
-import { QueryState } from "../../components/app/QueryState";
+import { ListState } from "../../components/app/ListState";
 import { CardList, ListCard } from "../../components/app/CardList";
 import { FilterBar } from "../../components/app/FilterBar";
 import { RowActions, type RowAction } from "../../components/app/RowActions";
-import { Badge, Button, Callout, ConfirmDialog, Dialog, EmptyState, Pagination, Table, cn, useToastStore, type Column } from "../../components/ui";
+import { Badge, Button, Callout, ConfirmDialog, Dialog, EmptyState, Table, cn, useToastStore, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDate } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
@@ -18,13 +18,20 @@ import { useWide } from "../../lib/useMediaQuery";
 import { useNodes } from "../../lib/useNodes";
 import { syncSummary } from "../panels/PanelsPage";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { AllocationStatusBadge } from "../users/shared";
 import { AllocateWizard } from "./AllocateWizard";
 import { ReplaceDialog } from "./ReplaceDialog";
 
 type Allocation = Schemas["Allocation"];
 const STATUSES: Array<Allocation["status"]> = ["active", "revoking", "revoked", "expired"];
+
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  q: { kind: "text" },
+  // A link (from the console) can open the list filtered: /allocations?status=revoking.
+  status: { kind: "choice", options: STATUSES },
+} satisfies Record<string, FilterSpec>;
 
 /** Which user holds which IP, and reclaiming them. */
 export function AllocationsPage() {
@@ -43,12 +50,9 @@ export function AllocationsPage() {
   // Without the nodes and panels it is not known whether a credential's panel still synchronises.
   const panelsUnknown = nodesQuery.isError || panelsQuery.isError;
   const [syncing, setSyncing] = useState(false);
-  const [q, setQ] = useState("");
-  // The status filter lives in the address, so a link (from the console) can open the list filtered.
-  const [params, setParams] = useSearchParams();
-  const asked = params.get("status") ?? "";
-  const status = (STATUSES as string[]).includes(asked) ? asked : "";
-  const setStatus = (next: string) => setParams(next ? { status: next } : {}, { replace: true });
+  const f = useListFilters(FILTERS);
+  const status = f.applied.status;
+  const setStatus = (next: string) => f.set("status", next);
   const [allocating, setAllocating] = useState(false);
   const [revoking, setRevoking] = useState<Allocation | null>(null);
   /** An allocation that was just reclaimed: what is left to do is spelled out once. */
@@ -56,13 +60,10 @@ export function AllocationsPage() {
   const [confirming, setConfirming] = useState<Allocation | null>(null);
   const [replacing, setReplacing] = useState<Allocation | null>(null);
   const [replaced, setReplaced] = useState<{ created: Allocation; old: Allocation } | null>(null);
-  const search = useDebounced(q.trim());
-  const list = useCursorList<Allocation>("/allocations", { q: search, status });
+  const search = f.applied.q;
+  const list = useCursorList<Allocation>("/allocations", { q: search, status }, 20, { remember: true });
   const wide = useWide();
-  const clear = () => {
-    setQ("");
-    setStatus("");
-  };
+  const clear = f.clear;
   const filtered = Boolean(search || status);
   // Asked for on its own: the list below shows one page of one filter.
   const waitingQuery = useQuery({
@@ -192,7 +193,7 @@ export function AllocationsPage() {
         }
       />
       <FilterBar
-        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("allocations.search.placeholder") }}
+        search={{ label: t("common.search"), value: f.values.q, onChange: (v) => f.set("q", v), bind: f.bind("q"), placeholder: t("allocations.search.placeholder") }}
         filters={[{ key: "status", label: t("common.status"), value: status, onChange: setStatus, options: [{ value: "", label: t("common.all") }, ...STATUSES.map((s) => ({ value: s, label: t(`allocations.status.${s}` as MessageKey) }))] }]}
         onClear={clear}
       />
@@ -207,9 +208,8 @@ export function AllocationsPage() {
         </Callout>
       ) : null}
 
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={filtered ? t("common.noMatches") : t("allocations.empty.title")}
@@ -261,10 +261,9 @@ export function AllocationsPage() {
                 }}
               />
             )}
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
-      </QueryState>
+      </ListState>
 
       <AllocateWizard
         open={allocating}

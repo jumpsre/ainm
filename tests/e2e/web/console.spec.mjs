@@ -350,6 +350,14 @@ test("first sign-in, resources, allocation, reclaim and release, by hand and thr
   await expect(page.getByText(shown)).toHaveCount(0);
   await expect(page.getByRole("link", { name: names.user })).toBeVisible();
   await scan(page, "users");
+  // Filtered, then a user opened: "back" finds the list filtered as it was (M3n).
+  await page.getByRole("searchbox", { name: "Search" }).fill(names.user);
+  await expect(page).toHaveURL(new RegExp(`/users\\?q=${names.user}$`));
+  await page.getByRole("link", { name: names.user }).click();
+  await expect(page.getByRole("heading", { name: names.user, level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/users\\?q=${names.user}$`));
+  await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue(names.user);
   await page.getByRole("link", { name: names.user }).click();
   await expect(page.getByRole("heading", { name: names.user, level: 1 })).toBeVisible();
   // The breadcrumb ends with the user, under a link to the list (on a phone, the user alone).

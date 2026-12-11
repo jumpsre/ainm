@@ -5,17 +5,17 @@ import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { FilterBar } from "../../components/app/FilterBar";
 import { PageHeader } from "../../components/app/PageHeader";
-import { QueryState } from "../../components/app/QueryState";
+import { ListState } from "../../components/app/ListState";
 import { RowActions, SyncedNote } from "../../components/app/RowActions";
 import { useReauth } from "../../components/app/Reauth";
-import { Badge, Button, ConfirmDialog, EmptyState, Pagination, SECRET_VISIBLE_MS, SecretField, Table, type Column } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, SECRET_VISIBLE_MS, SecretField, Table, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { Cancelled } from "../../lib/cancelled";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { credentialUpstreamTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { useNodes } from "../../lib/useNodes";
 import { CredentialFormDialog } from "./CredentialForm";
 
@@ -38,6 +38,13 @@ function Upstream({ credential: c }: { credential: Credential }) {
   );
 }
 
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  q: { kind: "text" },
+  node: { kind: "id" },
+  allocated: { kind: "choice", options: ["yes", "no"] },
+} satisfies Record<string, FilterSpec>;
+
 /** The accounts on the proxy servers that can be given to users. */
 export function CredentialsPage() {
   const t = useT();
@@ -48,23 +55,18 @@ export function CredentialsPage() {
   const { withReauth, dialog: reauthDialog } = useReauth();
   const nodesQuery = useNodes(useCan("node:read"));
   const nodes = nodesQuery.data ?? [];
-  const [q, setQ] = useState("");
-  const [nodeId, setNodeId] = useState("");
-  const [allocated, setAllocated] = useState("");
+  const f = useListFilters(FILTERS);
+  const { node: nodeId, allocated } = f.applied;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Credential | null>(null);
   const [removing, setRemoving] = useState<Credential | null>(null);
   /** A secret the admin asked to see, waiting for them to accept that this is recorded. */
   const [revealing, setRevealing] = useState<{ credential: Credential; resolve: (secret: string) => void; reject: (reason: unknown) => void } | null>(null);
-  const search = useDebounced(q.trim());
-  const list = useCursorList<Credential>("/credentials", { q: search, node_id: nodeId, allocated: allocated === "" ? undefined : allocated === "yes" });
+  const search = f.applied.q;
+  const list = useCursorList<Credential>("/credentials", { q: search, node_id: nodeId, allocated: allocated === "" ? undefined : allocated === "yes" }, 20, { remember: true });
   const filtered = Boolean(search || nodeId || allocated);
   const refresh = () => queryClient.invalidateQueries();
-  const clear = () => {
-    setQ("");
-    setNodeId("");
-    setAllocated("");
-  };
+  const clear = f.clear;
 
   const columns: Array<Column<Credential>> = [
     {
@@ -142,14 +144,14 @@ export function CredentialsPage() {
         }
       />
       <FilterBar
-        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("credentials.search.placeholder") }}
+        search={{ label: t("common.search"), value: f.values.q, onChange: (v) => f.set("q", v), bind: f.bind("q"), placeholder: t("credentials.search.placeholder") }}
         filters={[
-          ...(nodes.length > 0 ? [{ key: "node", label: t("allocations.node"), value: nodeId, onChange: setNodeId, options: [{ value: "", label: t("common.all") }, ...nodes.map((n) => ({ value: n.id, label: n.name }))] }] : []),
+          ...(nodes.length > 0 ? [{ key: "node", label: t("allocations.node"), value: nodeId, onChange: (v: string) => f.set("node", v), options: [{ value: "", label: t("common.all") }, ...nodes.map((n) => ({ value: n.id, label: n.name }))] }] : []),
           {
             key: "allocated",
             label: t("credentials.allocated"),
             value: allocated,
-            onChange: setAllocated,
+            onChange: (v) => f.set("allocated", v),
             options: [
               { value: "", label: t("common.all") },
               { value: "yes", label: t("common.yes") },
@@ -160,9 +162,8 @@ export function CredentialsPage() {
         onClear={clear}
       />
 
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={filtered ? t("common.noMatches") : t("credentials.empty.title")}
@@ -184,10 +185,9 @@ export function CredentialsPage() {
         {() => (
           <>
             <Table caption={t("nav.credentials")} columns={columns} rows={list.items} rowKey={(c) => c.id} />
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
-      </QueryState>
+      </ListState>
 
       <CredentialFormDialog
         open={adding}

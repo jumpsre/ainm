@@ -3,21 +3,27 @@ import { Link } from "react-router-dom";
 import { api, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { PageHeader } from "../../components/app/PageHeader";
-import { QueryState } from "../../components/app/QueryState";
+import { ListState } from "../../components/app/ListState";
 import { CardList, ListCard } from "../../components/app/CardList";
 import { FilterBar } from "../../components/app/FilterBar";
 import { RowActions, type RowAction } from "../../components/app/RowActions";
-import { Button, ConfirmDialog, EmptyState, Pagination, Table, cn, type Column } from "../../components/ui";
+import { Button, ConfirmDialog, EmptyState, Table, cn, type Column } from "../../components/ui";
 import { useLang, useT, type MessageKey } from "../../i18n";
 import { formatDateTime, systemName } from "../../lib/format";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { useWide } from "../../lib/useMediaQuery";
 import { DeviceStatusBadge } from "../users/shared";
 
 type Device = Schemas["Device"];
 type Op = "disable" | "enable" | "unbind";
+
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  q: { kind: "text" },
+  status: { kind: "choice", options: ["active", "disabled", "unbound"] },
+} satisfies Record<string, FilterSpec>;
 
 /** Every device a user signed in from. */
 export function DevicesPage() {
@@ -26,11 +32,11 @@ export function DevicesPage() {
   const wide = useWide();
   const guard = useWriteGuard(useCan("device:write"));
   const { run, busy } = useAction();
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  const f = useListFilters(FILTERS);
+  const status = f.applied.status;
   const [pending, setPending] = useState<{ op: Op; device: Device } | null>(null);
-  const search = useDebounced(q.trim());
-  const list = useCursorList<Device>("/devices", { q: search, status });
+  const search = f.applied.q;
+  const list = useCursorList<Device>("/devices", { q: search, status }, 20, { remember: true });
 
   // In a line of text (a card on a phone) a link is underlined, not told apart by its color alone.
   const userLink = (d: Device, inText = false) => (
@@ -75,22 +81,19 @@ export function DevicesPage() {
     },
   ];
 
-  const clear = () => {
-    setQ("");
-    setStatus("");
-  };
+  const clear = f.clear;
   const name = pending ? pending.device.name || pending.device.username : "";
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("nav.devices")} />
       <FilterBar
-        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("devices.search.placeholder") }}
+        search={{ label: t("common.search"), value: f.values.q, onChange: (v) => f.set("q", v), bind: f.bind("q"), placeholder: t("devices.search.placeholder") }}
         filters={[
           {
             key: "status",
             label: t("common.status"),
             value: status,
-            onChange: setStatus,
+            onChange: (v) => f.set("status", v),
             options: [
               { value: "", label: t("common.all") },
               { value: "active", label: t("devices.status.active") },
@@ -101,9 +104,8 @@ export function DevicesPage() {
         ]}
         onClear={clear}
       />
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={search || status ? t("common.noMatches") : t("devices.empty.title")}
@@ -142,10 +144,9 @@ export function DevicesPage() {
                 )}
               />
             )}
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
-      </QueryState>
+      </ListState>
       <ConfirmDialog
         open={pending !== null}
         title={pending ? t(`devices.${pending.op}.title` as MessageKey, { name }) : ""}

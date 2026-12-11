@@ -22,6 +22,13 @@ const page = <T,>(items: T[]) => ({ body: { items, next_cursor: null } });
 /** A list that honours the status filter, as the server does. */
 const byStatus = <T extends { status: string }>(items: () => T[]) => (_body: unknown, { url }: { url: URL }) => page(items().filter((i) => !url.searchParams.get("status") || i.status === url.searchParams.get("status")));
 const FORBIDDEN = "You don't have access to this page";
+/** The notices on the page, not the list's own line for a screen reader (docs/plan/M3n-plan.md 2.2). */
+const notices = () => screen.queryAllByRole("status").filter((e) => !e.classList.contains("sr-only"));
+const notice = () => {
+  const [only, ...more] = notices();
+  expect(more).toHaveLength(0);
+  return only!;
+};
 
 beforeEach(() => {
   useLangStore.setState({ choice: "en" });
@@ -732,7 +739,7 @@ describe("IP allocations", () => {
     await screen.findByRole("table", { name: "IP allocations" });
     expect(within(row("203.0.113.50")).getByText("In effect")).toBeInTheDocument();
     expect(within(row("203.0.113.51")).getByText("Waiting for upstream")).toBeInTheDocument();
-    const callout = screen.getByRole("status");
+    const callout = notice();
     expect(callout).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 1");
     expect(callout).toHaveTextContent("the credential was removed from the user's configuration, but it still works on the proxy server. Disable it there, then confirm here. Only then is the IP released.");
     // Each state has the actions that apply to it: the first in the row, the rest under More, reclaiming last.
@@ -748,7 +755,7 @@ describe("IP allocations", () => {
     fakeServer({ ...lists, "GET /allocations": byStatus(() => [active]) });
     renderPage(<AllocationsPage />, { session: admin, path: "/allocations" });
     await screen.findByRole("table", { name: "IP allocations" });
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(notices()).toHaveLength(0);
   });
 
   it("allocates through the wizard; when the IP was just taken it says so and asks to choose again", async () => {
@@ -895,7 +902,7 @@ describe("IP allocations", () => {
     await ue.selectOptions(screen.getByLabelText("Status"), "active");
     await waitFor(() => expect(screen.queryByText("203.0.113.51")).not.toBeInTheDocument());
     // The waiting one is filtered out of the list, and still counted.
-    expect(screen.getByRole("status")).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 1");
+    expect(notice()).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 1");
     await ue.click(screen.getByRole("button", { name: "Show them" }));
     expect(await screen.findByText("203.0.113.51")).toBeInTheDocument();
     expect(screen.getByLabelText("Status")).toHaveValue("revoking");
@@ -957,8 +964,8 @@ describe("IP allocations", () => {
     // The list says the same: the state, its meaning, and the one action left.
     expect(within(row("203.0.113.50")).getByText("Waiting for upstream")).toBeInTheDocument();
     expect(within(row("203.0.113.50")).getByRole("button", { name: "Confirm disabled: 203.0.113.50" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 2");
-    expect(screen.getByRole("status")).toHaveTextContent("Only then is the IP released.");
+    expect(notice()).toHaveTextContent("Reclaimed allocations waiting for the credential to be disabled upstream: 2");
+    expect(notice()).toHaveTextContent("Only then is the IP released.");
   });
 
   it("keeps the reclaim dialog open and says why when it fails", async () => {

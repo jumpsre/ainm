@@ -4,20 +4,26 @@ import { api, ApiError, type Schemas } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { OneTimeSecretDialog } from "../../components/app/dialogs";
 import { PageHeader } from "../../components/app/PageHeader";
-import { QueryState } from "../../components/app/QueryState";
+import { ListState } from "../../components/app/ListState";
 import { FilterBar } from "../../components/app/FilterBar";
-import { Button, EmptyState, Pagination, Table, useToastStore, type Column } from "../../components/ui";
+import { Button, EmptyState, Table, useToastStore, type Column } from "../../components/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLang, useT } from "../../i18n";
 import { formatBytes, formatDate, formatDateTime } from "../../lib/format";
 import { useWriteGuard } from "../../lib/useAction";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { useIdempotent } from "../../lib/useIdempotencyKey";
 import { UserStatusBadge } from "./shared";
 import { UserFormDialog } from "./UserForm";
 
 type User = Schemas["User"];
+
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  q: { kind: "text" },
+  status: { kind: "choice", options: ["active", "disabled"] },
+} satisfies Record<string, FilterSpec>;
 
 /** Everyone who can sign in to the desktop client. */
 export function UsersPage() {
@@ -28,14 +34,14 @@ export function UsersPage() {
   const showToast = useToastStore((s) => s.show);
   const canWrite = useCan("user:write");
   const guard = useWriteGuard(canWrite);
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  const f = useListFilters(FILTERS);
+  const status = f.applied.status;
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
   const idempotent = useIdempotent(creating);
-  const search = useDebounced(q.trim());
+  const search = f.applied.q;
 
-  const list = useCursorList<User>("/users", { q: search, status });
+  const list = useCursorList<User>("/users", { q: search, status }, 20, { remember: true });
 
   const columns: Array<Column<User>> = [
     {
@@ -57,10 +63,7 @@ export function UsersPage() {
     { key: "login", header: t("users.lastLogin"), kind: "datetime", cell: (u) => formatDateTime(lang, u.last_login_at), from: "lg" },
   ];
 
-  const clear = () => {
-    setQ("");
-    setStatus("");
-  };
+  const clear = f.clear;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -72,13 +75,13 @@ export function UsersPage() {
         }
       />
       <FilterBar
-        search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("users.search.placeholder") }}
+        search={{ label: t("common.search"), value: f.values.q, onChange: (v) => f.set("q", v), bind: f.bind("q"), placeholder: t("users.search.placeholder") }}
         filters={[
           {
             key: "status",
             label: t("common.status"),
             value: status,
-            onChange: setStatus,
+            onChange: (v) => f.set("status", v),
             options: [
               { value: "", label: t("common.all") },
               { value: "active", label: t("users.status.active") },
@@ -89,9 +92,8 @@ export function UsersPage() {
         onClear={clear}
       />
 
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={search || status ? t("common.noMatches") : t("users.empty.title")}
@@ -113,10 +115,9 @@ export function UsersPage() {
         {() => (
           <>
             <Table caption={t("nav.users")} columns={columns} rows={list.items} rowKey={(u) => u.id} />
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
-      </QueryState>
+      </ListState>
 
       <UserFormDialog
         open={creating}

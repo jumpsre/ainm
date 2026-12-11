@@ -4,14 +4,14 @@ import { api } from "../../api/client";
 import { useCan } from "../../auth/store";
 import { FilterBar } from "../../components/app/FilterBar";
 import { PageHeader } from "../../components/app/PageHeader";
-import { QueryState } from "../../components/app/QueryState";
+import { ListState } from "../../components/app/ListState";
 import { RowActions, SyncedNote } from "../../components/app/RowActions";
-import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, type Column } from "../../components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, Table, type Column } from "../../components/ui";
 import { useT, type MessageKey } from "../../i18n";
 import { useAction, useWriteGuard } from "../../lib/useAction";
 import { nodeTone, nodeUpstreamTone } from "../../lib/statusTones";
 import { useCursorList } from "../../lib/useCursorList";
-import { useDebounced } from "../../lib/useDebounced";
+import { useListFilters, type FilterSpec } from "../../lib/useListFilters";
 import { LinkImportDialog } from "./LinkImportDialog";
 import { NodeFormDialog } from "./NodeForm";
 import type { Node } from "./protocols";
@@ -34,19 +34,24 @@ function Source({ node: n }: { node: Node }) {
   );
 }
 
+/** The filters, kept in the address (docs/plan/M3n-plan.md 2.1). */
+const FILTERS = {
+  q: { kind: "text" },
+} satisfies Record<string, FilterSpec>;
+
 /** The proxy servers users connect through. */
 export function NodesPage() {
   const t = useT();
   const queryClient = useQueryClient();
   const guard = useWriteGuard(useCan("node:write"));
   const { run, busy } = useAction();
-  const [q, setQ] = useState("");
+  const f = useListFilters(FILTERS);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Node | null>(null);
   const [pending, setPending] = useState<{ op: "enable" | "disable" | "delete"; node: Node } | null>(null);
-  const search = useDebounced(q.trim());
-  const list = useCursorList<Node>("/nodes", { q: search });
+  const search = f.applied.q;
+  const list = useCursorList<Node>("/nodes", { q: search }, 20, { remember: true });
   const refresh = () => queryClient.invalidateQueries();
 
   const columns: Array<Column<Node>> = [
@@ -126,18 +131,17 @@ export function NodesPage() {
           </>
         }
       />
-      <FilterBar search={{ label: t("common.search"), value: q, onChange: setQ, placeholder: t("nodes.search.placeholder") }} filters={[]} onClear={() => setQ("")} />
+      <FilterBar search={{ label: t("common.search"), value: f.values.q, onChange: (v) => f.set("q", v), bind: f.bind("q"), placeholder: t("nodes.search.placeholder") }} filters={[]} onClear={f.clear} />
 
-      <QueryState
-        query={list.query}
-        isEmpty={(d) => d.items.length === 0}
+      <ListState
+        list={list}
         empty={
           <EmptyState
             title={search ? t("common.noMatches") : t("nodes.empty.title")}
             body={search ? undefined : t("nodes.empty.body")}
             action={
               search ? (
-                <Button variant="primary" onClick={() => setQ("")}>
+                <Button variant="primary" onClick={f.clear}>
                   {t("filter.clear")}
                 </Button>
               ) : (
@@ -152,10 +156,9 @@ export function NodesPage() {
         {() => (
           <>
             <Table caption={t("nav.nodes")} columns={columns} rows={list.items} rowKey={(n) => n.id} />
-            <Pagination hasPrevious={list.hasPrevious} hasNext={list.hasNext} onPrevious={list.goPrevious} onNext={list.goNext} />
           </>
         )}
-      </QueryState>
+      </ListState>
 
       <NodeFormDialog
         open={adding}
