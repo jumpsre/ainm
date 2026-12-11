@@ -1,0 +1,105 @@
+# 放入 nginx 的 http 配置上下文。替换三个域名和各自的证书路径。
+upstream ainm_caddy {
+    server 127.0.0.1:18480;  # 与 CADDY_LOOPBACK_PORT 一致
+}
+
+# 可选：对经 Cloudflare 代理的站点，将以下指令去掉注释，另存为
+# /etc/nginx/snippets/ainm-cloudflare.conf，再启用对应 server 中的 include。
+# 按官方来源核对并更新网段：https://www.cloudflare.com/ips-v4/ 和 https://www.cloudflare.com/ips-v6/
+# real_ip_header CF-Connecting-IP;
+# set_real_ip_from 173.245.48.0/20;
+# set_real_ip_from 103.21.244.0/22;
+# set_real_ip_from 103.22.200.0/22;
+# set_real_ip_from 103.31.4.0/22;
+# set_real_ip_from 141.101.64.0/18;
+# set_real_ip_from 108.162.192.0/18;
+# set_real_ip_from 190.93.240.0/20;
+# set_real_ip_from 188.114.96.0/20;
+# set_real_ip_from 197.234.240.0/22;
+# set_real_ip_from 198.41.128.0/17;
+# set_real_ip_from 162.158.0.0/15;
+# set_real_ip_from 104.16.0.0/13;
+# set_real_ip_from 104.24.0.0/14;
+# set_real_ip_from 172.64.0.0/13;
+# set_real_ip_from 131.0.72.0/22;
+# set_real_ip_from 2400:cb00::/32;
+# set_real_ip_from 2606:4700::/32;
+# set_real_ip_from 2803:f800::/32;
+# set_real_ip_from 2405:b500::/32;
+# set_real_ip_from 2405:8100::/32;
+# set_real_ip_from 2a06:98c0::/29;
+# set_real_ip_from 2c0f:f248::/32;
+
+server {
+    listen 80;
+    server_name admin.example.com api.example.com probe.example.com;
+    return 308 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name admin.example.com;
+    client_max_body_size 32m;  # 与后台批量导入接口的正文上限一致
+    ssl_certificate     /path/to/admin.example.com/fullchain.pem;
+    ssl_certificate_key /path/to/admin.example.com/privkey.pem;
+    # include /etc/nginx/snippets/ainm-cloudflare.conf;
+
+    location / {
+        proxy_pass http://ainm_caddy;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
+        proxy_set_header Forwarded "";
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+    ssl_certificate     /path/to/api.example.com/fullchain.pem;
+    ssl_certificate_key /path/to/api.example.com/privkey.pem;
+    # include /etc/nginx/snippets/ainm-cloudflare.conf;
+
+    location / {
+        proxy_pass http://ainm_caddy;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
+        proxy_set_header Forwarded "";
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name probe.example.com;
+    ssl_certificate     /path/to/probe.example.com/fullchain.pem;
+    ssl_certificate_key /path/to/probe.example.com/privkey.pem;
+    # include /etc/nginx/snippets/ainm-cloudflare.conf;
+
+    location / {
+        proxy_pass http://ainm_caddy;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
+        proxy_set_header Forwarded "";
+    }
+}

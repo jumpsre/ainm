@@ -1,0 +1,8 @@
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:${CADDY_LOOPBACK_PORT:-18480}:80"
+    environment:
+      EDGE_GATEWAY: ${EDGE_GATEWAY:-172.28.71.1}
+    volumes:
+      - ./Caddyfile.nginx:/etc/caddy/Caddyfile:ro

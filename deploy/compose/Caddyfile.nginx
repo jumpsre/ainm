@@ -1,0 +1,51 @@
+{
+ auto_https off
+ servers {
+  trusted_proxies static {$EDGE_GATEWAY:172.28.71.1}
+ }
+}
+
+http://{$ADMIN_DOMAIN} {
+ header {
+  Strict-Transport-Security "max-age=31536000"
+  X-Content-Type-Options nosniff
+  X-Frame-Options DENY
+  Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  Referrer-Policy no-referrer
+ }
+ route {
+  # Replace the example client networks and uncomment
+  # both lines to restrict the admin site and API to those source addresses.
+  # @outside not client_ip 192.0.2.0/24 2001:db8:1234::/48
+  # respond @outside "Forbidden" 403
+
+  @api path /healthz /admin/v1/*
+  handle @api {
+   reverse_proxy api:8080 {
+    header_up X-Forwarded-For {client_ip}
+   }
+  }
+  handle {
+   root * /srv/admin
+   try_files {path} /index.html
+   file_server
+  }
+ }
+}
+
+http://{$CLIENT_API_DOMAIN} {
+ handle /client/v1/* {
+  reverse_proxy api:8080 {
+   header_up X-Forwarded-For {client_ip}
+   flush_interval -1
+  }
+ }
+ handle {
+  respond 404
+ }
+}
+http://{$PROBE_DOMAIN} {
+ reverse_proxy probe:8081 {
+  header_up X-Forwarded-For {client_ip}
+ }
+}
