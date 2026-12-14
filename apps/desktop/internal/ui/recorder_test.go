@@ -133,7 +133,12 @@ func (r *recorder) SetPreference(k, v string) error {
 func (r *recorder) SetSystemProxyEnabled(_ context.Context, on bool) error {
 	return r.call("SetSystemProxyEnabled", on)
 }
-func (r *recorder) Close() error { return nil }
+func (r *recorder) SetConnectionMode(_ context.Context, mode port.ConnectionMode) error {
+	return r.call("SetConnectionMode", mode)
+}
+func (r *recorder) InstallHelper(context.Context) error   { return r.call("InstallHelper") }
+func (r *recorder) UninstallHelper(context.Context) error { return r.call("UninstallHelper") }
+func (r *recorder) Close() error                          { return nil }
 
 var _ port.Core = (*recorder)(nil)
 

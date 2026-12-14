@@ -164,6 +164,9 @@ func New(o port.Options) (port.Core, error) {
 	c := &core{ctx: ctx, cancel: cancel, opts: o, dir: work, lock: lock, store: store, api: api, clock: api.Clock, subs: make(map[chan struct{}]bool), wake: make(chan struct{}, 1), closeDone: make(chan struct{})}
 	c.proxy = proxy
 	c.s.SystemProxy = c.proxy.state(enabled)
+	// Until M4b-CC: system proxy only, no helper (docs/plan/M4b-plan.md 4.4).
+	c.s.ConnectionMode = port.ModeSystemProxy
+	c.s.Helper = port.HelperState{State: port.HelperUnsupported}
 	c.s.Connection = port.ConnectionStatus{State: port.StateDisconnected, Since: c.clock.Now()}
 	c.s.Diagnostics = initialDiagnostics()
 	c.reconcile()

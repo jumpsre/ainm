@@ -58,7 +58,7 @@ PUT /configs 热加载
 | DNS | 默认 `fake-ip` + `respect-rules`，DNS 请求随规则走代理；`dns.ipv6` 按策略 |
 | IPv6 | 节点不支持 IPv6 时关闭 `ipv6`，避免 IPv6 绕过代理 |
 | 入站 | `mixed-port` 绑定 `127.0.0.1` 的随机端口 |
-| TUN（M4） | 显式指定 `stack`，开启 `auto-route`、`strict-route`、`dns-hijack` |
+| TUN（M4） | 显式指定 `stack`，开启 `auto-route`、`strict-route`、`dns-hijack`。M4b 起由 helper 生成：`include-uid` 只接管登记用户（单用户电脑上加系统解析器）；DNS 固定 `redir-host` 与 `respect-rules`（覆盖策略的 `enhanced_mode` 并记日志）；sniffer 按域名匹配规则；不开本机监听；固定路由表 2042、规则 9041/9042（`packages/contracts/helper/README.md`） |
 | 进程规则（M4） | `PROCESS-NAME` / `PROCESS-PATH`，`find-process-mode: strict` |
 
 ## 5. 生命周期与状态机

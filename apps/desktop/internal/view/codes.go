@@ -34,6 +34,8 @@ var errorKeys = map[string]string{
 	string(port.ErrNotConnected):           "error.code.not_connected",
 	string(port.ErrConnectFailed):          "error.code.connect_failed",
 	string(port.ErrClosed):                 "error.code.closed",
+	string(port.ErrHelperCancelled):        "error.code.helper_cancelled",
+	string(port.ErrHelperFailed):           "error.code.helper_failed",
 }
 
 // ErrorText is the message for an error a Core method returned. Codes this
@@ -101,6 +103,7 @@ var problemTitleKeys, problemBodyKeys = func() (map[string]string, map[string]st
 		port.ProblemServerUnreachable, port.ProblemServerError,
 		port.ProblemDNSNotProxied, port.ProblemIPv6Exposed, port.ProblemUnexpectedDirect, port.ProblemDiagUnavailable,
 		port.ProblemSystemProxyUnsupported, port.ProblemSystemProxySet, port.ProblemSystemProxyRestore, port.ProblemSystemProxyChanged,
+		port.ProblemHelperUnavailable, port.ProblemHelperInstall, port.ProblemHelperUninstall, port.ProblemTUNFailed,
 	} {
 		titles[string(c)] = "problem.title." + string(c)
 		bodies[string(c)] = "problem.body." + string(c)

@@ -185,7 +185,7 @@ SSE 断开不代表授权失效；客户端按 `poll_seconds` 定期拉取兜底
 
 ## 5. 本机接口
 
-- **helper IPC**（M4）：JSON Schema 定义的固定操作集——`ApplyPolicy`、`StartCore`、`StopCore`、`Status`、`RestoreNetwork`。参数中没有路径、命令或防火墙表达式。
+- **helper IPC**（M4；1.0.0-m4b 见 `packages/contracts/helper/`）：JSON Schema 定义的固定操作集——`Status`、`StartCore`、`StopCore`、`RestoreNetwork`、`ApplyPolicy`，以及 TUN 模式下代替内核控制接口的 `Select`、`Delay`、`Traffic`、`Connections`、`CloseConnections`、`Logs`（M4b 修订：用户身份的程序不直接访问 root 运行的内核）。参数中没有路径、命令、URL 或防火墙表达式。
 - **`port` 接口**：`apps/desktop/port` 中的 Go 接口与数据结构，是 UI 与业务核心之间的进程内契约。主要接口：`Session`、`Sync`、`Connection`、`Allocations`、`Diagnostics`、`Apps`、`Protection`、`Logs`、`Settings`、`Updater`。每个接口提供状态快照与变更订阅，UI 不直接访问数据库、内核或网络。
 
 ## 6. 契约测试

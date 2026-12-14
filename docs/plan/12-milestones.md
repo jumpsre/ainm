@@ -83,7 +83,10 @@
 
 验收：非特权部分全部自动化。特权部分只在 GitHub 原生 Runner 上自动验收（断开代理后受保护流量被阻断；强杀进程与重启后网络可恢复）。真机项目列入人工验收清单。未通过故障测试的平台组合在界面显示"不支持"。
 
-前置条件：签名证书与真机验收资源。
+前置条件（M4a 修订，D-024）：
+- 客户端不签名（D-020），不再以签名证书为前提；调用方校验改用对端 UID / SID 与白名单（ADR-02 补充）。
+- 平台顺序：Linux、Windows 先行，macOS 以后。Linux 有测试机；Windows 只在 GitHub 原生 Runner 上验证，界面标"实验性"，人工清单通过后去掉。
+- 拆分：M4a 文档修订；M4b helper 通信契约、Linux helper 与 TUN 模式；M4c Linux 严格保护；M4d Windows helper 与 TUN；M4e Windows 严格保护（`docs/plan/M4b-plan.md` 第 1 节）。应用管理、检测补全与 macOS 另行计划。
 
 ### M5 运营与发布
 

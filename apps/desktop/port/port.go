@@ -257,6 +257,50 @@ type Core interface {
 	// preference is only stored. ErrClosed after Close.
 	SetSystemProxyEnabled(ctx context.Context, enabled bool) error
 
+	// SetConnectionMode chooses how the next connection reaches the kernel
+	// (docs/plan/M4b-plan.md 4.4): ModeSystemProxy (the kernel runs as the
+	// user and the system proxy points at it, as before M4b) or ModeTUN
+	// (the helper runs the kernel with a TUN interface). The choice is
+	// stored per installation and kept across restarts; it starts as
+	// ModeSystemProxy.
+	//   - Not connected: it is only stored.
+	//   - Connecting, connected or reconnecting with another mode: the core
+	//     disconnects completely, then connects again to the same
+	//     allocation with the new mode (M4 decision 5). It returns once the
+	//     new connection is up or has failed; a failure is reported in the
+	//     snapshot as for Connect, not as an error.
+	// ModeTUN needs Snapshot().Helper.State HelperReady when connecting;
+	// otherwise the connection uses ModeSystemProxy, Snapshot().ActiveMode
+	// says so, and Helper.Problem is ProblemHelperUnavailable (the stored
+	// choice stays ModeTUN). When the helper is ready but cannot start the
+	// kernel (StartCore fails) there is no fallback: the connection fails
+	// as for Connect, with ProblemTUNFailed both as the connection's
+	// problem and in Helper.Problem, so that the
+	// user's explicit choice is never silently replaced by a weaker one.
+	// With Options.Helper zero (HelperUnsupported) ModeTUN gets
+	// INVALID_STATE. ErrClosed after Close.
+	SetConnectionMode(ctx context.Context, mode ConnectionMode) error
+
+	// InstallHelper installs the helper system service, or updates it when
+	// Snapshot().Helper.State is HelperOutdated, after the system asks the
+	// user for an administrator's approval (pkexec on Linux). It returns
+	// once the helper answers Status with this build's version, and
+	// Snapshot().Helper is then HelperReady. If the user cancels the
+	// approval it returns ErrHelperCancelled and changes nothing; any other
+	// failure returns HELPER_FAILED and sets ProblemHelperInstall on
+	// Snapshot().Helper. INVALID_STATE where Helper.State is
+	// HelperUnsupported. ErrClosed after Close.
+	InstallHelper(ctx context.Context) error
+
+	// UninstallHelper removes the helper after the same approval. While a
+	// TUN connection is up it disconnects first. The helper restores the
+	// network before removing anything; when that fails nothing is removed,
+	// it returns HELPER_FAILED and sets ProblemHelperUninstall (M4 decision
+	// 4). ErrHelperCancelled when the user cancels. Afterwards Helper.State
+	// is HelperNotInstalled. INVALID_STATE where it is HelperUnsupported.
+	// ErrClosed after Close.
+	UninstallHelper(ctx context.Context) error
+
 	// Close disconnects, stops background work and releases the data
 	// directory. A remembered session is kept for the next start; the
 	// tokens and cached configuration of a session that was not
@@ -315,6 +359,36 @@ type Options struct {
 	// settings) leaves the system proxy alone, though New still restores
 	// what an earlier run recorded.
 	ManageSystemProxy bool
+
+	// Helper is the helper system service this build ships (M4b,
+	// docs/plan/M4b-plan.md 4.4); the zero value means none, and then
+	// Snapshot().Helper.State is HelperUnsupported and InstallHelper gets
+	// INVALID_STATE (a development build without a packaged helper).
+	Helper Helper
+}
+
+// Helper is the helper this build ships and how the core reaches it.
+type Helper struct {
+	// Path is the packaged helper executable, which InstallHelper runs
+	// through Elevate with "install": the desktop program sets it to the
+	// helper next to its own executable (os.Executable), so the same build
+	// works from a Debian package (root-owned under /opt) and from an
+	// archive (in the user's directory; docs/plan/M4b-plan.md 4.2 on what
+	// that means).
+	Path string
+	// SHA256 (lowercase hex) and Version are the packaged helper's, fixed
+	// at build time. The core accepts a running helper only when Status
+	// reports this Version and the contract's protocol.
+	SHA256  string
+	Version string
+	// Socket is the helper's IPC socket; "" uses /run/ainm/helper.sock.
+	// Tests point it elsewhere.
+	Socket string
+	// Elevate runs argv as an administrator after the system asks the user
+	// for approval, and returns once it has finished. It returns
+	// ErrHelperCancelled when the user cancels. nil uses pkexec on Linux.
+	// Tests replace it.
+	Elevate func(ctx context.Context, argv []string) error
 }
 
 // ServerDefaults are built into the client at build time.

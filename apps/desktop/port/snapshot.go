@@ -38,7 +38,68 @@ type Snapshot struct {
 	// SystemProxy is the system proxy setting the core manages (M3c,
 	// docs/plan/M3c-plan.md).
 	SystemProxy SystemProxyState
+
+	// ConnectionMode is the mode chosen with SetConnectionMode (M4b).
+	// ActiveMode is the mode of the connection in place: "" when not
+	// connected; ModeSystemProxy when ModeTUN was chosen but the helper
+	// was not ready (ProblemHelperUnavailable in Helper.Problem).
+	ConnectionMode ConnectionMode
+	ActiveMode     ConnectionMode
+
+	// Helper is the state of the helper system service (M4b).
+	Helper HelperState
 }
+
+// ConnectionMode is how a connection reaches the kernel (M4b,
+// docs/plan/M4b-plan.md 4.4).
+type ConnectionMode string
+
+const (
+	// ModeSystemProxy: the kernel runs as the user; the system proxy points
+	// at it (SystemProxyState).
+	ModeSystemProxy ConnectionMode = "system_proxy"
+	// ModeTUN: the helper runs the kernel with its TUN interface; the
+	// traffic of every application of this user goes through it (other
+	// local users' traffic does not). The system proxy is not set.
+	ModeTUN ConnectionMode = "tun"
+)
+
+// HelperState is the helper system service as the core last saw it. The
+// core asks the helper's Status when it starts, before each TUN
+// connection, after InstallHelper and UninstallHelper, and when the helper
+// stops answering.
+type HelperState struct {
+	State HelperStatus
+	// Version is the installed helper's version when it answers; "" otherwise.
+	Version string
+	// Problem is ProblemHelperUnavailable (a TUN connection fell back to
+	// the system proxy), ProblemHelperInstall or ProblemHelperUninstall
+	// (the last attempt failed; cleared by the next successful one), or
+	// ProblemTUNFailed (the helper could not start the kernel; the
+	// connection failed and its status carries the same problem); nil
+	// otherwise.
+	Problem *Problem
+}
+
+// HelperStatus is the state of the helper system service.
+type HelperStatus string
+
+const (
+	// HelperUnsupported: this platform has no helper yet (Windows until
+	// M4d, macOS). ModeTUN cannot be used.
+	HelperUnsupported HelperStatus = "unsupported"
+	// HelperNotInstalled: there is no helper service.
+	HelperNotInstalled HelperStatus = "not_installed"
+	// HelperOutdated: the helper answers with a version or protocol other
+	// than this build's; InstallHelper updates it.
+	HelperOutdated HelperStatus = "outdated"
+	// HelperReady: the helper answers with this build's version and serves
+	// this user.
+	HelperReady HelperStatus = "ready"
+	// HelperUnavailable: the helper is installed but does not answer, or
+	// refuses this user (another user registered it).
+	HelperUnavailable HelperStatus = "unavailable"
+)
 
 // ServerState is the server in use and whether it is trusted.
 type ServerState struct {

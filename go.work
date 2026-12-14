@@ -3,6 +3,7 @@ go 1.27.4
 use (
 	./apps/desktop
 	./apps/desktop/port
+	./apps/helper
 	./packages/clientcore
 	./packages/design-tokens
 	./packages/diagnostics

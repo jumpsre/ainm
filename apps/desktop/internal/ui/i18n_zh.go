@@ -150,6 +150,8 @@ var zh = map[string]string{
 	"error.code.not_connected":            "需要先连接。",
 	"error.code.connect_failed":           "连接失败。",
 	"error.code.closed":                   "客户端正在退出。",
+	"error.code.helper_cancelled":         "已取消管理员授权，没有做任何改动。",
+	"error.code.helper_failed":            "系统服务的安装、更新或移除没有完成。",
 	"error.code.other":                    "操作失败（{code}）。请稍后重试。",
 
 	"ip.type.residential": "住宅",
@@ -244,6 +246,10 @@ var zh = map[string]string{
 	"problem.title.system_proxy_set":         "系统代理设置失败",
 	"problem.title.system_proxy_restore":     "系统代理未能恢复",
 	"problem.title.system_proxy_changed":     "系统代理被其他程序修改",
+	"problem.title.helper_unavailable":       "全局接管不可用，已用系统代理连接",
+	"problem.title.helper_install":           "系统服务安装失败",
+	"problem.title.helper_uninstall":         "系统服务移除失败",
+	"problem.title.tun_failed":               "全局接管启动失败",
 	"problem.body.none":                      "没有更多信息。请查看日志。",
 	"problem.body.other":                     "出现了此版本不认识的问题（{code}）。请查看日志或联系管理员。",
 	"problem.body.config_signature":          "收到的配置签名无效，已拒绝，仍在使用之前的配置。请联系管理员。",
@@ -272,6 +278,10 @@ var zh = map[string]string{
 	"problem.body.system_proxy_set":          "未能设置系统代理。浏览器不会经过代理。",
 	"problem.body.system_proxy_restore":      "未能把系统代理恢复为原来的设置，浏览器等程序可能无法上网。",
 	"problem.body.system_proxy_changed":      "其他程序修改了本程序设置的系统代理。本程序不会覆盖它。",
+	"problem.body.helper_unavailable":        "系统服务未安装、需要更新或没有响应。本次已改用系统代理连接，不读系统代理的程序不会经过代理。",
+	"problem.body.helper_install":            "系统服务没有装好，全局接管暂时不能使用。可以在设置中重试。",
+	"problem.body.helper_uninstall":          "移除前没能恢复网络设置，所以没有移除系统服务。",
+	"problem.body.tun_failed":                "系统服务没能用全局接管方式启动代理内核。",
 
 	// Settings (3.8).
 	"settings.general.mode_rule":         "规则模式",

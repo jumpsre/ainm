@@ -130,6 +130,12 @@ const (
 	ErrConnectFailed ErrorCode = "CONNECT_FAILED"
 	// ErrClosed: Close was called.
 	ErrClosed ErrorCode = "CLOSED"
+	// ErrHelperCancelled: the user cancelled the administrator's approval
+	// for InstallHelper or UninstallHelper (M4b). Nothing changed.
+	ErrHelperCancelled ErrorCode = "HELPER_CANCELLED"
+	// ErrHelperFailed: installing, updating or removing the helper failed
+	// (M4b); Snapshot().Helper.Problem says why.
+	ErrHelperFailed ErrorCode = "HELPER_FAILED"
 )
 
 // Problem is a reason the interface shows (translated by Code) with a
@@ -174,7 +180,7 @@ const (
 	ProblemServerError       ProblemCode = "server_error"
 
 	// Diagnostics.
-	ProblemDNSNotProxied    ProblemCode = "dns_not_proxied"   // a test name was resolved outside the kernel's fake-ip
+	ProblemDNSNotProxied    ProblemCode = "dns_not_proxied"   // a test name was resolved outside the kernel (system proxy: outside its fake-ip; TUN: the kernel never saw it)
 	ProblemIPv6Exposed      ProblemCode = "ipv6_exposed"      // IPv6 answers while the policy disables IPv6
 	ProblemUnexpectedDirect ProblemCode = "unexpected_direct" // a DIRECT connection no expected rule explains
 	ProblemDiagUnavailable  ProblemCode = "diag_unavailable"  // the check could not run (not connected, no probe)
@@ -184,4 +190,10 @@ const (
 	ProblemSystemProxySet         ProblemCode = "system_proxy_set"         // the system proxy could not be set
 	ProblemSystemProxyRestore     ProblemCode = "system_proxy_restore"     // the recorded values could not be written back
 	ProblemSystemProxyChanged     ProblemCode = "system_proxy_changed"     // someone else changed a value the core had set
+
+	// Helper and TUN (HelperState, M4b).
+	ProblemHelperUnavailable ProblemCode = "helper_unavailable" // TUN was chosen but the helper was not ready: connected with the system proxy
+	ProblemHelperInstall     ProblemCode = "helper_install"     // installing or updating the helper failed; Detail says why
+	ProblemHelperUninstall   ProblemCode = "helper_uninstall"   // removing the helper failed (the network could not be restored first)
+	ProblemTUNFailed         ProblemCode = "tun_failed"         // the helper could not start the kernel with its TUN interface
 )

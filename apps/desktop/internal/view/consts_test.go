@@ -20,6 +20,7 @@ var knownConsts = func() map[string][]string {
 		port.ErrServerUnreachable, port.ErrServerUntrusted, port.ErrServerKeyChanged, port.ErrInvalidURL,
 		port.ErrRememberUnavailable, port.ErrNotSignedIn, port.ErrInvalidState, port.ErrConfigUnavailable,
 		port.ErrConfigRejected, port.ErrAllocationNotFound, port.ErrNotConnected, port.ErrConnectFailed, port.ErrClosed,
+		port.ErrHelperCancelled, port.ErrHelperFailed,
 	} {
 		add("ErrorCode", string(v))
 	}
@@ -31,6 +32,7 @@ var knownConsts = func() map[string][]string {
 		port.ProblemServerUnreachable, port.ProblemServerError, port.ProblemDNSNotProxied, port.ProblemIPv6Exposed,
 		port.ProblemUnexpectedDirect, port.ProblemDiagUnavailable, port.ProblemSystemProxyUnsupported,
 		port.ProblemSystemProxySet, port.ProblemSystemProxyRestore, port.ProblemSystemProxyChanged,
+		port.ProblemHelperUnavailable, port.ProblemHelperInstall, port.ProblemHelperUninstall, port.ProblemTUNFailed,
 	} {
 		add("ProblemCode", string(v))
 	}
