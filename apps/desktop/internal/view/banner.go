@@ -40,6 +40,9 @@ const (
 	// confirmation for Action.Allocation (SwitchOf), whose confirm button
 	// calls SelectAllocation.
 	ActRequestSwitch ActionKind = "request_switch"
+	// ActShowMethod: no call; go to the connection method in the settings'
+	// general section.
+	ActShowMethod ActionKind = "show_method"
 )
 
 // Action is a control's behavior.
@@ -58,6 +61,7 @@ const (
 	BannerRestoreFailed BannerKind = "restore_failed"
 	BannerSetFailed     BannerKind = "set_failed"
 	BannerProxyChanged  BannerKind = "proxy_changed"
+	BannerFallback      BannerKind = "fallback"
 	BannerOffline       BannerKind = "offline"
 )
 
@@ -150,6 +154,13 @@ func Banners(s port.Snapshot, r Recall) []Banner {
 		out = append(out, b)
 	}
 
+	if fellBack(s) {
+		out = append(out, Banner{ID: "fallback", Kind: BannerFallback, Tone: ToneWarning,
+			Title:   T("banner.fallback.title"),
+			Actions: []BannerAction{{T("banner.action.show_reason"), Action{Kind: ActShowMethod}}},
+		})
+	}
+
 	if s.Sync.Offline {
 		parts := []Text{T("banner.offline.unreachable")}
 		if !s.Sync.LastSync.IsZero() {
@@ -181,6 +192,12 @@ func Top(banners []Banner, r Recall) *Banner {
 func isRevoked(s port.Snapshot) bool {
 	c := s.Connection
 	return c.State == port.StateConfigInvalid && c.Problem != nil && c.Problem.Code == port.ProblemAllocationRevoked
+}
+
+// fellBack: TUN was chosen but the connection in place uses the system
+// proxy, because the helper was not ready (3.3, M4b).
+func fellBack(s port.Snapshot) bool {
+	return s.ConnectionMode == port.ModeTUN && s.ActiveMode == port.ModeSystemProxy
 }
 
 // mismatch reports a measured egress that is not the expected one, from the

@@ -29,6 +29,10 @@ var zh = map[string]string{
 	"banner.set_failed.body":            "浏览器不会经过代理；命令行工具可使用代理环境变量。",
 	"banner.set_failed.dconf_hint":      "GNOME 需要 dconf 命令（dconf-cli）。",
 
+	// Fallen back to the system proxy (3.3, M4b).
+	"banner.action.show_reason": "查看原因",
+	"banner.fallback.title":     "全局接管（TUN）不可用，本次已用系统代理连接。",
+
 	// Full page (3.4).
 	"blocked.disabled.title":     "账号已停用",
 	"blocked.disabled.lead":      "管理员停用了你的账号，暂时无法使用网络。如有疑问请联系管理员。",
@@ -98,6 +102,34 @@ var zh = map[string]string{
 	"conn.sysproxy.restore_failed": "未能恢复",
 	"conn.sysproxy.changed":        "被其他程序修改",
 	"conn.sysproxy.unsupported":    "不支持",
+
+	// Connection method and the helper service (3.3, 3.8, M4b).
+	"conn.method.system_proxy":             "系统代理",
+	"conn.method.tun":                      "全局接管（TUN）",
+	"settings.method.helper_ready":         "已就绪 v{version}",
+	"settings.method.helper_not_installed": "未安装",
+	"settings.method.helper_outdated":      "需要更新",
+	"settings.method.helper_unavailable":   "无法连接",
+	"settings.method.helper_unsupported":   "暂不支持",
+	"settings.method.tun_unsupported":      "暂不支持此系统",
+	"settings.method.live_note":            "已连接时切换，会先断开，再用新方式重新连接。",
+	"settings.method.dns_note":             "本机有多个用户，域名查询不经过代理。",
+	"settings.method.title":                "连接方式",
+	"settings.method.system_proxy":         "系统代理（默认）",
+	"settings.method.tun":                  "全局接管（TUN）",
+	"settings.method.tun_note":             "你的所有应用都经过代理，包括不读系统代理的程序；本机其他账户不受影响。需要一次管理员授权来安装系统服务。",
+	"settings.method.service":              "系统服务",
+	"settings.method.install":              "安装服务",
+	"settings.method.update":               "更新服务",
+	"settings.method.remove":               "移除服务",
+	"settings.install.title":               "安装系统服务",
+	"settings.install.why":                 "全局接管要让你的所有应用都经过一块虚拟网卡，创建网卡需要管理员权限。系统会请你做一次管理员授权来安装系统服务；本程序平时仍以普通权限运行。",
+	"settings.install.what":                "这个服务只运行代理内核和创建网卡，不读取其他数据。",
+	"settings.install.package_hint":        "如果你是解压压缩包后直接运行的，建议改用 deb 安装包：它的文件只有管理员能改动，更安全。",
+	"settings.install.confirm":             "安装服务",
+	"settings.remove.title":                "移除系统服务？",
+	"settings.remove.message":              "移除前会先恢复网络设置。",
+	"settings.remove.confirm":              "移除",
 
 	// Diagnostics (3.2, 3.5).
 	"diag.name.egress":             "出口 IP",

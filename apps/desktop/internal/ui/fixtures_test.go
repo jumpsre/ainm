@@ -80,6 +80,37 @@ func passing() port.DiagnosticsState {
 	}}
 }
 
+// withHelper is s with the helper service in a state and a connection
+// method chosen (M4b).
+func withHelper(s port.Snapshot, state port.HelperStatus, chosen port.ConnectionMode) port.Snapshot {
+	s.ConnectionMode, s.Helper = chosen, port.HelperState{State: state}
+	switch state {
+	case port.HelperReady:
+		s.Helper.Version = "0.4.0"
+	case port.HelperOutdated:
+		s.Helper.Version = "0.3.9"
+	}
+	return s
+}
+
+// tunConnected is a client connected with TUN: no local port and no
+// system proxy.
+func tunConnected() port.Snapshot {
+	s := withHelper(signedIn(port.StateConnected), port.HelperReady, port.ModeTUN)
+	s.ActiveMode, s.LocalProxy = port.ModeTUN, nil
+	s.SystemProxy = port.SystemProxyState{Enabled: true, Status: port.SystemProxyOff}
+	return s
+}
+
+// fellBack is a client that chose TUN and was connected with the system
+// proxy, because the helper was not ready.
+func fellBack(state port.HelperStatus) port.Snapshot {
+	s := withHelper(signedIn(port.StateConnected), state, port.ModeTUN)
+	s.ActiveMode = port.ModeSystemProxy
+	s.Helper.Problem = &port.Problem{Code: port.ProblemHelperUnavailable}
+	return s
+}
+
 func signedOut() port.Snapshot {
 	return port.Snapshot{At: t0, RememberAvailable: true,
 		Server:      port.ServerState{BaseURL: "https://ainm.invalid", BuiltIn: true, Trust: port.TrustTrusted},

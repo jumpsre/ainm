@@ -180,10 +180,21 @@ func (h *harness) set(s port.Snapshot) {
 	h.tt.Frame()
 }
 
+// change edits the core's snapshot without telling the interface, which
+// reads it when its next call returns.
+func (h *harness) change(f func(s *port.Snapshot)) {
+	h.rec.mu.Lock()
+	f(&h.rec.snap)
+	h.rec.mu.Unlock()
+}
+
+// controlRoles are the roles press and disabled look for.
+var controlRoles = []mui.Role{mui.RoleButton, mui.RoleSwitch, mui.RoleCheckBox, mui.RoleTab, mui.RoleOption, mui.RoleTextField, mui.RoleRadio}
+
 // press clicks the control with that role and accessible name.
 func (h *harness) press(name string) {
 	h.t.Helper()
-	for _, role := range []mui.Role{mui.RoleButton, mui.RoleSwitch, mui.RoleCheckBox, mui.RoleTab, mui.RoleOption, mui.RoleTextField} {
+	for _, role := range controlRoles {
 		if a, ok := h.tt.AccessByRole(role, name); ok {
 			if a.Disabled {
 				h.t.Fatalf("%q is disabled", name)
@@ -201,7 +212,7 @@ func (h *harness) press(name string) {
 // disabled reports whether the control with that name is disabled.
 func (h *harness) disabled(name string) bool {
 	h.t.Helper()
-	for _, role := range []mui.Role{mui.RoleButton, mui.RoleSwitch, mui.RoleCheckBox, mui.RoleTab, mui.RoleOption, mui.RoleTextField} {
+	for _, role := range controlRoles {
 		if a, ok := h.tt.AccessByRole(role, name); ok {
 			return a.Disabled
 		}

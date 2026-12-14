@@ -36,6 +36,11 @@ type logsState struct {
 type settingsState struct {
 	section  int // 0 general, 1 account, 2 server, 3 about
 	licenses bool
+	// The dialogs before InstallHelper and UninstallHelper.
+	installOpen bool
+	removeOpen  bool
+	// showMethod scrolls the connection method into view in the next frame.
+	showMethod bool
 }
 
 // syncStreams starts the traffic stream while the kernel runs and stops it

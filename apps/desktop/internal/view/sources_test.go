@@ -35,7 +35,7 @@ func TestCodesCovered(t *testing.T) {
 	}
 	for typ, table := range map[string]map[string]string{
 		"ErrorCode": errorKeys, "ProblemCode": problemTitleKeys, "EndReason": endReasonKeys, "ConnectStep": stepKeys,
-		"DiagKind": diagNameKeys,
+		"DiagKind": diagNameKeys, "ConnectionMode": methodKeys, "HelperStatus": helperKeys,
 	} {
 		if len(consts[typ]) == 0 {
 			t.Fatalf("no %s constants found in the port sources", typ)

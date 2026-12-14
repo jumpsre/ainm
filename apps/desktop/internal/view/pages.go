@@ -297,6 +297,57 @@ func ReportName(at time.Time) string {
 	return "ainm-report-" + at.Local().Format("20060102-1504") + ".json"
 }
 
+// ServiceAction is what the helper service row offers (3.8).
+type ServiceAction string
+
+const (
+	ServiceNone ServiceAction = ""
+	// ServiceInstall and ServiceUpdate: InstallHelper.
+	ServiceInstall ServiceAction = "install"
+	ServiceUpdate  ServiceAction = "update"
+	// ServiceRemove: UninstallHelper, after a confirmation.
+	ServiceRemove ServiceAction = "remove"
+)
+
+// MethodChoice is what choosing a connection method does (3.8).
+type MethodChoice string
+
+const (
+	// MethodKeep: no call (it is the choice already, or TUN where this
+	// system has no helper).
+	MethodKeep MethodChoice = ""
+	// MethodSet: SetConnectionMode.
+	MethodSet MethodChoice = "set"
+	// MethodInstall: no call yet; open the install dialog, whose confirm
+	// button calls InstallHelper and then SetConnectionMode(ModeTUN).
+	// Cancelling leaves the choice as it was.
+	MethodInstall MethodChoice = "install"
+)
+
+// ChooseMethod says what choosing mode does in s.
+func ChooseMethod(s port.Snapshot, mode port.ConnectionMode) MethodChoice {
+	switch {
+	case mode == method(s):
+		return MethodKeep
+	case mode != port.ModeTUN:
+		return MethodSet
+	case s.Helper.State == port.HelperNotInstalled:
+		return MethodInstall
+	case s.Helper.State == port.HelperReady || s.Helper.State == port.HelperOutdated || s.Helper.State == port.HelperUnavailable:
+		return MethodSet
+	}
+	return MethodKeep
+}
+
+// method is the chosen connection method; the system proxy until TUN is
+// chosen.
+func method(s port.Snapshot) port.ConnectionMode {
+	if s.ConnectionMode == port.ModeTUN {
+		return port.ModeTUN
+	}
+	return port.ModeSystemProxy
+}
+
 // Settings are the values of the settings page (3.8) that come from the
 // snapshot.
 type Settings struct {
@@ -306,6 +357,24 @@ type Settings struct {
 	ProxyNow       Text
 	ProxyNowTone   Tone
 	Mode           Text
+	// The connection method (M4b). Method is the user's choice; TUNNote
+	// says why TUN cannot be chosen (zero when it can), MethodNote what a
+	// change does to the connection in place, and DNSNote that lookups stay
+	// outside the tunnel (a computer with several users, plan decision 7).
+	Method     port.ConnectionMode
+	TUNEnabled bool
+	TUNNote    Text
+	MethodNote Text
+	DNSNote    Text
+	// The helper service row: its state, what the row offers, and why the
+	// latest installation, removal or TUN connection failed (zero when
+	// none did), with a link to the logs when ServiceLogs.
+	Service            Text
+	ServiceTone        Tone
+	ServiceAction      ServiceAction
+	ServiceProblem     Text
+	ServiceProblemTone Tone
+	ServiceLogs        bool
 	// Account.
 	Username     string
 	DisplayName  string
@@ -342,6 +411,41 @@ func SettingsOf(s port.Snapshot) Settings {
 		v.ProxyNow, v.ProxyNowTone = sysProxyText(sp)
 	}
 	v.Mode = ModeText(s.Config.Mode)
+
+	h := s.Helper
+	v.Method = method(s)
+	v.Service, v.ServiceTone = T(helperKeys[string(port.HelperUnsupported)]), ToneNeutral
+	if k, ok := helperKeys[string(h.State)]; ok {
+		v.Service = TA(k, "version", strings.TrimPrefix(h.Version, "v"))
+	}
+	switch h.State {
+	case port.HelperReady:
+		v.TUNEnabled, v.ServiceTone, v.ServiceAction = true, ToneSuccess, ServiceRemove
+	case port.HelperNotInstalled:
+		v.TUNEnabled = true
+		// Choosing TUN installs it; once TUN is the choice, only the row can.
+		if v.Method == port.ModeTUN {
+			v.ServiceAction = ServiceInstall
+		}
+	case port.HelperOutdated:
+		v.TUNEnabled, v.ServiceTone, v.ServiceAction = true, ToneWarning, ServiceUpdate
+	case port.HelperUnavailable:
+		v.TUNEnabled, v.ServiceTone, v.ServiceAction = true, ToneWarning, ServiceRemove
+	default:
+		v.TUNNote = T("settings.method.tun_unsupported")
+	}
+	if c := s.Connection.State; c == port.StateConnecting || c == port.StateConnected || c == port.StateReconnecting {
+		v.MethodNote = T("settings.method.live_note")
+	}
+	if it, ok := diagItem(s, port.DiagDNS); ok && s.ActiveMode == port.ModeTUN && it.Status == port.DiagFail && it.Problem != nil && it.Problem.Code == port.ProblemDNSNotProxied {
+		v.DNSNote = T("settings.method.dns_note")
+	}
+	if p := h.Problem; p != nil {
+		v.ServiceProblem, v.ServiceProblemTone, v.ServiceLogs = ProblemBody(*p), ToneDanger, true
+		if p.Code == port.ProblemHelperUnavailable {
+			v.ServiceProblemTone, v.ServiceLogs = ToneWarning, false
+		}
+	}
 
 	if u := s.Session.User; u != nil {
 		v.Username, v.DisplayName = u.Username, u.DisplayName

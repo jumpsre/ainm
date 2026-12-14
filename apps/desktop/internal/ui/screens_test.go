@@ -78,7 +78,7 @@ func screens() []screen {
 	settings := func(section int) func(*harness) {
 		return func(h *harness) { h.app.Navigate(PageSettings); h.app.settings.section = section; h.tt.Frame() }
 	}
-	return []screen{
+	return append(methodScreens(), []screen{
 		{"login", signedOut(), noSetup},
 		{"login-trust", trusting, noSetup},
 		{"login-ended", ended, noSetup},
@@ -109,6 +109,38 @@ func screens() []screen {
 		{"settings-account", signedIn(port.StateConnected), settings(1)},
 		{"settings-server", signedIn(port.StateConnected), settings(2)},
 		{"settings-about", signedIn(port.StateConnected), settings(3)},
+	}...)
+}
+
+// methodScreens are the connection method's states and dialogs (10-ui-ux
+// 3.3 and 3.8, M4b). The settings ones use a taller window, so that the
+// whole network card shows without scrolling.
+func methodScreens() []screen {
+	method := func(h *harness) {
+		h.tt.SetSize(1200, 1000)
+		h.app.Navigate(PageSettings)
+		h.tt.Frame()
+	}
+	tunFailed := idle(port.HelperReady, port.ModeTUN)
+	tunFailed.Connection = port.ConnectionStatus{State: port.StateFailed, Since: t0, Problem: &port.Problem{Code: port.ProblemTUNFailed}}
+	tunFailed.Helper.Problem = &port.Problem{Code: port.ProblemTUNFailed}
+	manyUsers := tunConnected()
+	manyUsers.Diagnostics.Items[1] = port.DiagItem{Kind: port.DiagDNS, Status: port.DiagFail, Critical: true, Source: "system resolver and helper DNSSeen", Problem: &port.Problem{Code: port.ProblemDNSNotProxied}}
+	manyUsers.Diagnostics.Verdict = port.VerdictDanger
+	installFailed := idle(port.HelperNotInstalled, port.ModeSystemProxy)
+	installFailed.Helper.Problem = &port.Problem{Code: port.ProblemHelperInstall, Detail: "exit status 1"}
+	return []screen{
+		{"console-tun", tunConnected(), noSetup},
+		{"console-fallback", fellBack(port.HelperNotInstalled), noSetup},
+		{"console-tun-failed", tunFailed, noSetup},
+		{"settings-method-not-installed", idle(port.HelperNotInstalled, port.ModeSystemProxy), method},
+		{"settings-method-ready", tunConnected(), method},
+		{"settings-method-many-users", manyUsers, method},
+		{"settings-method-outdated", fellBack(port.HelperOutdated), method},
+		{"settings-method-unavailable", idle(port.HelperUnavailable, port.ModeTUN), method},
+		{"settings-method-install-failed", installFailed, method},
+		{"settings-install", idle(port.HelperNotInstalled, port.ModeSystemProxy), func(h *harness) { method(h); h.app.settings.installOpen = true; h.tt.Frame() }},
+		{"settings-remove", idle(port.HelperReady, port.ModeSystemProxy), func(h *harness) { method(h); h.app.settings.removeOpen = true; h.tt.Frame() }},
 	}
 }
 

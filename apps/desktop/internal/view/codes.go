@@ -188,6 +188,30 @@ func ModeText(mode string) Text {
 	return TA("settings.general.mode_other", "mode", mode)
 }
 
+// methodKeys name every port.ConnectionMode (3.3, 3.8).
+var methodKeys = map[string]string{
+	string(port.ModeSystemProxy): "conn.method.system_proxy",
+	string(port.ModeTUN):         "conn.method.tun",
+}
+
+// MethodText names a connection method; zero for none and for one this
+// version does not know.
+func MethodText(mode port.ConnectionMode) Text {
+	if k, ok := methodKeys[string(mode)]; ok {
+		return T(k)
+	}
+	return Text{}
+}
+
+// helperKeys name every port.HelperStatus (the service row, 3.8).
+var helperKeys = map[string]string{
+	string(port.HelperUnsupported):  "settings.method.helper_unsupported",
+	string(port.HelperNotInstalled): "settings.method.helper_not_installed",
+	string(port.HelperOutdated):     "settings.method.helper_outdated",
+	string(port.HelperReady):        "settings.method.helper_ready",
+	string(port.HelperUnavailable):  "settings.method.helper_unavailable",
+}
+
 // ipTypeKeys name the IP types (switch dialog).
 var ipTypeKeys = map[string]string{
 	"residential": "ip.type.residential",

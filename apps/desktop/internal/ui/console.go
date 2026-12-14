@@ -112,6 +112,9 @@ func (a *App) stateLines(c *mui.Context, p pal, v view.Console, compact bool) {
 		if v.Duration != "" {
 			mui.Text(c, v.Duration).Font(mono).FontSize(tokens.ClientFontSize15).TextColor(col(p.Muted))
 		}
+		if !v.Method.IsZero() {
+			a.smallBadge(a.kc(c, KeyMethod), p, a.T(v.Method), v.MethodTone)
+		}
 	})
 	for i, line := range v.Sub {
 		if compact && i > 0 {
@@ -244,17 +247,19 @@ func (a *App) egressArea(c *mui.Context, p pal, v view.Console, compact bool) {
 		a.metric(c, p, a.tr("console.metric.up"), up, "", col(p.Accent2), v.RatesLive)
 		a.metric(c, p, a.tr("console.metric.down"), down, "", col(p.Accent), v.RatesLive)
 	})
-	mui.Row(c).Padding(10, 12).Radius(10).Gap(10).AlignItems(mui.Center).Background(col(p.Panel)).Border(1, col(p.Line)).Children(func() {
-		mui.Text(c, a.tr("console.port.label")).FontSize(tokens.ClientFontSize12).TextColor(col(p.Muted)).NoWrap()
-		mui.Text(a.kc(c, KeyPort), v.Port).Font(mono).FontSize(tokens.ClientFontSize13).NoWrap()
-		mui.Text(c, a.tr("console.port.sysproxy")).FontSize(tokens.ClientFontSize12).TextColor(col(p.Muted)).NoWrap()
-		mui.Text(a.kc(c, KeySysProxy), a.T(v.SysProxy)).FontSize(tokens.ClientFontSize13).Bold().NoWrap().TextColor(p.toneOr(v.SysProxyTone))
-		mui.Spacer(c)
-		env := mui.Button(a.kc(c, KeyEnv), a.tr("console.port.env")).Disabled(!v.EnvEnabled)
-		if env.Clicked() && v.EnvEnabled {
-			a.envOpen = true
-		}
-	})
+	if !v.PortHidden {
+		mui.Row(c).Padding(10, 12).Radius(10).Gap(10).AlignItems(mui.Center).Background(col(p.Panel)).Border(1, col(p.Line)).Children(func() {
+			mui.Text(c, a.tr("console.port.label")).FontSize(tokens.ClientFontSize12).TextColor(col(p.Muted)).NoWrap()
+			mui.Text(a.kc(c, KeyPort), v.Port).Font(mono).FontSize(tokens.ClientFontSize13).NoWrap()
+			mui.Text(c, a.tr("console.port.sysproxy")).FontSize(tokens.ClientFontSize12).TextColor(col(p.Muted)).NoWrap()
+			mui.Text(a.kc(c, KeySysProxy), a.T(v.SysProxy)).FontSize(tokens.ClientFontSize13).Bold().NoWrap().TextColor(p.toneOr(v.SysProxyTone))
+			mui.Spacer(c)
+			env := mui.Button(a.kc(c, KeyEnv), a.tr("console.port.env")).Disabled(!v.EnvEnabled)
+			if env.Clicked() && v.EnvEnabled {
+				a.envOpen = true
+			}
+		})
+	}
 	if !compact {
 		a.chart(c, p, 64, v.RatesLive)
 	}

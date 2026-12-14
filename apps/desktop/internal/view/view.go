@@ -74,7 +74,7 @@ func Keys() []string {
 	for _, k := range staticKeys {
 		set[k] = true
 	}
-	for _, table := range []map[string]string{errorKeys, problemTitleKeys, problemBodyKeys, endReasonKeys, stepKeys, diagNameKeys, diagNoteKeys, modeKeys, ipTypeKeys} {
+	for _, table := range []map[string]string{errorKeys, problemTitleKeys, problemBodyKeys, endReasonKeys, stepKeys, diagNameKeys, diagNoteKeys, modeKeys, methodKeys, helperKeys, ipTypeKeys} {
 		for _, k := range table {
 			set[k] = true
 		}

@@ -54,6 +54,12 @@ var knownConsts = func() map[string][]string {
 	for _, v := range diagKinds {
 		add("DiagKind", string(v))
 	}
+	for _, v := range []port.ConnectionMode{port.ModeSystemProxy, port.ModeTUN} {
+		add("ConnectionMode", string(v))
+	}
+	for _, v := range []port.HelperStatus{port.HelperUnsupported, port.HelperNotInstalled, port.HelperOutdated, port.HelperReady, port.HelperUnavailable} {
+		add("HelperStatus", string(v))
+	}
 	return m
 }()
 
@@ -63,6 +69,7 @@ var knownConsts = func() map[string][]string {
 func TestTablesCoverKnownConsts(t *testing.T) {
 	for typ, table := range map[string]map[string]string{
 		"ErrorCode": errorKeys, "ProblemCode": problemTitleKeys, "EndReason": endReasonKeys, "ConnectStep": stepKeys, "DiagKind": diagNameKeys,
+		"ConnectionMode": methodKeys, "HelperStatus": helperKeys,
 	} {
 		for _, v := range knownConsts[typ] {
 			if _, ok := table[v]; !ok {

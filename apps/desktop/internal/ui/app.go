@@ -304,6 +304,9 @@ func (a *App) act(x view.Action) {
 		a.Navigate(PageDiagnostics)
 	case view.ActRequestSwitch:
 		a.RequestSwitch(x.Allocation)
+	case view.ActShowMethod:
+		a.Navigate(PageSettings)
+		a.settings.section, a.settings.showMethod = 0, true
 	}
 }
 

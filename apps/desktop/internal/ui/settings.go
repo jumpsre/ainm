@@ -2,10 +2,12 @@ package ui
 
 import (
 	"context"
+	"errors"
 
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/jumpsre/ainm/apps/desktop/internal/view"
+	"github.com/jumpsre/ainm/apps/desktop/port"
 	"github.com/jumpsre/ainm/packages/design-tokens/tokens"
 )
 
@@ -95,9 +97,145 @@ func (a *App) settingsGeneral(c *mui.Context, p pal, v view.Settings) {
 			a.smallBadge(c, p, a.T(v.Mode), view.ToneAccent)
 		})
 		mui.Text(c, a.tr("settings.general.mode_note")).FontSize(tokens.ClientFontSize12).TextColor(col(p.Muted)).Wrap()
+		mui.Divider(c)
+		sec := mui.Column(c).Gap(12)
+		sec.Children(func() { a.methodSection(c, p, v) })
+		if a.settings.showMethod {
+			// The fallback banner's "查看原因" brings it into view, once.
+			a.settings.showMethod = false
+			sec.ScrollIntoView()
+		}
 	})
 	a.card(c, p, a.tr("settings.general.window"), func() {
 		mui.Text(c, a.tr("settings.general.window_note")).FontSize(tokens.ClientFontSize13).TextColor(col(p.Muted)).Wrap()
+	})
+	if a.settings.installOpen {
+		a.installDialog(c, p)
+	}
+	if a.settings.removeOpen {
+		a.removeDialog(c, p)
+	}
+}
+
+// methodSection is the connection method and the helper service (3.8).
+func (a *App) methodSection(c *mui.Context, p pal, v view.Settings) {
+	busy := a.busy["helper"]
+	note := func(text string, color mui.Color) {
+		mui.Text(c, text).FontSize(tokens.ClientFontSize12).TextColor(color).Wrap()
+	}
+	mui.Text(c, a.tr("settings.method.title")).FontSize(tokens.ClientFontSize14)
+	mode := v.Method
+	mui.RadioGroup(a.kc(c, KeySettingsMethod), func() {
+		mui.Radio(a.kc(c, KeyMethodSystemProxy), &mode, port.ModeSystemProxy, a.tr("settings.method.system_proxy")).Disabled(busy)
+		mui.Radio(a.kc(c, KeyMethodTUN), &mode, port.ModeTUN, a.tr("settings.method.tun")).Description(a.tr("settings.method.tun_note")).Disabled(busy || !v.TUNEnabled)
+	}).Label(a.tr("settings.method.title")).Gap(8)
+	if mode != v.Method && !busy {
+		a.chooseMethod(mode)
+	}
+	note(a.tr("settings.method.tun_note"), col(p.Muted))
+	if !v.TUNNote.IsZero() {
+		note(a.T(v.TUNNote), col(p.Muted))
+	}
+	if !v.MethodNote.IsZero() {
+		note(a.T(v.MethodNote), col(p.Muted))
+	}
+	if !v.DNSNote.IsZero() {
+		note(a.T(v.DNSNote), col(p.WarningFg))
+	}
+	mui.Row(c).Gap(12).AlignItems(mui.Center).Children(func() {
+		mui.Text(c, a.tr("settings.method.service")).FontSize(tokens.ClientFontSize14)
+		a.smallBadge(a.kc(c, KeyHelperStatus), p, a.T(v.Service), v.ServiceTone)
+		mui.Spacer(c)
+		switch v.ServiceAction {
+		case view.ServiceInstall:
+			if mui.Button(a.kc(c, KeyHelperAction), a.tr("settings.method.install")).Disabled(busy).Clicked() {
+				a.installHelper(false)
+			}
+		case view.ServiceUpdate:
+			if mui.Button(a.kc(c, KeyHelperAction), a.tr("settings.method.update")).Disabled(busy).Clicked() {
+				a.installHelper(false)
+			}
+		case view.ServiceRemove:
+			if mui.Button(a.kc(c, KeyHelperAction), a.tr("settings.method.remove")).Disabled(busy).Clicked() {
+				a.settings.removeOpen = true
+			}
+		}
+	})
+	if !v.ServiceProblem.IsZero() {
+		mui.Row(c).Gap(10).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, a.T(v.ServiceProblem)).Grow(1).FontSize(tokens.ClientFontSize13).TextColor(p.tone(v.ServiceProblemTone)).Role(mui.RoleAlert).Wrap()
+			if v.ServiceLogs && mui.Button(c, a.tr("banner.action.show_logs")).Clicked() {
+				a.act(view.Action{Kind: view.ActShowLogs})
+			}
+		})
+	}
+}
+
+// chooseMethod does what choosing a connection method means now: nothing,
+// SetConnectionMode, or the install dialog first.
+func (a *App) chooseMethod(mode port.ConnectionMode) {
+	switch view.ChooseMethod(a.snap, mode) {
+	case view.MethodInstall:
+		a.settings.installOpen = true
+	case view.MethodSet:
+		a.do("helper", func(ctx context.Context) error { return a.d.Core.SetConnectionMode(ctx, mode) }, a.helperDone)
+	}
+}
+
+// installHelper installs or updates the helper service, and then chooses
+// TUN when the installation was asked for by choosing it.
+func (a *App) installHelper(thenTUN bool) {
+	a.do("helper", func(ctx context.Context) error {
+		if err := a.d.Core.InstallHelper(ctx); err != nil || !thenTUN {
+			return err
+		}
+		return a.d.Core.SetConnectionMode(ctx, port.ModeTUN)
+	}, a.helperDone)
+}
+
+// helperDone reports what a helper call returned. A cancelled approval is
+// not an error (3.8), and a failed installation or removal shows in the
+// service row, from Snapshot.Helper.Problem.
+func (a *App) helperDone(err error) {
+	if err != nil && !errors.Is(err, port.ErrHelperCancelled) && !errors.Is(err, port.ErrHelperFailed) {
+		a.toast = a.T(view.ErrorText(err))
+	}
+}
+
+// installDialog says why an administrator's approval is needed and what
+// the service does, before InstallHelper (3.8).
+func (a *App) installDialog(c *mui.Context, p pal) {
+	st := &a.settings
+	a.dialog(c, p, &st.installOpen, a.tr("settings.install.title"), func() {
+		mui.Text(c, a.tr("settings.install.why")).FontSize(tokens.ClientFontSize14).Wrap()
+		mui.Text(c, a.tr("settings.install.what")).FontSize(tokens.ClientFontSize14).Wrap()
+		if a.d.Linux {
+			mui.Text(c, a.tr("settings.install.package_hint")).FontSize(tokens.ClientFontSize12).TextColor(col(p.Muted)).Wrap()
+		}
+	}, func() {
+		if mui.Button(c, a.tr("switch.dialog.cancel")).Focus().Clicked() {
+			st.installOpen = false
+		}
+		if a.primary(a.kc(c, KeyHelperInstall), p, a.tr("settings.install.confirm"), !a.busy["helper"]).PaddingX(20).Clicked() {
+			st.installOpen = false
+			a.installHelper(true)
+		}
+	})
+}
+
+// removeDialog confirms before UninstallHelper (3.8).
+func (a *App) removeDialog(c *mui.Context, p pal) {
+	st := &a.settings
+	a.dialog(c, p, &st.removeOpen, a.tr("settings.remove.title"), func() {
+		mui.Text(c, a.tr("settings.remove.message")).FontSize(tokens.ClientFontSize14).Wrap()
+	}, func() {
+		if mui.Button(c, a.tr("switch.dialog.cancel")).Focus().Clicked() {
+			st.removeOpen = false
+		}
+		if a.primary(a.kc(c, KeyHelperRemove), p, a.tr("settings.remove.confirm"), !a.busy["helper"]).PaddingX(20).Clicked() {
+			st.removeOpen = false
+			a.do("helper", func(ctx context.Context) error { return a.d.Core.UninstallHelper(ctx) }, a.helperDone)
+		}
 	})
 }
 

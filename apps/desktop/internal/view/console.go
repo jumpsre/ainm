@@ -26,6 +26,12 @@ type Console struct {
 	Duration string
 	Sub      []Text
 
+	// Method is the method of the connection in place, shown next to the
+	// state ("系统代理" or "全局接管（TUN）"); zero when there is none.
+	// MethodTone is warning when it is not the one the user chose.
+	Method     Text
+	MethodTone Tone
+
 	Selector Selector
 
 	// The egress area.
@@ -43,11 +49,13 @@ type Console struct {
 	RatesLive bool
 	RatesZero bool
 
-	// The local port and system proxy row.
+	// The local port and system proxy row; PortHidden under TUN, which has
+	// neither a local port nor a system proxy.
 	Port         string
 	SysProxy     Text
 	SysProxyTone Tone
 	EnvEnabled   bool
+	PortHidden   bool
 
 	// Steps is set while connecting (four steps); Problem for a failure or
 	// an invalid configuration (not for a revoked allocation, which is a
@@ -220,6 +228,12 @@ func ConsoleOf(s port.Snapshot, r Recall) Console {
 	if busy {
 		v.Selector.Enabled = false
 	}
+	if v.Method = MethodText(s.ActiveMode); !v.Method.IsZero() {
+		v.MethodTone = ToneMuted
+		if fellBack(s) {
+			v.MethodTone = ToneWarning
+		}
+	}
 
 	// The egress area.
 	expectedIP := ""
@@ -274,6 +288,7 @@ func ConsoleOf(s port.Snapshot, r Recall) Console {
 		v.EnvEnabled = true
 	}
 	v.SysProxy, v.SysProxyTone = sysProxyText(s.SystemProxy)
+	v.PortHidden = s.ActiveMode == port.ModeTUN
 	return v
 }
 
