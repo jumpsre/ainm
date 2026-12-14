@@ -47,7 +47,7 @@ func testKernel(t *testing.T) port.Kernel {
 
 // Seed a signed, encrypted remembered bundle. This models an earlier
 // successful synchronization without requiring a management server.
-func offlineOptions(t *testing.T, kernel port.Kernel, nodeURL, probeURL string) port.Options {
+func offlineOptions(t *testing.T, kernel port.Kernel, nodeURL, probeURL string, edits ...func(*client.Bundle)) port.Options {
 	o := options(t)
 	o.Kernel = kernel
 	clock := newClock()
@@ -95,6 +95,9 @@ func offlineOptions(t *testing.T, kernel port.Kernel, nodeURL, probeURL string) 
 	a.Node.ID = "node"
 	a.Node.Node = mihomo.Node{Server: u.Hostname(), Port: portNum, Protocol: "http", Transport: mihomo.Transport{Security: "none", Network: "tcp"}}
 	b.Allocations = []client.Allocation{a}
+	for _, edit := range edits {
+		edit(&b)
+	}
 	payload, e := json.Marshal(b)
 	must(t, e)
 	raw, e := json.Marshal(map[string]string{"kid": "test", "payload": enc.EncodeToString(payload), "signature": enc.EncodeToString(ed25519.Sign(priv, payload))})

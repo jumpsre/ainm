@@ -71,3 +71,37 @@ func NewProfile(g mihomo.Generated) (Profile, error) {
 func (p Profile) Unexpected(c mihomo.Connection) bool {
 	return slices.Contains(c.Chains, "DIRECT") && (p.mode != "rule" || p.routes[key(c.Rule, c.RulePayload)] != "DIRECT")
 }
+
+// NewTUNProfile classifies helper connections using the signed policy and the
+// fixed TUN routing exceptions. The helper owns its generated document.
+func NewTUNProfile(c mihomo.Config) Profile {
+	p := Profile{mode: "rule", dnsMode: "redir-host", ipv6: c.IPv6, dnsIPv6: c.IPv6, routes: make(map[ruleKey]string)}
+	if !c.IPv6 {
+		p.routes[key("IP-CIDR6", "::/0")] = "REJECT"
+	}
+	if c.Mode == "direct" {
+		p.mode = "direct"
+	}
+	for _, cidr := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"} {
+		p.routes[key("IP-CIDR", cidr)] = "DIRECT"
+	}
+	hostRule := func(host string) ruleKey {
+		if ip, err := netip.ParseAddr(host); err == nil {
+			return key("IP-CIDR", netip.PrefixFrom(ip, ip.BitLen()).String())
+		}
+		return key("DOMAIN", host)
+	}
+	p.routes[hostRule(c.ProbeHost)] = "PROXY"
+	for _, host := range c.APIHosts {
+		p.routes[hostRule(host)] = "DIRECT"
+	}
+	if c.Mode == "rule" {
+		for _, r := range c.Rules {
+			k := key(r.Type, r.Value)
+			if _, exists := p.routes[k]; !exists {
+				p.routes[k] = r.Target
+			}
+		}
+	}
+	return p
+}

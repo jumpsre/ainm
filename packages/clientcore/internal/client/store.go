@@ -128,8 +128,8 @@ func (s *Store) clearSession() error {
 
 var logs = map[port.LogKind]string{port.LogApp: "logs_app", port.LogConnection: "logs_connection", port.LogDiagnostic: "logs_diag"}
 
-// Record accepts only enumerated event names and numeric fields. Raw protocol,
-// kernel and diagnostic messages never reach SQLite.
+// Record accepts only enumerated event names and numeric fields. Raw protocol and
+// diagnostic messages never reach SQLite.
 func (s *Store) Record(at time.Time, kind port.LogKind, level, event string, fields map[string]int64) error {
 	table, ok := logs[kind]
 	if !ok {
@@ -158,11 +158,34 @@ func (s *Store) Record(at time.Time, kind port.LogKind, level, event string, fie
 	if _, err = tx.Exec("INSERT INTO "+table+" VALUES(?,?,?)", at.UnixNano(), level, event); err != nil {
 		return err
 	}
-	if _, err = tx.Exec("DELETE FROM "+table+" WHERE at<=?", at.AddDate(0, 0, -14).UnixNano()); err != nil {
+	return trimAndCommit(tx, table, at)
+}
+
+// RecordHelperLogs accepts a page from the registered helper's redacted Logs
+// stream. Commit the page and the existing retention limits atomically.
+func (s *Store) RecordHelperLogs(ctx context.Context, entries []port.LogEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	tx, err := s.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, e := range entries {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO logs_connection VALUES(?,?,?)", e.At.UnixNano(), e.Level, e.Message); err != nil {
+			return err
+		}
+	}
+	return trimAndCommit(tx, "logs_connection", entries[len(entries)-1].At)
+}
+
+func trimAndCommit(tx *sql.Tx, table string, at time.Time) error {
+	if _, err := tx.Exec("DELETE FROM "+table+" WHERE at<=?", at.AddDate(0, 0, -14).UnixNano()); err != nil {
 		return err
 	}
 	// Keep the newest 1 MiB of entry payloads in each log.
-	_, err = tx.Exec("DELETE FROM " + table + " WHERE rowid IN (SELECT id FROM (SELECT rowid id,sum(length(message)+length(level)+8) OVER (ORDER BY at DESC,rowid DESC) bytes FROM " + table + ") WHERE bytes>1048576)")
+	_, err := tx.Exec("DELETE FROM " + table + " WHERE rowid IN (SELECT id FROM (SELECT rowid id,sum(length(message)+length(level)+8) OVER (ORDER BY at DESC,rowid DESC) bytes FROM " + table + ") WHERE bytes>1048576)")
 	if err != nil {
 		return err
 	}
@@ -296,4 +319,14 @@ func (s *Store) SystemProxyEnabled() (bool, error) {
 }
 func (s *Store) SetSystemProxyEnabled(enabled bool) error {
 	return s.save("systemProxyEnabled", enabled)
+}
+
+func (s *Store) ConnectionMode() (port.ConnectionMode, error) {
+	mode := port.ModeSystemProxy
+	_, err := s.load("connectionMode", &mode)
+	return mode, err
+}
+
+func (s *Store) SetConnectionMode(mode port.ConnectionMode) error {
+	return s.save("connectionMode", mode)
 }

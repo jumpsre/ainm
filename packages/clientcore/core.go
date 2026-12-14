@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,12 +22,16 @@ import (
 )
 
 type core struct {
+	modeMu         sync.Mutex // serializes helper administration, mode changes and Connect admission
+	helper         *helperIPC
+	runningProbe   string     // protected by control
 	proxyMu        sync.Mutex // serializes platform operations and the connected transition
 	proxy          proxyJournal
-	cleanup        *mihomo.Manager // protected by control
-	running        mihomo.Config   // protected by control
+	cleanup        kernelBackend // protected by control
+	running        mihomo.Config // protected by control
 	lastInvalid    *port.Problem
 	generation     uint64
+	disconnects    uint64     // explicit Disconnect calls, including while already idle
 	mu             sync.Mutex // snapshot, subscriptions, live connection and operation lifetime
 	reconcileMu    sync.Mutex
 	control        sync.Mutex // serializes changes to the running manager
@@ -48,19 +53,21 @@ type core struct {
 	wake           chan struct{}
 	sessionID      string
 	syncCancel     context.CancelFunc
-	manager        *mihomo.Manager
+	manager        kernelBackend
 	active         *attempt
 	probe          client.ProbeConfig
 	profile        diagnostics.Profile
 	diagDone       chan struct{}
-	diagManager    *mihomo.Manager
+	diagManager    kernelBackend
 	diagBundle     *client.Bundle
 	diagAllocation string
 	revokedIDs     map[string]bool
 }
 type attempt struct {
-	invalid    *port.Problem // protected by core.mu
-	cleanupErr error         // read after done closes
+	id         string
+	mode       port.ConnectionMode // used only by start and its subsequent monitor
+	invalid    *port.Problem       // protected by core.mu
+	cleanupErr error               // read after done closes
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -164,9 +171,15 @@ func New(o port.Options) (port.Core, error) {
 	c := &core{ctx: ctx, cancel: cancel, opts: o, dir: work, lock: lock, store: store, api: api, clock: api.Clock, subs: make(map[chan struct{}]bool), wake: make(chan struct{}, 1), closeDone: make(chan struct{})}
 	c.proxy = proxy
 	c.s.SystemProxy = c.proxy.state(enabled)
-	// Until M4b-CC: system proxy only, no helper (docs/plan/M4b-plan.md 4.4).
-	c.s.ConnectionMode = port.ModeSystemProxy
-	c.s.Helper = port.HelperState{State: port.HelperUnsupported}
+	c.s.ConnectionMode, e = store.ConnectionMode()
+	if e != nil {
+		cancel()
+		return nil, public(e)
+	}
+	if runtime.GOOS == "linux" && o.Helper.Path != "" && o.Helper.Version != "" && o.Helper.SHA256 != "" {
+		c.helper = newHelperIPC(o.Helper.Socket)
+	}
+	c.s.Helper, _ = c.helper.status(ctx, o.Helper.Version)
 	c.s.Connection = port.ConnectionStatus{State: port.StateDisconnected, Since: c.clock.Now()}
 	c.s.Diagnostics = initialDiagnostics()
 	c.reconcile()
@@ -299,6 +312,13 @@ func (c *core) Logs(ctx context.Context, q port.LogQuery) ([]port.LogEntry, erro
 		return nil, e
 	}
 	defer end()
+	c.mu.Lock()
+	tun, _ := c.manager.(*tunKernel)
+	c.mu.Unlock()
+	if tun != nil && (q.Kind == "" || q.Kind == port.LogConnection) {
+		// Previously stored pages remain readable during an IPC outage.
+		_ = tun.readLogs(ctx, c.store)
+	}
 	v, e := c.store.Logs(ctx, q)
 	return v, public(e)
 }
@@ -514,6 +534,15 @@ func allocation(b *client.Bundle, id string) *client.Allocation {
 }
 func (c *core) setState(state port.ConnectionState, id string, p *port.Problem) {
 	c.store.Record(c.clock.Now(), port.LogConnection, "info", string(state), nil)
+	if state == port.StateDisconnected && c.s.Helper.Problem != nil {
+		switch c.s.Helper.Problem.Code {
+		case port.ProblemTUNFailed, port.ProblemHelperUnavailable:
+			c.s.Helper.Problem = nil
+		}
+	}
+	if state != port.StateConnected && state != port.StateReconnecting {
+		c.s.ActiveMode = ""
+	}
 	c.s.Connection = port.ConnectionStatus{State: state, AllocationID: id, Since: later(c.clock.Now(), c.s.At), Problem: p}
 	c.changed()
 }

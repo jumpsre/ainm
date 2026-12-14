@@ -503,3 +503,28 @@ func TestSystemProxyReconnect(t *testing.T) {
 	proxyStatus(t, c, port.SystemProxyOff, "")
 	verify()
 }
+
+func TestSystemProxyRestoredForTUN(t *testing.T) {
+	proxyFixture(t)
+	verify, _ := proxyBaseline(t)
+	h := newFakeHelper(t)
+	h.serve(t)
+	o, _ := tunnelOptions(t, h)
+	o.ManageSystemProxy = true
+	c := openProxyCore(t, o)
+	ctx := t.Context()
+	must(t, c.Connect(ctx, ""))
+	verifyApplied(t, c)
+	must(t, c.SetConnectionMode(ctx, port.ModeTUN))
+	if s := c.Snapshot(); s.ActiveMode != port.ModeTUN || s.LocalProxy != nil {
+		t.Fatal("TUN did not replace the mixed listener")
+	}
+	verify()
+	must(t, c.SetSystemProxyEnabled(ctx, true))
+	proxyStatus(t, c, port.SystemProxyOff, "")
+	verify()
+	must(t, c.SetConnectionMode(ctx, port.ModeSystemProxy))
+	verifyApplied(t, c)
+	must(t, c.Close())
+	verify()
+}

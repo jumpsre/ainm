@@ -2,14 +2,8 @@ package clientcore
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/netip"
-	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jumpsre/ainm/apps/desktop/port"
@@ -31,48 +25,17 @@ func diagRequest(b *client.Bundle, id string, p client.ProbeConfig, profile diag
 	}
 	return r
 }
-func verify(ctx context.Context, clock port.Clock, m *mihomo.Manager, r diagnostics.Request) *port.Egress {
-	u, err := url.Parse(r.EgressURL)
-	if err != nil || u.User != nil || u.Hostname() == "" || !strings.EqualFold(u.Hostname(), r.ProbeHost) {
+func verify(ctx context.Context, clock port.Clock, m kernelBackend, r diagnostics.Request) *port.Egress {
+	item := diagnostics.ProbeEgress(ctx, m, r)
+	if item.Observed == "" {
 		return nil
 	}
-	host, _ := netip.ParseAddr(u.Hostname())
-	if u.Scheme != "https" && !(u.Scheme == "http" && (host.IsLoopback() || strings.EqualFold(u.Hostname(), "localhost"))) {
-		return nil
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil
-	}
-	proxy := url.URL{Scheme: "http", Host: m.MixedAddress()}
-	tr := &http.Transport{Proxy: http.ProxyURL(&proxy)}
-	defer tr.CloseIdleConnections()
-	client := http.Client{Transport: tr, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 4097))
-	var answer struct{ IP string }
-	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &answer) != nil {
-		return nil
-	}
-	ip, err := netip.ParseAddr(answer.IP)
-	expected, e := netip.ParseAddr(r.ExpectedIP)
-	if err != nil || e != nil || ip.Zone() != "" || expected.Zone() != "" {
-		return nil
-	}
-	return &port.Egress{IP: ip.Unmap().String(), Expected: r.ExpectedIP, Matches: ip.Unmap() == expected.Unmap(), At: clock.Now()}
-
+	return &port.Egress{IP: item.Observed, Expected: item.Expected, Matches: item.Status == port.DiagPass, At: clock.Now()}
 }
 
 // checkApplied verifies the published bundle after a successful live reload.
 // A later switch, reload, disconnect or session end supersedes this work.
-func (c *core) checkApplied(a *attempt, m *mihomo.Manager, b *client.Bundle, id string) {
+func (c *core) checkApplied(a *attempt, m kernelBackend, b *client.Bundle, id string) {
 	c.control.Lock()
 	c.mu.Lock()
 	if a.ctx.Err() != nil || c.active != a || c.manager != m || c.bundle != b || c.s.Connection.AllocationID != id {
@@ -318,32 +281,15 @@ func (c *core) CloseConnections(ctx context.Context) error {
 		return e
 	}
 	defer end()
+	c.control.Lock()
+	defer c.control.Unlock()
 	c.mu.Lock()
 	m := c.manager
 	c.mu.Unlock()
 	if m == nil {
 		return fail(port.ErrNotConnected)
 	}
-	list, e := m.Connections(ctx)
-	if e != nil {
-		return public(e)
-	}
-	for _, v := range list {
-		if e = m.CloseConnection(ctx, v.ID); e != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			// A connection can finish normally between listing it and DELETE.
-			remaining, err := m.Connections(ctx)
-			if err != nil {
-				return public(err)
-			}
-			if slices.ContainsFunc(remaining, func(candidate mihomo.Connection) bool { return candidate.ID == v.ID }) {
-				return public(e)
-			}
-		}
-	}
-	return nil
+	return public(m.closeConnections(ctx))
 }
 func (c *core) MeasureDelay(ctx context.Context, id string) (time.Duration, error) {
 	ctx, end, e := c.begin(ctx)

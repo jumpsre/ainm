@@ -122,25 +122,32 @@ func (c *core) apply(ctx context.Context, b *client.Bundle) *port.Problem {
 	}
 	cfg := kernelConfig(b, choose(b, id))
 	c.mu.Lock()
-	m := c.manager
+	m, probeURL := c.manager, c.probe.EgressURL
 	c.mu.Unlock()
 	if m != nil && id != "" {
 		cfg.MixedPort = c.running.MixedPort
 		cfg.DNSPort = c.running.DNSPort
-		if reflect.DeepEqual(cfg, c.running) {
+		_, tun := m.(*tunKernel)
+		if reflect.DeepEqual(cfg, c.running) && (!tun || c.runningProbe == probeURL) {
 			return nil
 		}
-		g, err := mihomo.Generate(cfg)
-		if err != nil {
-			return reason(port.ProblemConfigGenerate)
+		var profile diagnostics.Profile
+		if tun {
+			profile = diagnostics.NewTUNProfile(cfg)
+		} else {
+			g, err := mihomo.Generate(cfg)
+			if err != nil {
+				return reason(port.ProblemConfigGenerate)
+			}
+			profile, err = diagnostics.NewProfile(g)
+			if err != nil {
+				return reason(port.ProblemConfigGenerate)
+			}
 		}
-		profile, err := diagnostics.NewProfile(g)
-		if err != nil {
-			return reason(port.ProblemConfigGenerate)
-		}
-		if err = m.Reload(ctx, cfg); err != nil {
+		if err := m.reload(ctx, cfg, probeURL); err != nil {
 			return reason(port.ProblemConfigKernelReject)
 		}
+		c.runningProbe = probeURL
 		c.running = cfg
 		c.mu.Lock()
 		c.profile = profile
@@ -203,6 +210,7 @@ func (c *core) Disconnect(ctx context.Context) error {
 	}
 	defer end()
 	c.mu.Lock()
+	c.disconnects++
 	a := c.active
 	if a != nil {
 		if c.s.Connection.State == port.StateConnected || c.s.Connection.State == port.StateReconnecting {
@@ -229,33 +237,47 @@ func (c *core) Connect(ctx context.Context, id string) error {
 		return e
 	}
 	defer end()
+	c.modeMu.Lock()
+	if err := ctx.Err(); err != nil {
+		c.modeMu.Unlock()
+		return err
+	}
+	a, b, err := c.admit(id)
+	c.modeMu.Unlock()
+	if err != nil || a == nil {
+		return err
+	}
+	return c.runConnect(ctx, a, b)
+}
+
+func (c *core) admit(id string) (*attempt, *client.Bundle, error) {
 	c.reconcile()
 	c.mu.Lock()
 	if c.s.Session.Status != port.SessionSignedIn {
 		c.mu.Unlock()
-		return fail(port.ErrNotSignedIn)
+		return nil, nil, fail(port.ErrNotSignedIn)
 	}
 	b := c.bundle
 	if b == nil || !c.s.Config.Valid {
 		c.mu.Unlock()
-		return fail(port.ErrConfigUnavailable)
+		return nil, nil, fail(port.ErrConfigUnavailable)
 	}
 	switch c.s.Connection.State {
 	case port.StateConnected:
 		same := id == "" || id == c.s.Connection.AllocationID
 		c.mu.Unlock()
 		if same {
-			return nil
+			return nil, nil, nil
 		}
-		return fail(port.ErrInvalidState)
+		return nil, nil, fail(port.ErrInvalidState)
 	case port.StateDisconnected, port.StateFailed, port.StateConfigInvalid:
 	default:
 		c.mu.Unlock()
-		return fail(port.ErrInvalidState)
+		return nil, nil, fail(port.ErrInvalidState)
 	}
 	if len(b.Allocations) == 0 {
 		c.mu.Unlock()
-		return &port.Error{Code: port.ErrConnectFailed, Problem: reason(port.ProblemNoAllocations)}
+		return nil, nil, &port.Error{Code: port.ErrConnectFailed, Problem: reason(port.ProblemNoAllocations)}
 	}
 	if id == "" {
 		id = c.s.Config.Selected
@@ -263,24 +285,28 @@ func (c *core) Connect(ctx context.Context, id string) error {
 	id = choose(b, id)
 	if allocation(b, id) == nil || c.revokedIDs[id] {
 		c.mu.Unlock()
-		return fail(port.ErrAllocationNotFound)
+		return nil, nil, fail(port.ErrAllocationNotFound)
 	}
-	if e = c.store.SetSelection(b.UserID, id); e != nil {
+	if e := c.store.SetSelection(b.UserID, id); e != nil {
 		c.mu.Unlock()
-		return public(e)
+		return nil, nil, public(e)
 	}
 	c.s.Config.Selected = id
 	life, cancel := context.WithCancel(c.ctx)
-	a := &attempt{ctx: life, cancel: cancel, done: make(chan struct{}), exited: make(chan struct{}, 1)}
+	a := &attempt{id: id, mode: c.s.ConnectionMode, ctx: life, cancel: cancel, done: make(chan struct{}), exited: make(chan struct{}, 1)}
 	c.active = a
 	c.setState(port.StateConnecting, id, nil)
 	c.s.Connection.Step = port.StepValidateConfig
 	c.mu.Unlock()
+	return a, b, nil
+}
+func (c *core) runConnect(ctx context.Context, a *attempt, b *client.Bundle) error {
+	cancel, id := a.cancel, a.id
 	stop := context.AfterFunc(ctx, cancel)
 	cfg := kernelConfig(b, id)
 	result, p := c.start(a, b, &cfg)
 	c.proxyMu.Lock()
-	if p == nil && a.ctx.Err() == nil && c.proxy.supported() && c.Snapshot().SystemProxy.Enabled {
+	if p == nil && a.ctx.Err() == nil && a.mode == port.ModeSystemProxy && c.proxy.supported() && c.Snapshot().SystemProxy.Enabled {
 		c.proxy.set(a.ctx, cfg.MixedPort, cfg.APIHosts)
 	}
 	c.mu.Lock()
@@ -339,6 +365,7 @@ func (c *core) stopManager(reconnecting bool) error {
 	}
 	c.manager = nil
 	c.running = mihomo.Config{}
+	c.runningProbe = ""
 	if !reconnecting && c.s.LocalProxy != nil {
 		c.s.LocalProxy = nil
 		c.changed()
@@ -402,6 +429,29 @@ func (c *core) start(a *attempt, b *client.Bundle, cfg *mihomo.Config) (*port.Eg
 	if c.cleanStopped() != nil {
 		return nil, reason(port.ProblemKernelStart)
 	}
+	var owner net.Conn
+	if a.mode == port.ModeTUN {
+		var state port.HelperState
+		state, _, owner = c.helper.openStatus(a.ctx, c.opts.Helper.Version)
+		if state.State != port.HelperReady {
+			if a.ctx.Err() != nil {
+				return nil, nil
+			}
+			state.Problem = reason(port.ProblemHelperUnavailable)
+			a.mode = port.ModeSystemProxy
+		}
+		c.mu.Lock()
+		c.s.Helper = state
+		c.changed()
+		c.mu.Unlock()
+	}
+	// Until launch transfers ownership, cancellation or failed validation
+	// still has to release the checked socket.
+	defer func() {
+		if owner != nil {
+			owner.Close()
+		}
+	}()
 	var profile diagnostics.Profile
 	var observed *port.Egress
 	problem := c.runSteps(a,
@@ -409,13 +459,26 @@ func (c *core) start(a *attempt, b *client.Bundle, cfg *mihomo.Config) (*port.Eg
 			if !c.Snapshot().At.Before(b.LeaseExpiresAt) {
 				return reason(port.ProblemLeaseExpired)
 			}
+			if owner != nil {
+				profile = diagnostics.NewTUNProfile(*cfg)
+				return nil
+			}
 			var problem *port.Problem
 			profile, problem = c.validate(a.ctx, cfg)
 			return problem
 		}},
-		stage{port.StepStartKernel, func() *port.Problem { return c.launch(a, cfg, profile) }},
+		stage{port.StepStartKernel, func() *port.Problem {
+			if owner == nil {
+				return c.launch(a, cfg, profile)
+			}
+			p := c.launchTUN(a, owner, *cfg, profile)
+			if p == nil {
+				owner = nil
+			}
+			return p
+		}},
 		stage{port.StepEstablish, func() *port.Problem {
-			if !establish(a.ctx, c.manager, b.ControlPlane.ProbeHost) {
+			if !c.manager.reachable(a.ctx, cfg.Selected, b.ControlPlane.ProbeHost) {
 				return reason(port.ProblemNodeUnreachable)
 			}
 			return nil
@@ -459,7 +522,7 @@ func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profil
 		return reason(port.ProblemKernelStart)
 	}
 	c.mu.Lock()
-	c.manager = m
+	c.manager = &systemKernel{m}
 	c.running = *cfg
 	c.profile = profile
 	c.s.LocalProxy = &port.LocalProxy{Host: "127.0.0.1", Port: cfg.MixedPort}
@@ -491,6 +554,7 @@ func establish(ctx context.Context, m *mihomo.Manager, host string) bool {
 }
 
 func (c *core) connected(a *attempt, id string, eg *port.Egress, version int64) {
+	c.s.ActiveMode = a.mode
 	c.setState(port.StateConnected, id, nil)
 	c.s.Connection.Egress = eg
 	c.wg.Go(func() {
@@ -514,12 +578,16 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 			failure = reason(port.ProblemKernelExited)
 		case <-t.C():
 			c.mu.Lock()
-			m, b := c.manager, c.bundle
+			m, b, id := c.manager, c.bundle, c.s.Connection.AllocationID
 			c.mu.Unlock()
 			if m == nil || b == nil {
 				return
 			}
-			if establish(a.ctx, m, b.ControlPlane.ProbeHost) {
+			if tun, ok := m.(*tunKernel); ok && !c.tunRunning(a.ctx, tun) {
+				failure = reason(port.ProblemKernelExited)
+				break
+			}
+			if m.reachable(a.ctx, id, b.ControlPlane.ProbeHost) {
 				misses = 0
 				continue
 			}
@@ -550,6 +618,7 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 			failure = reason(port.ProblemKernelStart)
 			return
 		}
+		previousMode := a.mode
 		for n := 1; ; n++ {
 			if a.ctx.Err() != nil || n > policy.MaxAttempts {
 				return
@@ -583,7 +652,7 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 			}
 			if p != nil {
 				failure = p
-				if n == policy.MaxAttempts {
+				if n == policy.MaxAttempts || p.Code == port.ProblemTUNFailed {
 					return
 				}
 				if err := c.stopManager(true); err != nil {
@@ -592,11 +661,17 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 				}
 				continue
 			}
+			c.proxyMu.Lock()
+			if previousMode == port.ModeTUN && a.mode == port.ModeSystemProxy && c.proxy.supported() && c.Snapshot().SystemProxy.Enabled {
+				c.proxy.set(a.ctx, cfg.MixedPort, cfg.APIHosts)
+			}
 			c.mu.Lock()
 			if a.ctx.Err() == nil {
+				c.publishProxyLocked(c.s.SystemProxy.Enabled)
 				c.connected(a, id, eg, b.Version)
 			}
 			c.mu.Unlock()
+			c.proxyMu.Unlock()
 			failure = nil
 			misses = 0
 			break

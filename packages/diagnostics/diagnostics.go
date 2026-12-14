@@ -2,7 +2,10 @@ package diagnostics
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -22,15 +25,28 @@ type Request struct {
 	TTL                              time.Duration // zero uses the default ten minutes
 }
 
-// Run reads the supplied manager and timestamps results with clock.
-func Run(ctx context.Context, clock port.Clock, m *mihomo.Manager, r Request) port.DiagnosticsState {
+// Backend exposes the diagnostic operations of a running kernel. MixedAddress
+// is empty for a TUN backend, whose ordinary sockets are routed by the OS.
+type Backend interface {
+	MixedAddress() string
+	QueryDNS(context.Context, string, string) ([]netip.Addr, error)
+	Connections(context.Context) ([]mihomo.Connection, error)
+}
+
+type tunnelDNS interface {
+	Backend
+	DNSSeen(context.Context, string) (bool, error)
+}
+
+// Run reads the supplied backend and timestamps results with clock.
+func Run(ctx context.Context, clock port.Clock, m Backend, r Request) port.DiagnosticsState {
 	var s port.DiagnosticsState
 	record := func(item port.DiagItem) {
 		item.CheckedAt = clock.Now()
 		item.Critical = slices.Contains(r.Critical, item.Kind)
 		s.Items = append(s.Items, item)
 	}
-	record(egress(ctx, m, r))
+	record(ProbeEgress(ctx, m, r))
 	record(dns(ctx, m, r))
 	record(ipv6(ctx, m, r))
 	record(direct(ctx, m, r.Profile))
@@ -92,7 +108,10 @@ func addresses(ips []netip.Addr) string {
 	return strings.Join(out, ", ")
 }
 
-func dns(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
+func dns(ctx context.Context, m Backend, r Request) port.DiagItem {
+	if tun, ok := m.(tunnelDNS); ok {
+		return tunnelLookup(ctx, tun, r.ProbeHost)
+	}
 	i := port.DiagItem{Kind: port.DiagDNS, Source: "kernel DNS (A)", Expected: "fake-ip address"}
 	if r.Profile.dnsMode != "fake-ip" || m == nil {
 		return problem(i, port.DiagUnknown, port.ProblemDiagUnavailable, "fake-ip resolver unavailable")
@@ -111,7 +130,45 @@ func dns(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
 	return i
 }
 
-func ipv6(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
+// A unique, absolute name prevents resolver caches and search suffixes
+// from making an earlier lookup look like evidence for this run.
+func tunnelLookup(ctx context.Context, tun tunnelDNS, host string) port.DiagItem {
+	i := port.DiagItem{Kind: port.DiagDNS, Source: "system resolver and helper DNSSeen", Expected: "lookup observed by the kernel"}
+	suffix := strings.TrimSuffix(host, ".")
+	if _, err := netip.ParseAddr(suffix); err == nil || suffix == "" || len(suffix) > 215 || !strings.Contains(suffix, ".") {
+		suffix = testName
+	}
+	name := strings.ToLower(rand.Text()) + "." + suffix
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err := tun.QueryDNS(ctx, name, "A")
+	var dnsErr *net.DNSError
+	if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+		return problem(i, port.DiagUnknown, port.ProblemDiagUnavailable, "system lookup unavailable")
+	}
+	i.Observed = name
+	// The helper learns names from the asynchronous kernel log stream.
+	for n := 0; ; n++ {
+		seen, err := tun.DNSSeen(ctx, name)
+		if err != nil {
+			return problem(i, port.DiagUnknown, port.ProblemDiagUnavailable, "helper DNS evidence unavailable")
+		}
+		if seen {
+			i.Status = port.DiagPass
+			return i
+		}
+		if n == 3 {
+			return problem(i, port.DiagFail, port.ProblemDNSNotProxied, "")
+		}
+		select {
+		case <-ctx.Done():
+			return problem(i, port.DiagUnknown, port.ProblemDiagUnavailable, "lookup interrupted")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func ipv6(ctx context.Context, m Backend, r Request) port.DiagItem {
 	i := port.DiagItem{Kind: port.DiagIPv6, Source: "policy"}
 	if r.AllowIPv6 {
 		i.Status = port.DiagPass
@@ -126,7 +183,16 @@ func ipv6(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
 	enabled := r.Profile.ipv6 || r.Profile.dnsIPv6
 	i.Observed = fmt.Sprintf("ipv6=%t, dns.ipv6=%t", r.Profile.ipv6, r.Profile.dnsIPv6)
 	if m != nil {
-		ips, err := m.QueryDNS(ctx, testName, "AAAA")
+		name := testName
+		if _, tun := m.(tunnelDNS); tun {
+			i.Source = "TUN policy and system resolver (AAAA)"
+			i.Observed = "IPv6 disabled by policy"
+			name = r.ProbeHost
+			if _, err := netip.ParseAddr(name); err == nil || name == "" {
+				return problem(i, port.DiagUnknown, port.ProblemDiagUnavailable, "probe has no DNS name")
+			}
+		}
+		ips, err := m.QueryDNS(ctx, name, "AAAA")
 		if err == nil {
 			if len(ips) > 0 {
 				i.Observed += ", AAAA: " + addresses(ips)
@@ -145,7 +211,7 @@ func ipv6(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
 	return problem(i, port.DiagUnknown, port.ProblemDiagUnavailable, "AAAA query unavailable")
 }
 
-func direct(ctx context.Context, m *mihomo.Manager, p Profile) port.DiagItem {
+func direct(ctx context.Context, m Backend, p Profile) port.DiagItem {
 	i := port.DiagItem{Kind: port.DiagDirect, Expected: "0 unexpected DIRECT connections", Source: "kernel connections and generated rules"}
 	if p.mode == "direct" {
 		i.Observed = "direct mode"

@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/jumpsre/ainm/apps/desktop/port"
-	"github.com/jumpsre/ainm/packages/mihomo"
 )
 
-func egress(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
+// ProbeEgress checks the configured endpoint over the active backend.
+func ProbeEgress(ctx context.Context, m Backend, r Request) port.DiagItem {
 	i := port.DiagItem{Kind: port.DiagEgress, Expected: r.ExpectedIP, Source: "kernel mixed-port / egress probe"}
 	unavailable := func() port.DiagItem {
 		return problem(i, port.DiagUnknown, port.ProblemEgressUnknown, "could not verify the probe response")
@@ -37,8 +37,12 @@ func egress(ctx context.Context, m *mihomo.Manager, r Request) port.DiagItem {
 	if err != nil {
 		return unavailable()
 	}
-	proxy := url.URL{Scheme: "http", Host: m.MixedAddress()}
-	transport := &http.Transport{Proxy: http.ProxyURL(&proxy)}
+	transport := &http.Transport{}
+	if address := m.MixedAddress(); address != "" {
+		transport.Proxy = http.ProxyURL(&url.URL{Scheme: "http", Host: address})
+	} else if _, tun := m.(tunnelDNS); !tun {
+		return unavailable()
+	}
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
