@@ -2,6 +2,7 @@
 package mihomo
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ type Config struct {
 	APIHosts           []string
 	ProbeHost          string
 	MixedPort, DNSPort int
+	TUN                *TUNOptions `json:"-"`
 }
 type Allocation struct {
 	ID   string `json:"allocation_id"`
@@ -147,8 +149,17 @@ func hostRule(host, target string) (string, error) {
 	return "DOMAIN," + host + "," + target, nil
 }
 
-func (c Config) routing() ([]string, error) {
+var localNetworks = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"}
+
+func (c Config) routing(excluded []string) ([]string, error) {
 	var rules []string
+	if c.TUN != nil {
+		if !c.IPv6 {
+			rules = append(rules, "IP-CIDR6,::/0,REJECT,no-resolve")
+		}
+		// Upstream DNS routed by respect-rules originates inside the kernel.
+		rules = append(rules, "IN-TYPE,INNER,"+Group)
+	}
 	for _, host := range c.APIHosts {
 		r, err := hostRule(host, "DIRECT")
 		if err != nil {
@@ -156,7 +167,7 @@ func (c Config) routing() ([]string, error) {
 		}
 		rules = append(rules, r)
 	}
-	for _, cidr := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"} {
+	for _, cidr := range excluded {
 		typ := "IP-CIDR"
 		if strings.Contains(cidr, ":") {
 			typ = "IP-CIDR6"
@@ -187,13 +198,29 @@ func (c Config) routing() ([]string, error) {
 		default:
 			return nil, fmt.Errorf("unsupported policy rule type %q", r.Type)
 		}
-		rules = append(rules, line)
+		if c.TUN == nil || c.Mode == "rule" {
+			rules = append(rules, line)
+		}
 	}
 	target := Group
 	if c.Mode == "direct" {
 		target = "DIRECT"
 	}
-	return append(rules, "MATCH,"+target), nil
+	rules = append(rules, "MATCH,"+target)
+	// Mihomo skips rules for a selected TCP-only node on UDP. Preserve the
+	// policy decision instead of falling through to another rule or DIRECT.
+	if c.TUN != nil && slices.ContainsFunc(c.Allocations, func(a Allocation) bool { return a.Node.Protocol == "http" }) {
+		var guarded []string
+		for _, rule := range rules {
+			guarded = append(guarded, rule)
+			action := strings.TrimSuffix(rule, ",no-resolve")
+			if prefix, ok := strings.CutSuffix(action, ","+Group); ok {
+				guarded = append(guarded, prefix+",REJECT"+strings.TrimPrefix(rule, action))
+			}
+		}
+		rules = guarded
+	}
+	return rules, nil
 }
 
 type Generated struct {
@@ -203,13 +230,22 @@ type Generated struct {
 	ids                []string
 }
 
-func loopback(port int) string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) }
+func loopback(port int) string {
+	if port == 0 {
+		return ""
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+}
 
 // ErrConfigGenerate identifies errors the core reports as ProblemConfigGenerate.
 var ErrConfigGenerate = errors.New("cannot generate kernel configuration")
 
 func Generate(c Config) (Generated, error) {
-	g, err := generate(c)
+	return generateContext(context.Background(), c)
+}
+
+func generateContext(ctx context.Context, c Config) (Generated, error) {
+	g, err := generate(ctx, c, net.DefaultResolver.LookupNetIP)
 	if err != nil {
 		return Generated{}, fmt.Errorf("%w: %w", ErrConfigGenerate, err)
 	}
@@ -245,12 +281,22 @@ func (g Generated) JSON() ([]byte, error) {
 	return json.Marshal(g.document(""))
 }
 
-func generate(c Config) (Generated, error) {
+func generate(ctx context.Context, c Config, lookup lookupNetIP) (Generated, error) {
 	var g Generated
 	if c.Mode != "direct" && c.Mode != "rule" && c.Mode != "global" {
 		return g, errors.New("unsupported mode")
 	}
-	rules, err := c.routing()
+	excluded := localNetworks
+	var tun tunConfig
+	if c.TUN != nil {
+		var err error
+		tun, err = prepareTUN(ctx, &c, lookup)
+		if err != nil {
+			return g, err
+		}
+		excluded = tun.excluded
+	}
+	rules, err := c.routing(excluded)
 	if err != nil {
 		return g, err
 	}
@@ -278,6 +324,9 @@ func generate(c Config) (Generated, error) {
 		if err != nil {
 			return g, err
 		}
+		if c.TUN != nil && a.Node.Protocol != "http" {
+			p["udp"] = true
+		}
 		proxies = append(proxies, p)
 		if a.ID == c.Selected {
 			selected = true
@@ -288,25 +337,9 @@ func generate(c Config) (Generated, error) {
 	if !selected {
 		return g, errors.New("selected allocation missing")
 	}
-	if c.MixedPort < 0 || c.MixedPort > 65535 || c.DNSPort < 0 || c.DNSPort > 65535 {
-		return g, errors.New("invalid listener port")
-	}
-	ports := [2]int{c.MixedPort, c.DNSPort}
-	for i, p := range ports {
-		if p == 0 {
-			ports[i], err = availablePort(ports[1-i])
-			if err != nil {
-				return g, err
-			}
-		}
-	}
-	if ports[0] == ports[1] {
-		return g, errors.New("listener ports overlap")
-	}
 	nameservers := slices.Clone(c.DNS.Nameservers)
 	dns := map[string]any{
 		"enable":                  true,
-		"listen":                  loopback(ports[1]),
 		"ipv6":                    c.IPv6,
 		"enhanced-mode":           c.DNS.EnhancedMode,
 		"nameserver":              nameservers,
@@ -314,17 +347,48 @@ func generate(c Config) (Generated, error) {
 		"respect-rules":           c.DNS.EnhancedMode == "fake-ip",
 	}
 	settings := map[string]any{
-		"mixed-port":   ports[0],
-		"bind-address": "127.0.0.1",
-		"allow-lan":    false,
-		"mode":         c.Mode,
-		"ipv6":         c.IPv6,
-		"dns":          dns,
-		"rules":        rules,
-		"proxies":      proxies,
-		"profile":      map[string]bool{"store-selected": false, "store-fake-ip": false},
+		"allow-lan": false,
+		"mode":      c.Mode,
+		"ipv6":      c.IPv6,
+		"dns":       dns,
+		"rules":     rules,
+		"proxies":   proxies,
+		"profile":   map[string]bool{"store-selected": false, "store-fake-ip": false},
 	}
-	return Generated{MixedPort: ports[0], DNSPort: ports[1], settings: settings, selected: c.Selected, mode: c.Mode, ids: ids}, nil
+	g = Generated{settings: settings, selected: c.Selected, mode: c.Mode, ids: ids}
+	if c.TUN != nil {
+		tun.apply(&g, dns, c.IPv6)
+	} else {
+		ports, err := listenerPorts(c)
+		if err != nil {
+			return Generated{}, err
+		}
+		g.MixedPort, g.DNSPort = ports[0], ports[1]
+		settings["mixed-port"] = g.MixedPort
+		settings["bind-address"] = "127.0.0.1"
+		dns["listen"] = loopback(g.DNSPort)
+	}
+	return g, nil
+}
+
+func listenerPorts(c Config) ([2]int, error) {
+	ports := [2]int{c.MixedPort, c.DNSPort}
+	var err error
+	if c.MixedPort < 0 || c.MixedPort > 65535 || c.DNSPort < 0 || c.DNSPort > 65535 {
+		return ports, errors.New("invalid listener port")
+	}
+	for i, p := range ports {
+		if p == 0 {
+			ports[i], err = availablePort(ports[1-i])
+			if err != nil {
+				return ports, err
+			}
+		}
+	}
+	if ports[0] == ports[1] {
+		return ports, errors.New("listener ports overlap")
+	}
+	return ports, nil
 }
 
 func availablePort(exclude int) (int, error) {

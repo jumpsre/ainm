@@ -118,7 +118,7 @@ func StartBinary(ctx context.Context, o Options, c Config) (*Manager, error) {
 	return start(ctx, o, "", c, false)
 }
 func start(ctx context.Context, o Options, cache string, c Config, archive bool) (*Manager, error) {
-	g, err := Generate(c)
+	g, err := generateContext(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -346,6 +346,10 @@ func (m *Manager) ready(ctx context.Context, g Generated) error {
 	var state struct {
 		Mode      string
 		MixedPort int `json:"mixed-port"`
+		Tun       struct {
+			Enable bool
+			Device string
+		}
 	}
 	if err := m.request(ctx, "GET", "/configs", nil, &state); err != nil {
 		return err
@@ -353,11 +357,15 @@ func (m *Manager) ready(ctx context.Context, g Generated) error {
 	if !strings.EqualFold(state.Mode, g.mode) || state.MixedPort != g.MixedPort {
 		return errors.New("kernel configuration pending")
 	}
-	dns, err := (&net.Dialer{}).DialContext(ctx, "tcp4", loopback(g.DNSPort))
-	if err != nil {
-		return err
+	if g.DNSPort != 0 {
+		dns, err := (&net.Dialer{}).DialContext(ctx, "tcp4", loopback(g.DNSPort))
+		if err != nil {
+			return err
+		}
+		dns.Close()
+	} else if !state.Tun.Enable || state.Tun.Device != tunDevice {
+		return errors.New("kernel TUN configuration pending")
 	}
-	dns.Close()
 	if g.mode == "global" {
 		// Read back both selectors exactly as the kernel initialized them.
 		for _, selection := range []struct{ group, want string }{{"GLOBAL", Group}, {Group, g.selected}} {
@@ -383,12 +391,15 @@ func (m *Manager) Reload(ctx context.Context, c Config) error {
 	if m.ctx.Err() != nil || m.cmd == nil {
 		return errors.New("kernel stopped")
 	}
+	if (m.cfg.MixedPort == 0) != (c.TUN != nil) {
+		return fmt.Errorf("%w: changing the connection mode requires a new kernel", ErrConfigGenerate)
+	}
 	if c.Selected == "" {
 		c.Selected = m.cfg.selected
 	}
 	c.MixedPort = m.cfg.MixedPort
 	c.DNSPort = m.cfg.DNSPort
-	g, err := Generate(c)
+	g, err := generateContext(ctx, c)
 	if err != nil {
 		return err
 	}

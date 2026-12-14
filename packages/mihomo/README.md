@@ -6,6 +6,8 @@
 
 `Generate(cfg)` 返回的 `Generated` 包含实际的 `MixedPort` 和 `DNSPort`。输入端口为零时，生成器在 IPv4 回环地址选择可用端口。需要预先生成时，可将这两个结果填回启动配置。`Generated.JSON()` 可读取生成内容，其中含有明文节点凭据。生成器、启动与热更新均可用 `errors.Is(err, mihomo.ErrConfigGenerate)` 识别应向上层报告为 `ProblemConfigGenerate` 的错误，包括 GEOIP 策略。
 
+Linux helper 在每次启动和热更新时设置 `Config.TUN = &mihomo.TUNOptions{RegisteredUID: uid, ResolverUID: resolverUID}`。UID 取自本地登记与账户检查，`ResolverUID` 为 `nil` 时仅接管登记用户。TUN 形式的两个返回端口均为零。生成器解析并固定节点地址，校验 DNS 上游，并将管理 API 解析出的每个地址加入路由排除列表。三种策略模式都由内核的 `rule` 模式执行，`MATCH` 实现默认代理或直连，从而在全局和直连策略下也能执行 IPv6 拒绝规则。优先级 9041 的 DNS 路由规则由 helper 安装。
+
 `StartBinary(ctx, opts, cfg)` 接收 `Options.Binary` 和 `Options.SHA256`（可执行文件的十六进制小写摘要）。调用方应提供自己控制的可执行文件路径。`Options.DataDir` 是已存在的数据目录，为空时使用系统临时目录。每个实例新建仅当前用户可访问的运行目录。启动时先校验摘要并运行 `-t`，再校验摘要并启动进程，等待控制器返回预期版本、模式和端口，并设置选择项。内核继承调用方的 `SSL_CERT_FILE`。
 
 独立的归档入口 `Unpack(ctx, cache, dir)` 读取当前平台锁定的官方归档，校验后解压到调用方准备好的空私有目录，返回可执行文件路径。`Start(ctx, cache, cfg)` 将归档解压到实例目录并启动。缓存布局为 `<cache>/v1.19.34/<官方文件名>`。空缓存路径优先采用 `AINM_MIHOMO_CACHE`，其次为用户缓存中的 `ainm-test/mihomo`。设置该环境变量后，缺少归档即返回错误。其余环境缺少归档时可从官方发布页下载。
