@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ainm.invalid/contracts/helper/helper-ipc-1.0.0-m4b.json",
-  "title": "ainm-helper IPC 1.0.0-m4b",
+  "$id": "https://ainm.invalid/contracts/helper/helper-ipc-1.0.1-m4b.json",
+  "title": "ainm-helper IPC 1.0.1-m4b",
   "description": "One JSON object per line in each direction over /run/ainm/helper.sock (Linux). A request is at most 1 MiB. Unknown fields are refused everywhere. Each op has its own params (<Op>Params) and result (<Op>Result, {} where none). See README.md for the channel, caller check, lifetime and behaviour; docs/plan/M4b-plan.md 4.",
   "oneOf": [
     {
@@ -306,7 +306,7 @@
           "description": "The helper's build version; the desktop program compares it with the one it was built with."
         },
         "protocol": {
-          "const": "1.0.0-m4b"
+          "const": "1.0.1-m4b"
         },
         "state": {
           "enum": [
@@ -384,6 +384,13 @@
         "probe_host": {
           "$ref": "#/$defs/Host",
           "description": "The bundle's control_plane.probe_host: proxied; Delay measures against it."
+        },
+        "probe_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 443,
+          "description": "The port of the bundle's control_plane.egress_url (443 when the URL has none). Delay measures against https://<probe_host>[:<probe_port>]/, the URL the desktop program uses in system proxy mode."
         }
       }
     },

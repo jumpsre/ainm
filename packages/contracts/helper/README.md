@@ -1,4 +1,4 @@
-# ainm-helper IPC 1.0.0-m4b
+# ainm-helper IPC 1.0.1-m4b
 
 How the desktop program talks to `ainm-helper`, the Linux system service that runs the Mihomo kernel with a TUN interface (docs/plan/M4b-plan.md 4). `helper-ipc.schema.json` is the authoritative definition of the messages; this file describes the channel, the operations and the behaviour.
 
@@ -29,9 +29,9 @@ Each `op` has its own params and result type in the schema (`<Op>Params`, `<Op>R
 | `StartCore` | `StartCoreParams` | `StartCoreResult` | Starts the kernel, or reloads it when already running. The kernel belongs to this connection (see "Lifetime"). |
 | `StopCore` | none | `{}` | Stops the kernel and removes the TUN interface, its routes and rules. Succeeds when already idle. |
 | `RestoreNetwork` | none | `{}` | Like `StopCore`; from M4c it also removes the product's firewall rules. Meant for recovery. Succeeds when there is nothing to restore. |
-| `ApplyPolicy` | `{strict}` | `{}` | `not_available` in 1.0.0-m4b; M4c implements it. |
+| `ApplyPolicy` | `{strict}` | `{}` | `not_available` in 1.0.1-m4b; M4c implements it. |
 | `Select` | `{allocation_id}` | `{}` | Switches the kernel's `PROXY` group to an allocation of the running configuration. |
-| `Delay` | `{allocation_id, timeout_ms}` | `{delay_ms}` | Measures an allocation's delay with the same URL the desktop program uses in system proxy mode, built by the helper from the configuration's `probe_host`; the URL is not the caller's to choose. |
+| `Delay` | `{allocation_id, timeout_ms}` | `{delay_ms}` | Measures an allocation's delay with the same URL the desktop program uses in system proxy mode, built by the helper as `https://<probe_host>/`, or `https://<probe_host>:<probe_port>/` when `probe_port` is given and is not 443; the URL is not the caller's to choose. |
 | `Traffic` | none | `{upload, download}` | The kernel's current rates, in bytes per second. |
 | `Connections` | none | `{connections: [...]}` | The kernel's active connections; at most 1000. |
 | `CloseConnections` | `{id?}` | `{}` | Closes one connection, or all when `id` is absent. |
@@ -109,6 +109,8 @@ There is no other way to reach the kernel. Its own control interface is a socket
 Running it again upgrades the installation, or changes the registered user. Every command writes what it did to the system journal.
 
 ## Versioning
+
+- 1.0.1-m4b (2026-12-14) adds `StartCoreParams.probe_port`: the server accepts a probe URL with a port, which `probe_host` alone could not carry.
 
 - `protocol` in `Status` is this document's version.
 - The desktop program accepts a helper only when its `version` and `protocol` are the ones it was built with. Otherwise it offers to update the helper.

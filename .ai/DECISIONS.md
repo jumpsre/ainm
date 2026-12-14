@@ -132,3 +132,7 @@ M3n 实测：1440 宽下审计日志 5 个筛选只有约 806px，平均约 161p
 7. 产品经理答复"批准 M4b，决定 7 选 A"：电脑上只有一个普通用户（UID 1000–59999、有登录 shell）时系统解析器进隧道；有多个普通用户时不进，设置页与 DNS 诊断提示"域名查询未经过代理"。由 helper 每次 StartCore 判断，调用方不能指定。
 
 M4 拆为 M4a（文档修订）、M4b（helper 契约、Linux helper 与 TUN）、M4c（Linux 严格保护）、M4d（Windows helper 与 TUN）、M4e（Windows 严格保护），macOS 以后。helper 不验配置包签名（服务器公钥按客户端固定，helper 无可信公钥）；保护来自白名单生成、只接管登记用户流量、拒绝本机与内网节点、用户程序只经固定操作访问内核，残余风险写入 ADR-02 与 11-security 第 4 条（`packages/contracts/helper/README.md`）。
+
+## D-025 helper 契约 1.0.1-m4b：测速端口（2026-12-14）
+
+M4b-HP 发现服务器允许带端口的测速地址（`ANM_PROBE_URL`），而 `StartCoreParams` 只有 `probe_host`，helper 无法拼出与系统代理模式相同的测速地址。产品经理同意（"继续"）：`StartCoreParams` 加可选 `probe_port`（1–65535，缺省 443，取自 `egress_url`），helper 固定拼成 `https://<probe_host>[:<probe_port>]/`，调用方仍不能传 URL。feature `M4b` 废弃，M4b-MH 已合入（0ac5fcf）不重做，其余任务原样转入 feature `M4b2`。

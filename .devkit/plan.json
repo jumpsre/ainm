@@ -1,6 +1,6 @@
 {
-  "feature": "M4b",
-  "requirements": "M4b 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.0-m4b；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。",
+  "feature": "M4b2",
+  "requirements": "M4b2 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,49 +121,9 @@
   ],
   "tasks": [
     {
-      "id": "M4b-MH",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "packages/mihomo"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md",
-        "packages/contracts/openapi/client-v1.yaml"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 4.1、4.3 与契约 README 的 'TUN form' 为 packages/mihomo 生成器增加 TUN 形式：include-uid（登记 UID，可选加系统解析器 UID）、ainm0、stack mixed、auto-route/auto-detect-interface/strict-route、iproute2 表 2042 与规则 9042、dns-hijack any:53、redir-host+respect-rules、sniffer（HTTP/TLS，override-destination false）、IPv6 接管且策略禁用时拒绝、无 mixed-port 与 DNS listen、find-process-mode off、auto-redirect false、log-level info、排除地址（含 ::1/128 与 api_hosts）、节点与 nameserver 公网检查与 DoH 路径限制、GEOIP 拒绝；系统代理形式行为不变。 respect-rules 需要的 proxy-server-nameserver 由生成器取策略 nameserver 给出。",
-      "acceptance": [
-        "第 6 节 MH 各条单元测试通过",
-        "系统代理形式的现有测试全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/mihomo",
-          "vet",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/mihomo",
-          "--stack"
-        ]
-      ]
-    },
-    {
       "id": "M4b-HP",
       "owner": "codex",
-      "depends": [
-        "M4b-MH"
-      ],
+      "depends": [],
       "paths": [
         "apps/helper"
       ],
@@ -177,7 +137,7 @@
         "docs/security/11-security.md",
         "docs/architecture/03-architecture.md"
       ],
-      "objective": "按 docs/plan/M4b-plan.md 4.2、4.3 与契约 README 实现 apps/helper（Linux）：IPC 服务（accept 时 SO_PEERCRED、最多 4 连接、1 MiB/10 秒帧、format 校验、串行与限速、响应 ≤1 MiB）、全部操作、内核随 StartCore 连接生命周期、解析器判断（决定 7）、日志脱敏、install/uninstall/restore（PKEXEC_UID、Lstat、同一 fd 哈希复制、O_EXCL+rename、helper.json、systemd 单元按 4.2 指令）、启动时清理残留；内核 go:embed 仅在 ainm_kernel 标签下，开发构建 StartCore 返回 not_available、测试可注入内核路径；非 Linux 平台只编译。本地测试用替身（netlink、systemd、对端凭据、内核）；特权测试写在 helper 标签下（netns 中直接运行 helper，安装卸载经 systemd 不启动内核），不在本地运行。 新增 DNSSeen 操作（内核解析过的最近 256 个域名，供 DNS 诊断）；restore 删除 9041 与 9042–9052 间查 2042 或涉及 ainm0 的规则；go.mod 以 replace 引用 packages/mihomo；不带 helper 标签的测试不得触碰真实 netlink/systemctl。",
+      "objective": "按 docs/plan/M4b-plan.md 4.2、4.3 与契约 README 实现 apps/helper（Linux）：IPC 服务（accept 时 SO_PEERCRED、最多 4 连接、1 MiB/10 秒帧、format 校验、串行与限速、响应 ≤1 MiB）、全部操作、内核随 StartCore 连接生命周期、解析器判断（决定 7）、日志脱敏、install/uninstall/restore（PKEXEC_UID、Lstat、同一 fd 哈希复制、O_EXCL+rename、helper.json、systemd 单元按 4.2 指令）、启动时清理残留；内核 go:embed 仅在 ainm_kernel 标签下，开发构建 StartCore 返回 not_available、测试可注入内核路径；非 Linux 平台只编译。本地测试用替身（netlink、systemd、对端凭据、内核）；特权测试写在 helper 标签下（netns 中直接运行 helper，安装卸载经 systemd 不启动内核），不在本地运行。 新增 DNSSeen 操作（内核解析过的最近 256 个域名，供 DNS 诊断）；restore 删除 9041 与 9042–9052 间查 2042 或涉及 ainm0 的规则；go.mod 以 replace 引用 packages/mihomo；不带 helper 标签的测试不得触碰真实 netlink/systemctl。 Delay 地址为 https://<probe_host>[:<probe_port>]/（probe_port 缺省或 443 时不写端口）。",
       "acceptance": [
         "第 6 节 HP 本地各条单元测试通过",
         "go vet -tags helper 通过（特权测试代码可编译）",
@@ -231,9 +191,7 @@
     {
       "id": "M4b-CC",
       "owner": "codex",
-      "depends": [
-        "M4b-MH"
-      ],
+      "depends": [],
       "paths": [
         "packages/clientcore",
         "packages/diagnostics"
@@ -250,7 +208,7 @@
         "apps/desktop/port/snapshot.go",
         "apps/desktop/port/errors.go"
       ],
-      "objective": "按 docs/plan/M4b-plan.md 4.4、4.5 实现：内核后端接口（系统代理与 TUN 两种实现）、SetConnectionMode/InstallHelper/UninstallHelper 与 Snapshot.ConnectionMode/ActiveMode/Helper、helper IPC 客户端（按契约）、Options.Helper（Elevate 默认 pkexec，取消→ErrHelperCancelled）、退回系统代理与 StartCore 失败不退回、TUN 下 LocalProxy 为空、速率/连接/日志/测速/切换走 helper 操作、诊断在 TUN 下的出口与 DNS 检测；用 helper 替身开发与测试，替换批准时的占位实现。",
+      "objective": "按 docs/plan/M4b-plan.md 4.4、4.5 实现：内核后端接口（系统代理与 TUN 两种实现）、SetConnectionMode/InstallHelper/UninstallHelper 与 Snapshot.ConnectionMode/ActiveMode/Helper、helper IPC 客户端（按契约）、Options.Helper（Elevate 默认 pkexec，取消→ErrHelperCancelled）、退回系统代理与 StartCore 失败不退回、TUN 下 LocalProxy 为空、速率/连接/日志/测速/切换走 helper 操作、诊断在 TUN 下的出口与 DNS 检测；用 helper 替身开发与测试，替换批准时的占位实现。 StartCore 传入 probe_port（取自 egress_url 的端口，无端口时省略）。",
       "acceptance": [
         "第 6 节 CC 各条测试通过",
         "现有核心与诊断测试全部通过"

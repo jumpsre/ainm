@@ -1,6 +1,7 @@
 # M4a 与 M4b 计划：保护能力第一步——文档修订、helper 契约、Linux helper 与 TUN 模式
 
 > 状态：已批准（第 3 版，已按架构与安全两轮独立审查修订）。产品经理 2026-12-14："批准 M4b，决定 7 选 A"。
+> 修订（2026-12-14，feature `M4b2`）：M4b-HP 发现契约无法表达带端口的测速地址，产品经理同意加 `StartCoreParams.probe_port`（契约 1.0.1-m4b）；feature `M4b` 废弃，M4b-MH 已合入（0ac5fcf）不再重做，其余任务原样转入 `M4b2`（D-025）。
 > 依据：
 > - 产品经理 2026-12-14："安装linux跟windows的先做"；"按推荐来，写 M4a 和 M4b 的计划"（六项决定，见第 2 节）；"测试机授权按推荐来"（第 8 节）。
 > - 里程碑 `docs/plan/12-milestones.md` M4；ADR-02（`docs/architecture/03-architecture.md`）；TUN 设计（`04-mihomo-integration.md` 4.1、5）；`docs/contracts/09-api-contract.md` 第 5 节；`docs/security/11-security.md` 第 4、7、8 条。
@@ -34,7 +35,7 @@
 - `docs/architecture/03-architecture.md` ADR-02：补充不签名时的保护措施与残余风险。
 - `docs/architecture/04-mihomo-integration.md` 4.1：补充 TUN 形式下的 DNS 设置（redir-host、respect-rules、sniffer）与解析器规则。
 - `docs/security/11-security.md` 第 4 条：调用方校验改为对端 UID；写明残余风险。
-- `docs/contracts/09-api-contract.md` 第 5 节：helper 操作集按 1.0.0-m4b 更新。
+- `docs/contracts/09-api-contract.md` 第 5 节：helper 操作集按 1.0.1-m4b 更新。
 - `.ai/DECISIONS.md` D-024；`docs/design/10-ui-ux.md` 3.3 横幅与 3.8 连接方式。
 
 ## 4. M4b 设计
@@ -117,7 +118,7 @@
 - **操作：**
   - `Status`、`StartCore`、`StopCore`、`RestoreNetwork`；
   - `ApplyPolicy`，M4c 实现，M4b 返回 `not_available`；
-  - TUN 模式下代替内核控制接口的 `Select`、`Delay`、`Traffic`、`Connections`、`CloseConnections`、`DNSSeen`、`Logs`。`Delay` 的测试地址固定为配置包的 `probe_host`；`DNSSeen` 回答内核是否解析过某个域名，供 DNS 诊断使用。
+  - TUN 模式下代替内核控制接口的 `Select`、`Delay`、`Traffic`、`Connections`、`CloseConnections`、`DNSSeen`、`Logs`。`Delay` 的测试地址由 helper 用配置包的 `probe_host` 与 `probe_port`（`egress_url` 的端口，缺省 443）拼成 `https://<probe_host>[:<probe_port>]/`，与系统代理模式一致；`DNSSeen` 回答内核是否解析过某个域名，供 DNS 诊断使用。
 - **生命周期：** 内核属于最后一次调用 `StartCore` 的连接。这个连接一断开，即桌面程序退出、崩溃或用户注销，helper 就停掉内核并删除网卡、路由和规则。离线租约因此不会被绕过。
 - **TUN 配置：**
   - 网卡 `ainm0`，`stack: mixed`；
