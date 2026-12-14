@@ -3,8 +3,8 @@
 | File | What it does |
 |---|---|
 | `lib.py` | Targets, package format checks (DMG, PE, DEB, TAR.GZ), executable architecture detection, hashing |
-| `gochecks.py` | `go vet` and verbose `go test` for every Go module in the repository |
-| `release.py` | What the packages carry besides the program and what must stay out: the pinned Mihomo kernel (downloaded, two levels of hashes), the license texts, the release build's dependency rules |
+| `gochecks.py` | `go vet` and verbose `go test` for every Go module in the repository; on a GitHub-hosted Linux runner also the helper's privileged tests, under sudo |
+| `release.py` | What the packages carry besides the program and what must stay out: the pinned Mihomo kernel (downloaded, two levels of hashes), on Linux the helper built around it, the license texts, the release build's dependency rules |
 | `desktop.py` | For one target: check the release build, put the kernel in place, build, package, check formats and contents, install for real, check the installation, run the installed program's startup self-check, check its architecture, write a manifest |
 | `devkit_setup.py` | DevKit CI, setup: the system packages a runner needs |
 | `devkit_checks.py` | DevKit CI, checks of one target (see below) |
@@ -52,6 +52,24 @@ Linux and Windows are unchanged (docs/plan/M3d1-plan.md 2.1). A release
 signed with a Developer ID is not covered yet: MyGo's production build
 re-signs all code after compiling.
 
+**On Linux, the helper** (docs/plan/M4b-plan.md 4.7). Only the `.deb` and
+the `.tar.gz` carry `ainm-helper`; the other platforms' packages must not.
+After the kernel is in place, `release.py` copies `apps/helper` to a
+temporary directory, puts the kernel there as `mihomo`, the file the
+helper embeds under the build tag `ainm_kernel`, makes the copy's relative
+`replace` paths absolute and builds it there from the helper's module
+alone (`GOWORK=off`, `-tags ainm_kernel`, `-X main.version=<the app's
+version>`). The working tree gets no file: a `mihomo` already lying in
+`apps/helper` is refused. The build fails if the helper links a test
+package or does not contain the kernel's bytes (a helper built without
+the tag compiles too, and answers `StartCore` with `not_available`). The
+helper goes to `apps/desktop/resources/<goos>-<goarch>/ainm-helper`, which
+Git ignores and MyGo merges into the program's directory: `/opt/<slug>/`
+in the `.deb`, the root of the `.tar.gz`. The program is then built with
+`MYGO_LDFLAGS="-X …/internal/shell.helperFile=ainm-helper -X
+….helperHash=<SHA-256> -X ….helperVersion=<version>"`, and the manifest
+records the three as `helper` (`null` on the other platforms).
+
 **The license texts** of `apps/desktop/resources/licenses` (GPL-3.0 of
 Mihomo and its version's source, Lucide, every Go module), which MyGo
 ships in the resource directory.
@@ -62,6 +80,9 @@ itself is read; for every package, on the runner, the installation too
 in a macOS bundle):
 - `bin/mihomo` (`bin/mihomo.exe`) has the pinned hash (on macOS, the
   signed kernel's);
+- on Linux, `ainm-helper` is next to the program with the hash the program
+  was built with, and the program contains that file name, hash and
+  version; on macOS and Windows there is no `ainm-helper`;
 - every license file is there, identical to the repository's;
 - the program contains none of the test builds' variables
   (`AINM_DATA_DIR`, `AINM_SECRET_SERVICE`, `AINM_KERNEL`,
@@ -103,6 +124,21 @@ it runs everything, in this order, stopping at the first failure:
 2. the admin console: `npm ci`, type-check, lint, tests, production build;
 3. the end-to-end acceptance, `tests/e2e/run.py` (see its README).
 
+**The helper's privileged tests** (`apps/helper`, build tag `helper`) take
+root, create network namespaces and install a systemd service. They are a
+step of the two Linux targets only, and only on a GitHub-hosted runner:
+`python ci/gochecks.py helper-privileged` compiles the test binary as the
+runner's user (`go test -tags helper -c`), lists its `TestPrivileged…`
+tests (none would be a failure, not a pass) and then runs the binary with
+`sudo env GITHUB_ACTIONS=… RUNNER_ENVIRONMENT=… <binary> -test.run
+^TestPrivileged`; `sudo go test` would lose Go's PATH and leave root's
+files in GOCACHE. Unless `GITHUB_ACTIONS=true` and
+`RUNNER_ENVIRONMENT=github-hosted` on Linux, that command refuses before
+compiling anything, and `gochecks.py` does not list it: the development
+machine only vets the module with the tag, which compiles those tests,
+and runs the unprivileged ones. macOS and Windows compile the little of
+the helper that exists there.
+
 That needs Docker, network access, and a Node.js that every tool in the two
 lock files accepts; the script picks one from the runner's tool cache when
 the default one is not accepted, and fails with the versions it found when
@@ -116,6 +152,11 @@ runner, which is thrown away. On the development machine the whole of it took 7 
 2026-12-02 (Go 5.3, console 0.4, end-to-end 1.4); a runner is slower.
 
 ## What has and has not been run
+
+- M4b-PK (2026-12-14): the helper's privileged tests have **not been run**
+  anywhere when this was written; they run for the first time on the two
+  Linux runners of the feature's CI run. Nor has any package with the
+  helper been installed yet: that too is the CI run's.
 
 - 2026-12-07, development machine (Linux amd64): `desktop.py linux-amd64
   --build-only` twice in a row in the same checkout; both times the

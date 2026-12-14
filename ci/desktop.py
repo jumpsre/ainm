@@ -7,8 +7,11 @@ target, on that target's native runner.
 Steps: empty the output directories -> check the release build's
 dependencies (ci/release.py) -> put the pinned Mihomo kernel in place,
 checking the archive and the executable against their pinned hashes ->
-`go tool mygo build` -> exactly one package per required format ->
-structural check of each -> the kernel's hash, the license files and the
+on Linux, build the helper with that kernel embedded and put it in place
+-> `go tool mygo build` (on Linux with the helper's file name, hash and
+version written into the program) -> exactly one package per required
+format -> structural check of each -> the kernel's hash, the helper's hash
+(Linux; no helper elsewhere), the license files and the
 absence of the test builds' variables inside the package -> real
 installation -> the same inside the installation -> start the installed
 program with --devkit-smoke-test and compare the marker with this run's
@@ -98,16 +101,19 @@ def reset_dir(path):
     path.mkdir(parents=True)
 
 
-def build_env(goos, signed_hash=None):
+def build_env(goos, signed_hash=None, helper=None):
     """The environment of the build. The program is built from the desktop
     module alone, with the versions its go.mod pins and its license list
     names; the repository's workspace would bring the API's. On macOS the
-    signed kernel's hash is written into the program (MYGO_LDFLAGS). On
+    signed kernel's hash is written into the program (MYGO_LDFLAGS); on
+    Linux the shipped helper's file name, hash and version are. On
     Windows the installer needs NSIS, which a fresh install does not put on
     PATH."""
     env = dict(os.environ, GOWORK="off")
     if signed_hash is not None:
         env["MYGO_LDFLAGS"] = release.ldflags_with_signed_hash(env.get("MYGO_LDFLAGS"), signed_hash)
+    if helper is not None:
+        env["MYGO_LDFLAGS"] = release.ldflags_with_helper(env.get("MYGO_LDFLAGS"), helper)
     if goos == "windows" and shutil.which("makensis") is None:
         for d in (r"C:\Program Files (x86)\NSIS", r"C:\Program Files\NSIS"):
             if (Path(d) / "makensis.exe").is_file():
@@ -118,19 +124,23 @@ def build_env(goos, signed_hash=None):
     return env
 
 
-def build(target, sign=release.sign_kernel):
-    """Builds the target's packages. Returns them and the kernel: its
+def build(target, sign=release.sign_kernel, place_helper=release.place_helper):
+    """Builds the target's packages. Returns them, the kernel: its
     official hash and the hash of the file the packages ship (on macOS the
-    signed kernel's, which the program is built to check)."""
+    signed kernel's, which the program is built to check), and the helper
+    the program is built to find next to itself: its file name, hash and
+    version on Linux, None on the other platforms, which ship none."""
     goos, goarch = TARGETS[target][:2]
     reset_dir(OUT_DIR)
     release.check_release_build(goos, goarch)
     path = release.place_kernel(goos, goarch)
     official = release.executable_hashes()[f"{goos}/{goarch}"]
     signed = sign(path) if goos == "darwin" else None
-    run(["go", "tool", "mygo", "build", "-platform", f"{goos}/{goarch}", "-o", str(OUT_DIR)], cwd=APP_DIR, env=build_env(goos, signed))
+    # The helper carries the app's version: the program asks for a service update when they differ.
+    helper = place_helper(goos, goarch, path, app_config()["version"]) if release.ships_helper(goos) else None
+    run(["go", "tool", "mygo", "build", "-platform", f"{goos}/{goarch}", "-o", str(OUT_DIR)], cwd=APP_DIR, env=build_env(goos, signed, helper))
     kernel = {"official_sha256": official, "shipped_sha256": signed or official, "signed_for_macos": signed is not None}
-    return find_packages(OUT_DIR, target), kernel
+    return find_packages(OUT_DIR, target), kernel, helper
 
 
 def smoke_launch(exe, home, target):
@@ -193,12 +203,12 @@ def package_files(package, kind, target, config, build_only):
     return files, files[slug]
 
 
-def check_installed(exe, target, shipped):
+def check_installed(exe, target, shipped, helper=None):
     goos, goarch = TARGETS[target][:2]
-    return release.check_contents(release.tree_files(resources_of(exe, goos)), goos, goarch, exe.read_bytes, hashes={f"{goos}/{goarch}": shipped})
+    return release.check_contents(release.tree_files(resources_of(exe, goos)), goos, goarch, exe.read_bytes, hashes={f"{goos}/{goarch}": shipped}, helper=helper)
 
 
-def install_and_smoke(package, kind, target, config, tmp, shipped):
+def install_and_smoke(package, kind, target, config, tmp, shipped, helper=None):
     """Installs one package for real, checks what it installed and smoke-tests it."""
     goarch = TARGETS[target][1]
     slug = slug_of(config)
@@ -244,7 +254,7 @@ def install_and_smoke(package, kind, target, config, tmp, shipped):
         run(["sh", str(script), str(package)], env=env)
         exe = home / ".local" / (slug + ".app") / slug
     require(exe.is_file(), f"installation produced no {exe}")
-    contents = check_installed(exe, target, shipped)
+    contents = check_installed(exe, target, shipped, helper)
     print(f"installed {exe.name}: {contents}", flush=True)
     return smoke_launch(exe, home, target), contents
 
@@ -273,7 +283,7 @@ def main(argv=None):
         # Without it the tests that open a window would be skipped unnoticed.
         require(shutil.which("xvfb-run") is not None, "xvfb-run is missing on the runner")
 
-    packages, kernel = build(target)
+    packages, kernel, helper = build(target)
     shipped = {f"{TARGETS[target][0]}/{TARGETS[target][1]}": kernel["shipped_sha256"]}
     entries = []
     for package in packages:
@@ -283,13 +293,15 @@ def main(argv=None):
         found = package_files(package, kind, target, config, args.build_only)
         if found:
             files, program = found
-            contents = entry["contents"] = release.check_contents(files, *TARGETS[target][:2], program, hashes=shipped)
+            contents = entry["contents"] = release.check_contents(files, *TARGETS[target][:2], program, hashes=shipped, helper=helper)
             print(f"{package.name}: {contents['kernel']} SHA-256 {contents['kernel_sha256']}, licenses {', '.join(contents['licenses'])}", flush=True)
+            if helper:
+                print(f"{package.name}: {contents['helper']} SHA-256 {contents['helper_sha256']}, as written into the program with version {helper['version']}", flush=True)
         if args.build_only:
             entry.update(install="not run", launch="not run")
         else:
             with tempfile.TemporaryDirectory(prefix="ainm-smoke-") as tmp:
-                entry["installed_arch"], entry["installed_contents"] = install_and_smoke(package, kind, target, config, Path(tmp), kernel["shipped_sha256"])
+                entry["installed_arch"], entry["installed_contents"] = install_and_smoke(package, kind, target, config, Path(tmp), kernel["shipped_sha256"], helper)
             require(sha256(package) == before, f"{package.name} changed while it was being installed")
             entry.update(install="passed", launch="passed")
         shutil.copy2(package, ARTIFACT_DIR / package.name)
@@ -313,6 +325,7 @@ def main(argv=None):
         },
         "signed": False,
         "kernel": kernel,
+        "helper": helper,
         "packages": entries,
     }
     (ARTIFACT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

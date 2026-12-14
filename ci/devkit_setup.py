@@ -2,7 +2,8 @@
 desktop client needs to open a window on Linux, and what the system proxy's
 GNOME tests need there (a session bus, dconf, gsettings and the GNOME proxy
 schema; docs/plan/M3c-plan.md section 8 allows sudo apt-get on these
-disposable runners only), and NSIS on Windows.
+disposable runners only), the commands the helper's privileged tests call
+there, and NSIS on Windows.
 
     python ci/devkit_setup.py
 """
@@ -19,6 +20,9 @@ LINUX_PACKAGES = ["xvfb", "xauth", "libgtk-3-0t64", "libayatana-appindicator3-1"
 # dbus: dbus-run-session and dbus-send; dconf-gsettings-backend makes gsettings
 # write to dconf (without it GLib keeps settings in memory).
 SYSPROXY_PACKAGES = ["dbus", "dconf-cli", "dconf-gsettings-backend", "libglib2.0-bin", "gsettings-desktop-schemas"]
+# What the helper's privileged tests call (apps/helper/testdata/privileged.py):
+# ip, curl and openssl; setpriv is in util-linux, which every image has.
+HELPER_PACKAGES = ["iproute2", "curl", "openssl"]
 NSIS_DIRS = [Path(r"C:\Program Files (x86)\NSIS"), Path(r"C:\Program Files\NSIS")]
 
 
@@ -42,7 +46,7 @@ def main():
     system = platform.system()
     if system == "Linux":
         run(["sudo", "apt-get", "update"])
-        run(["sudo", "apt-get", "install", "-y", *LINUX_PACKAGES, *SYSPROXY_PACKAGES])
+        run(["sudo", "apt-get", "install", "-y", *LINUX_PACKAGES, *SYSPROXY_PACKAGES, *HELPER_PACKAGES])
     elif system == "Windows":
         if find_makensis() is None:
             run(["choco", "install", "nsis", "-y", "--no-progress"])

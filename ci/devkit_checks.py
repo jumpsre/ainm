@@ -41,8 +41,11 @@ FULL_TARGET = "linux-amd64"
 # is built from. The client modules' tests start the real Mihomo kernel of the
 # runner's platform (downloaded and checked against its pinned SHA-256); the
 # system proxy's tests set and restore the runner's own system proxy
-# (gochecks: tag `sysproxy`, hosted runners only).
-PORTABLE = ("apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo", "packages/sysproxy")
+# (gochecks: tag `sysproxy`, hosted runners only). The helper is Linux
+# code: the other platforms compile what little there is, and the hosted
+# Linux runners also run its privileged tests under sudo (gochecks: tag
+# `helper`).
+PORTABLE = ("apps/desktop", "apps/desktop/port", "apps/helper", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo", "packages/sysproxy")
 # Modules whose tests start containers: tested where Docker runs Linux
 # containers (the Linux targets), only vetted elsewhere.
 NEEDS_DOCKER = ("services/api",)

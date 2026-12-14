@@ -6,6 +6,10 @@
   apps/desktop/resources/<goos>-<goarch>/bin/, then checked against the
   executable hash the program pins (apps/desktop/internal/shell/options.go).
   MyGo merges that directory into the resource directory of the package.
+- On Linux only, the helper (docs/plan/M4b-plan.md 4.7): apps/helper built
+  with that kernel embedded (build tag ainm_kernel) in a temporary copy,
+  put in apps/desktop/resources/<goos>-<goarch>/ so that it lands next to
+  the program; its file name, hash and version are written into the program.
 - The license texts of apps/desktop/resources/licenses, shipped as they are.
 - The release program: no test package, no test build's override file or
   variable, no automation plugin, and a license entry for every
@@ -17,6 +21,7 @@ its packaging cannot disagree. Standard library only.
 import gzip
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -27,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from lib import CIError, require, sha256
+from lib import CIError, executable_arch, require, sha256
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "apps" / "desktop"
@@ -206,6 +211,113 @@ def sha256_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# The helper (docs/plan/M4b-plan.md 4.7). Only the Linux packages ship it,
+# next to the program: /opt/<slug>/ in the .deb, the root of the .tar.gz.
+
+HELPER_DIR = ROOT / "apps" / "helper"
+HELPER_NAME = "ainm-helper"
+# The build tag under which the helper embeds the kernel, and the file it
+# embeds beside its sources (apps/helper/kernel_embed_linux.go).
+HELPER_KERNEL_TAG = "ainm_kernel"
+HELPER_KERNEL_FILE = "mihomo"
+# The helper's own version (apps/helper/doc.go), which its Status reports.
+HELPER_OWN_VERSION_VAR = "main.version"
+# The program's variables for the helper its package ships
+# (apps/desktop/internal/shell/helper.go), written with -ldflags -X.
+HELPER_VARS = {
+    "file": "github.com/jumpsre/ainm/apps/desktop/internal/shell.helperFile",
+    "sha256": "github.com/jumpsre/ainm/apps/desktop/internal/shell.helperHash",
+    "version": "github.com/jumpsre/ainm/apps/desktop/internal/shell.helperVersion",
+}
+
+
+def ships_helper(goos):
+    """Whether a target's packages carry the helper."""
+    return goos == "linux"
+
+
+def helper_path(goos, goarch, app_dir=APP_DIR):
+    """Where the helper goes before packaging: the target's own resource
+    directory, which MyGo merges into the program's directory on Linux."""
+    return kernel_dir(goos, goarch, app_dir).parent / HELPER_NAME
+
+
+def absolute_replaces(src, origin, env=None, run=subprocess.run):
+    """Rewrites the relative `replace` paths of the go.mod in src, a copy of
+    the module in origin, so that they name the same directories."""
+    done = run(["go", "mod", "edit", "-json"], cwd=src, env=env, capture_output=True, text=True)
+    require(done.returncode == 0, f"go mod edit -json: {(done.stderr or '').strip()}")
+    for replace in json.loads(done.stdout).get("Replace") or []:
+        old, new = replace["Old"], replace["New"]
+        if new.get("Version") or os.path.isabs(new["Path"]):
+            continue
+        name = old["Path"] + ("@" + old["Version"] if old.get("Version") else "")
+        argv = ["go", "mod", "edit", f"-replace={name}={(Path(origin) / new['Path']).resolve()}"]
+        done = run(argv, cwd=src, env=env, capture_output=True, text=True)
+        require(done.returncode == 0, f"{' '.join(argv)}: {(done.stderr or '').strip()}")
+
+
+def build_helper(goos, goarch, kernel, version, out, helper_dir=HELPER_DIR, run=subprocess.run):
+    """Builds the helper with the kernel embedded and returns its SHA-256.
+
+    The kernel is embedded from a file beside the helper's sources, so the
+    build happens in a temporary copy of apps/helper: the working tree gets
+    no file. The copy is built from the helper's module alone (GOWORK=off),
+    as the program is."""
+    require(ships_helper(goos), f"no helper is built for {goos}")
+    require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+~-]*", version or "") is not None, f"not a version: {version!r}")
+    helper_dir, out = Path(helper_dir), Path(out)
+    require(out.is_absolute(), f"{out}: the helper's output path must be absolute")
+    stray = helper_dir / HELPER_KERNEL_FILE
+    require(not stray.exists() and not stray.is_symlink(), f"{stray}: the kernel belongs in the build's temporary copy, not in the working tree")
+    image = Path(kernel).read_bytes()
+    require(image, f"{kernel}: empty kernel")
+    env = dict(os.environ, GOWORK="off", GOOS=goos, GOARCH=goarch)
+
+    def go(src, *args):
+        argv = ["go", *args]
+        print("+", " ".join(argv), f"(in a temporary copy of {helper_dir.name})", flush=True)
+        done = run(argv, cwd=src, env=env, capture_output=True, text=True)
+        require(done.returncode == 0, f"{' '.join(argv[:2])}: exit code {done.returncode}: {(done.stderr or '').strip()}")
+        return done.stdout or ""
+
+    with tempfile.TemporaryDirectory(prefix="ainm-helper-") as tmp:
+        src = Path(tmp) / "helper"
+        shutil.copytree(helper_dir, src, symlinks=True)
+        (src / HELPER_KERNEL_FILE).write_bytes(image)
+        absolute_replaces(src, helper_dir, env=env, run=run)
+        bad = forbidden_packages(go(src, "list", "-tags", HELPER_KERNEL_TAG, "-deps", "-f", "{{.ImportPath}}", ".").split())
+        require(not bad, f"the helper links {bad}")
+        go(src, "build", "-trimpath", "-buildvcs=false", "-tags", HELPER_KERNEL_TAG, "-ldflags", f"-s -w -X {HELPER_OWN_VERSION_VAR}={version}", "-o", str(out), ".")
+    require(out.is_file() and not out.is_symlink(), f"the build wrote no {out.name}")
+    # Without the tag the helper still builds, and answers StartCore with not_available.
+    require(image in out.read_bytes(), f"{out.name} does not embed the kernel: built without the {HELPER_KERNEL_TAG} tag?")
+    out.chmod(0o755)
+    return sha256(out)
+
+
+def place_helper(goos, goarch, kernel, version, app_dir=APP_DIR, build=build_helper):
+    """Builds the helper around the placed kernel and puts it where MyGo
+    packages it for the target. Returns what the program is told about it."""
+    out = helper_path(goos, goarch, app_dir)
+    require(out.parent.is_dir(), f"{out.parent}: the kernel is placed first")
+    digest = build(goos, goarch, kernel, version, out)
+    fmt, arch = executable_arch(out)
+    require(fmt == "elf" and arch == goarch, f"{out.name}: built as {fmt}/{arch}, want elf/{goarch}")
+    print(f"helper: {out.relative_to(app_dir)} version {version} SHA-256 {digest} (kernel embedded)", flush=True)
+    return {"file": HELPER_NAME, "sha256": digest, "version": version}
+
+
+def ldflags_with_helper(existing, helper):
+    """MYGO_LDFLAGS with the shipped helper's file name, hash and version
+    added after what was there."""
+    require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]*", helper.get("file") or "") is not None, f"not a file name: {helper.get('file')!r}")
+    require(re.fullmatch(r"[0-9a-f]{64}", helper.get("sha256") or "") is not None, f"not a SHA-256: {helper.get('sha256')!r}")
+    require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+~-]*", helper.get("version") or "") is not None, f"not a version: {helper.get('version')!r}")
+    written = [f"-X {variable}={helper[key]}" for key, variable in HELPER_VARS.items()]
+    return " ".join(x for x in ((existing or "").strip(), *written) if x)
+
+
 def license_files(licenses_dir=LICENSES_DIR):
     """The license texts the packages must carry: name -> SHA-256."""
     files = {p.name: sha256(p) for p in sorted(Path(licenses_dir).iterdir()) if p.is_file()}
@@ -215,12 +327,32 @@ def license_files(licenses_dir=LICENSES_DIR):
 
 # What a package or an installation must contain.
 
-def check_contents(files, goos, goarch, program, hashes=None, licenses=None):
+def check_helper(files, goos, program, helper):
+    """The helper of a package: on Linux the file the program was told
+    about at build time, with that hash; on the other platforms none.
+    Returns its hash, or None."""
+    if not ships_helper(goos):
+        require(helper is None, f"a helper was built for {goos}, whose packages ship none")
+        require(HELPER_NAME not in files, f"the package carries {HELPER_NAME}, which only the Linux packages ship")
+        return None
+    require(helper is not None, f"no helper was built for the {goos} package")
+    name = helper["file"]
+    require(name in files, f"the package has no {name} next to the program")
+    got = sha256_bytes(files[name]())
+    require(got == helper["sha256"], f"{name} in the package: SHA-256 {got}, the program was built with {helper['sha256']}")
+    data = program()
+    for key in HELPER_VARS:
+        require(helper[key].encode() in data, f"the program does not contain the helper's {key} {helper[key]!r}")
+    return got
+
+
+def check_contents(files, goos, goarch, program, hashes=None, licenses=None, helper=None):
     """Checks the files of an unpacked package or an installed program.
 
     files maps paths relative to the resource directory to a callable that
-    returns the file's bytes; program returns the program's bytes.
-    Returns what was found, for the manifest."""
+    returns the file's bytes; program returns the program's bytes; helper is
+    what the program was told about its helper at build time (None where
+    none ships). Returns what was found, for the manifest."""
     hashes = executable_hashes() if hashes is None else hashes
     licenses = license_files() if licenses is None else licenses
     kernel = "bin/" + kernel_name(goos)
@@ -236,7 +368,11 @@ def check_contents(files, goos, goarch, program, hashes=None, licenses=None):
         require(found[name] == digest, f"{path} in the package differs from apps/desktop/resources/licenses/{name}")
     leaked = override_strings(program())
     require(not leaked, f"the release program contains the test builds' variables {leaked}")
-    return {"kernel": kernel, "kernel_sha256": got, "licenses": sorted(found)}
+    contents = {"kernel": kernel, "kernel_sha256": got, "licenses": sorted(found)}
+    shipped = check_helper(files, goos, program, helper)
+    if shipped:
+        contents.update(helper=helper["file"], helper_sha256=shipped)
+    return contents
 
 
 def override_strings(data):

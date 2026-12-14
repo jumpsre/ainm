@@ -428,6 +428,130 @@ class GoChecks(TempDir):
             self.assertTrue(gochecks.on_hosted_runner())
             self.assertEqual(gochecks.commands("packages/sysproxy", system="Darwin")[1], tagged)
 
+    HOSTED = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "PATH": "/usr/bin", "HOME": "/home/runner"}
+    PRIVILEGED = [sys.executable, "ci/gochecks.py", "helper-privileged"]
+
+    def test_helper_privileged_tests_are_a_step_only_on_a_hosted_linux_runner(self):
+        vet = ["go", "-C", "apps/helper", "vet", "./..."]
+        tagged = ["go", "-C", "apps/helper", "vet", "-tags", "helper", "./..."]
+        test = ["go", "-C", "apps/helper", "test", "-count=1", "-v", "./..."]
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            os.environ.pop("RUNNER_ENVIRONMENT", None)
+            # On a hosted Linux runner: everything, the privileged tests last.
+            self.assertEqual(gochecks.commands("apps/helper", system="Linux", hosted=True), [vet, tagged, test, self.PRIVILEGED])
+            # Anywhere else on Linux (this machine): vetted with the tag, which only
+            # compiles the privileged tests; the unprivileged tests run.
+            self.assertEqual(gochecks.commands("apps/helper", system="Linux", hosted=False), [vet, tagged, test])
+            self.assertEqual(gochecks.commands("apps/helper", system="Linux"), [vet, tagged, test])
+            # The other platforms compile what little of the helper there is, hosted or not.
+            for system in ("Darwin", "Windows"):
+                for hosted in (True, False):
+                    self.assertEqual(gochecks.commands("apps/helper", system=system, hosted=hosted), [vet, test], (system, hosted))
+            for argv in (vet, tagged, test, self.PRIVILEGED):
+                self.assertEqual(gochecks.environment(argv), {})
+                self.assertNotIn("sudo", argv)
+            # A runner that is not GitHub-hosted is refused rather than quietly left untested.
+            os.environ.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")
+            with self.assertRaisesRegex(CIError, "GitHub-hosted runner"):
+                gochecks.commands("apps/helper", system="Linux")
+            os.environ["RUNNER_ENVIRONMENT"] = "github-hosted"
+            self.assertEqual(gochecks.commands("apps/helper", system="Linux")[-1], self.PRIVILEGED)
+
+    def test_helper_privileged_tests_are_compiled_first_and_run_with_sudo(self):
+        binary = self.tmp / "ainm-helper.test"
+        build, run = gochecks.helper_privileged_steps(binary, system="Linux", environ=self.HOSTED)
+        # As the runner's user, with Go's own environment.
+        self.assertEqual(build, ["go", "-C", "apps/helper", "test", "-tags", "helper", "-c", "-o", str(binary), "."])
+        # Then the binary itself under sudo, never `sudo go test`; the two
+        # variables the tests check are handed over, as sudo drops them.
+        self.assertEqual(run, ["sudo", "env", "GITHUB_ACTIONS=true", "RUNNER_ENVIRONMENT=github-hosted", str(binary), "-test.run", "^TestPrivileged", "-test.count=1", "-test.timeout=10m", "-test.v"])
+        self.assertNotIn("go", run)
+        _, run = gochecks.helper_privileged_steps(binary, system="Linux", environ=dict(self.HOSTED, AINM_MIHOMO_CACHE="/cache"))
+        self.assertEqual(run[2:6], ["GITHUB_ACTIONS=true", "RUNNER_ENVIRONMENT=github-hosted", "AINM_MIHOMO_CACHE=/cache", str(binary)])
+        with self.assertRaisesRegex(CIError, "absolute"):
+            gochecks.helper_privileged_steps(Path("ainm-helper.test"), system="Linux", environ=self.HOSTED)
+
+    def test_helper_privileged_tests_are_refused_anywhere_else(self):
+        refused = {
+            "a development machine": ("Linux", {"PATH": "/usr/bin"}),
+            "a self-hosted runner": ("Linux", dict(self.HOSTED, RUNNER_ENVIRONMENT="self-hosted")),
+            "no RUNNER_ENVIRONMENT": ("Linux", {"GITHUB_ACTIONS": "true"}),
+            "no GITHUB_ACTIONS": ("Linux", {"RUNNER_ENVIRONMENT": "github-hosted"}),
+            "a hosted macOS runner": ("Darwin", self.HOSTED),
+            "a hosted Windows runner": ("Windows", self.HOSTED),
+        }
+        ran = []
+
+        def run(argv, **kwargs):
+            ran.append(argv)
+            return subprocess.CompletedProcess(argv, 0, "TestPrivilegedX\n", "")
+
+        for name, (system, environ) in refused.items():
+            with self.subTest(name):
+                with self.assertRaisesRegex(CIError, "only on a GitHub-hosted Linux runner"):
+                    gochecks.helper_privileged_steps(self.tmp / "t", system=system, environ=environ)
+                with self.assertRaisesRegex(CIError, "only on a GitHub-hosted Linux runner"):
+                    gochecks.helper_privileged(run=run, system=system, environ=environ)
+        # Nothing was compiled, let alone run.
+        self.assertEqual(ran, [])
+        # This machine, through the script's own argument: refused the same way.
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            os.environ.pop("RUNNER_ENVIRONMENT", None)
+            with self.assertRaisesRegex(CIError, "only on a GitHub-hosted Linux runner"):
+                gochecks.main(["helper-privileged"])
+        with self.assertRaisesRegex(CIError, "usage"):
+            gochecks.main(["something-else"])
+
+    def test_helper_privileged_run(self):
+        listed = "TestPrivilegedNetworkNamespace\nTestPrivilegedSystemdInstallation\n"
+
+        def runner(calls, fail=None, listing=listed):
+            def run(argv, cwd, **kwargs):
+                calls.append(argv)
+                self.assertEqual(cwd, ROOT)
+                if argv[1:2] == ["-test.list"]:
+                    # Listing runs nothing and is not privileged.
+                    self.assertEqual(kwargs, {"capture_output": True, "text": True})
+                    return subprocess.CompletedProcess(argv, 0, listing, "")
+                self.assertEqual(kwargs, {})
+                return subprocess.CompletedProcess(argv, 1 if argv[0] == fail else 0)
+            return run
+
+        calls = []
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            gochecks.helper_privileged(run=runner(calls), system="Linux", environ=self.HOSTED)
+        binary = Path(calls[0][calls[0].index("-o") + 1])
+        self.assertEqual(calls, [*gochecks.helper_privileged_steps(binary, system="Linux", environ=self.HOSTED)[:1], [str(binary), "-test.list", "^TestPrivileged"],
+                                 gochecks.helper_privileged_steps(binary, system="Linux", environ=self.HOSTED)[1]])
+        self.assertEqual([c[0] for c in calls], ["go", str(binary), "sudo"])
+        self.assertIn("TestPrivilegedNetworkNamespace, TestPrivilegedSystemdInstallation", printed.getvalue())
+        # The binary is built outside the working tree and does not stay.
+        self.assertNotIn(ROOT, binary.parents)
+        self.assertFalse(binary.parent.exists())
+        # A compile that fails, or a binary with no such test, never reaches sudo.
+        for name, options, message in (("compile", {"fail": "go"}, "exit code 1"), ("no tests", {"listing": "ok\n"}, "no test matching")):
+            calls = []
+            with self.subTest(name), self.assertRaisesRegex(CIError, message), contextlib.redirect_stdout(io.StringIO()):
+                gochecks.helper_privileged(run=runner(calls, **options), system="Linux", environ=self.HOSTED)
+            self.assertFalse([c for c in calls if c[0] == "sudo"], name)
+        calls = []
+        with self.assertRaisesRegex(CIError, "exit code 1"), contextlib.redirect_stdout(io.StringIO()):
+            gochecks.helper_privileged(run=runner(calls, fail="sudo"), system="Linux", environ=self.HOSTED)
+
+    def test_the_helper_has_the_privileged_tests(self):
+        source = (ROOT / "apps" / "helper" / "privileged_linux_test.go").read_text(encoding="utf-8")
+        self.assertTrue(source.startswith("//go:build helper\n"))
+        names = re.findall(r"^func (Test\w+)\(t \*testing\.T\)", source, re.M)
+        self.assertGreaterEqual(len(names), 2)
+        for name in names:
+            self.assertRegex(name, gochecks.HELPER_RUN)
+        # The tests refuse by the same two variables this script hands them.
+        for variable in ("GITHUB_ACTIONS", "RUNNER_ENVIRONMENT"):
+            self.assertIn(f'os.Getenv("{variable}")', source)
+            self.assertIn(variable, gochecks.HELPER_ENV)
+
     def test_runner_setup_installs_what_the_gnome_tests_use(self):
         import devkit_setup
 
@@ -436,7 +560,10 @@ class GoChecks(TempDir):
         calls = []
         with unittest.mock.patch.object(devkit_setup.platform, "system", return_value="Linux"), unittest.mock.patch.object(devkit_setup, "run", calls.append), contextlib.redirect_stdout(io.StringIO()):
             devkit_setup.main()
-        self.assertEqual(calls[-1], ["sudo", "apt-get", "install", "-y", *devkit_setup.LINUX_PACKAGES, *devkit_setup.SYSPROXY_PACKAGES])
+        # What the helper's privileged tests call on the Linux runners.
+        for package in ("iproute2", "curl", "openssl"):
+            self.assertIn(package, devkit_setup.HELPER_PACKAGES)
+        self.assertEqual(calls[-1], ["sudo", "apt-get", "install", "-y", *devkit_setup.LINUX_PACKAGES, *devkit_setup.SYSPROXY_PACKAGES, *devkit_setup.HELPER_PACKAGES])
         for system in ("Darwin", "Windows"):
             calls.clear()
             with unittest.mock.patch.object(devkit_setup.platform, "system", return_value=system), unittest.mock.patch.object(devkit_setup, "run", calls.append), \
@@ -518,7 +645,7 @@ class DevKitAdapters(unittest.TestCase):
     def test_modules_per_target(self):
         import devkit_checks
 
-        client = ["apps/desktop", "apps/desktop/port", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo", "packages/sysproxy"]
+        client = ["apps/desktop", "apps/desktop/port", "apps/helper", "packages/clientcore", "packages/design-tokens", "packages/diagnostics", "packages/mihomo", "packages/sysproxy"]
         found = [*client, "services/api", "tests/backend", "tests/e2e/client"]
         self.assertEqual(list(gochecks.REQUIRED), client)
         self.assertEqual(list(devkit_checks.PORTABLE), client)
@@ -595,6 +722,27 @@ class DevKitAdapters(unittest.TestCase):
                 self.assertEqual(len(ours), 2)
                 # Only that step gets the variable the tagged tests require.
                 self.assertEqual([argv for argv in commands if gochecks.environment(argv)], [ours[1]])
+
+    def test_only_the_hosted_linux_targets_run_the_helpers_privileged_tests(self):
+        import devkit_checks
+
+        found = [*gochecks.REQUIRED, "services/api", "tests/backend", "tests/e2e/client"]
+        systems = {"linux": "Linux", "macos": "Darwin", "windows": "Windows"}
+        privileged = [sys.executable, "ci/gochecks.py", "helper-privileged"]
+        for target in lib.TARGETS:
+            system = systems[target.split("-")[0]]
+            for hosted in (True, False):
+                with self.subTest(target, hosted=hosted):
+                    commands = devkit_checks.commands_for(target, found, python="python3", system=system, have_xvfb=True, hosted=hosted, have_dbus=True)
+                    ours = [argv for argv in commands if "apps/helper" in argv]
+                    self.assertEqual(ours[0], ["go", "-C", "apps/helper", "vet", "./..."])
+                    self.assertEqual(ours[-1], ["go", "-C", "apps/helper", "test", "-count=1", "-v", "./..."])
+                    # On Linux the tag is vetted too, which compiles the privileged tests; elsewhere there is nothing of them.
+                    self.assertEqual(ours[1:-1], [["go", "-C", "apps/helper", "vet", "-tags", "helper", "./..."]] if system == "Linux" else [])
+                    self.assertEqual(commands.count(privileged), 1 if hosted and system == "Linux" else 0)
+                    if privileged in commands:
+                        self.assertEqual(commands[commands.index(privileged) - 1], ours[-1])
+                    self.assertFalse([argv for argv in commands if "sudo" in argv])
 
     def test_a_step_gets_the_environment_its_tests_need(self):
         import devkit_checks
@@ -1045,17 +1193,24 @@ class PackageContents(TempDir):
         self.kernel = b"kernel bytes"
         self.hashes = {"linux/amd64": digest(self.kernel)}
         self.licenses = {"GPL-3.0.txt": digest(b"gpl"), "THIRD_PARTY.txt": digest(b"third")}
+        # The Linux packages ship the helper the program was built to find.
+        self.helper = {"file": "ainm-helper", "sha256": digest(b"helper bytes"), "version": "9.8.7"}
+        self.program = b"release program\x00" + "\x00".join(self.helper.values()).encode()
 
     def files(self, **change):
-        files = {"bin/mihomo": self.kernel, "licenses/GPL-3.0.txt": b"gpl", "licenses/THIRD_PARTY.txt": b"third", "icon.png": b"png"}
+        files = {"bin/mihomo": self.kernel, "ainm-helper": b"helper bytes", "licenses/GPL-3.0.txt": b"gpl", "licenses/THIRD_PARTY.txt": b"third", "icon.png": b"png"}
         files.update(change)
         return {k: (lambda v=v: v) for k, v in files.items() if v is not None}
 
-    def check(self, files, program=b"release program"):
-        return self.release.check_contents(files, "linux", "amd64", lambda: program, hashes=self.hashes, licenses=self.licenses)
+    def check(self, files, program=None):
+        program = self.program if program is None else program
+        return self.release.check_contents(files, "linux", "amd64", lambda: program, hashes=self.hashes, licenses=self.licenses, helper=self.helper)
 
     def test_a_good_package(self):
-        self.assertEqual(self.check(self.files()), {"kernel": "bin/mihomo", "kernel_sha256": digest(self.kernel), "licenses": ["GPL-3.0.txt", "THIRD_PARTY.txt"]})
+        self.assertEqual(self.check(self.files()), {
+            "kernel": "bin/mihomo", "kernel_sha256": digest(self.kernel), "licenses": ["GPL-3.0.txt", "THIRD_PARTY.txt"],
+            "helper": "ainm-helper", "helper_sha256": digest(b"helper bytes"),
+        })
 
     def test_what_fails(self):
         cases = {
@@ -1063,6 +1218,10 @@ class PackageContents(TempDir):
             "another kernel": (self.files(**{"bin/mihomo": b"other"}), b"p", "SHA-256"),
             "a license missing": (self.files(**{"licenses/GPL-3.0.txt": None}), b"p", "no licenses/GPL-3.0.txt"),
             "a license changed": (self.files(**{"licenses/THIRD_PARTY.txt": b"edited"}), b"p", "differs"),
+            "no helper": (self.files(**{"ainm-helper": None}), None, "no ainm-helper next to the program"),
+            "another helper": (self.files(**{"ainm-helper": b"replaced"}), None, "the program was built with " + self.helper["sha256"]),
+            "a program built without the helper": (self.files(), b"release program", "does not contain the helper's file"),
+            "a program built with another hash": (self.files(), self.program.replace(self.helper["sha256"].encode(), b"0" * 64), "does not contain the helper's sha256"),
         }
         for variable in self.release.OVERRIDE_VARIABLES:
             cases[variable] = (self.files(), b"...\x00" + variable.encode() + b"\x00...", variable)
@@ -1093,6 +1252,247 @@ class PackageContents(TempDir):
             (Path(tmp) / "THIRD_PARTY.txt").write_text("x")
             with self.assertRaisesRegex(CIError, "GPL-3.0.txt are required"):
                 self.release.license_files(tmp)
+
+
+def elf(machine):
+    """Builds the header of a 64-bit little-endian ELF file."""
+    return b"\x7fELF\x02\x01\x01" + b"\0" * 11 + struct.pack("<H", machine) + b"\0" * 44
+
+
+def tree(directory):
+    """Every path under a directory with its size, to see that nothing changed."""
+    directory = Path(directory)
+    return sorted((p.relative_to(directory).as_posix(), p.stat().st_size if p.is_file() else -1) for p in directory.rglob("*"))
+
+
+class Helper(TempDir):
+    """The helper of the Linux packages (docs/plan/M4b-plan.md 4.7): built
+    with the kernel embedded in a temporary copy of apps/helper, shipped
+    next to the program, which is told its file name, hash and version."""
+
+    SHELL = "github.com/jumpsre/ainm/apps/desktop/internal/shell."
+
+    def setUp(self):
+        super().setUp()
+        import release
+
+        self.release = release
+        self.helper = {"file": "ainm-helper", "sha256": digest(b"helper bytes"), "version": "9.8.7"}
+
+    def test_only_the_linux_packages_ship_it(self):
+        for target, (goos, goarch, _, _) in lib.TARGETS.items():
+            self.assertEqual(self.release.ships_helper(goos), target.startswith("linux-"), target)
+        # Next to the program: MyGo merges the target's directory into the program's.
+        self.assertEqual(self.release.helper_path("linux", "arm64", Path("A")), Path("A") / "resources" / "linux-arm64" / "ainm-helper")
+        self.assertEqual(self.release.helper_path("linux", "amd64").parent, self.release.kernel_dir("linux", "amd64").parent)
+
+    def test_the_names_are_the_sources(self):
+        embed = (self.release.HELPER_DIR / "kernel_embed_linux.go").read_text(encoding="utf-8")
+        self.assertTrue(embed.startswith(f"//go:build {self.release.HELPER_KERNEL_TAG}\n"))
+        self.assertIn(f"//go:embed {self.release.HELPER_KERNEL_FILE}\n", embed)
+        self.assertEqual(self.release.HELPER_OWN_VERSION_VAR, "main.version")
+        self.assertRegex((self.release.HELPER_DIR / "doc.go").read_text(encoding="utf-8"), r"(?m)^var version = ")
+        shell = (self.release.APP_DIR / "internal" / "shell" / "helper.go").read_text(encoding="utf-8")
+        self.assertIn("var helperFile, helperHash, helperVersion string", shell)
+        self.assertEqual(self.release.HELPER_VARS, {"file": self.SHELL + "helperFile", "sha256": self.SHELL + "helperHash", "version": self.SHELL + "helperVersion"})
+        self.assertEqual(self.release.HELPER_NAME, "ainm-helper")
+        # The kernel is not a file of the working tree, and Git would not take the placed helper.
+        self.assertFalse((self.release.HELPER_DIR / self.release.HELPER_KERNEL_FILE).exists())
+        self.assertIn("/resources/*-*/", (self.release.APP_DIR / ".gitignore").read_text(encoding="utf-8").splitlines())
+
+    def test_ldflags(self):
+        want = f"-X {self.SHELL}helperFile=ainm-helper -X {self.SHELL}helperHash={self.helper['sha256']} -X {self.SHELL}helperVersion=9.8.7"
+        self.assertEqual(self.release.ldflags_with_helper(None, self.helper), want)
+        self.assertEqual(self.release.ldflags_with_helper(" -X a.b=c ", self.helper), "-X a.b=c " + want)
+        bad = {
+            "a path": {"file": "bin/ainm-helper"}, "no file": {"file": ""}, "a spaced file": {"file": "ainm helper"},
+            "an uppercase hash": {"sha256": "AB" * 32}, "a short hash": {"sha256": "a" * 63}, "no hash": {"sha256": None},
+            "no version": {"version": ""}, "a spaced version": {"version": "1 -X a.b=c"},
+        }
+        for name, change in bad.items():
+            with self.subTest(name), self.assertRaises(CIError):
+                self.release.ldflags_with_helper("", dict(self.helper, **change))
+
+    def test_build_environment(self):
+        with unittest.mock.patch.dict(os.environ, {"MYGO_LDFLAGS": "-X x.y=z"}):
+            env = desktop.build_env("linux", helper=self.helper)
+            self.assertEqual(env["MYGO_LDFLAGS"], self.release.ldflags_with_helper("-X x.y=z", self.helper))
+            self.assertEqual(env["GOWORK"], "off")
+            # Without a helper, as on the other platforms, nothing about one is written.
+            self.assertEqual(desktop.build_env("linux")["MYGO_LDFLAGS"], "-X x.y=z")
+            self.assertEqual(desktop.build_env("darwin", "b" * 64)["MYGO_LDFLAGS"].count("helper"), 0)
+
+    def program(self, **change):
+        return lambda: b"program\x00" + "\x00".join(dict(self.helper, **change).values()).encode()
+
+    def test_in_a_linux_package_it_is_the_one_written_into_the_program(self):
+        files = {"ainm-helper": lambda: b"helper bytes", "app": lambda: b"program"}
+        self.assertEqual(self.release.check_helper(files, "linux", self.program(), self.helper), self.helper["sha256"])
+        cases = {
+            "not in the package": ({"app": files["app"]}, self.program(), self.helper, "no ainm-helper next to the program"),
+            "in a subdirectory": ({"bin/ainm-helper": files["ainm-helper"]}, self.program(), self.helper, "no ainm-helper next to the program"),
+            "another file": ({"ainm-helper": lambda: b"replaced"}, self.program(), self.helper, "the program was built with"),
+            "another hash in the program": (files, self.program(sha256="0" * 64), self.helper, "helper's sha256"),
+            "another version in the program": (files, self.program(version="1.2.3"), self.helper, "helper's version"),
+            "another name in the program": (files, self.program(file="helper"), self.helper, "helper's file"),
+            "built without a helper": (files, self.program(), None, "no helper was built"),
+        }
+        for name, (given, program, helper, message) in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(CIError, message):
+                self.release.check_helper(given, "linux", program, helper)
+
+    def test_the_other_platforms_packages_carry_none(self):
+        for goos in ("darwin", "windows"):
+            with self.subTest(goos):
+                self.assertIsNone(self.release.check_helper({"app": lambda: b"program"}, goos, self.program(), None))
+                with self.assertRaisesRegex(CIError, "only the Linux packages ship"):
+                    self.release.check_helper({"ainm-helper": lambda: b"helper bytes"}, goos, self.program(), None)
+                with self.assertRaisesRegex(CIError, "ship none"):
+                    self.release.check_helper({}, goos, self.program(), self.helper)
+                with self.assertRaisesRegex(CIError, "no helper is built"):
+                    self.release.build_helper(goos, "amd64", self.write("kernel", b"k"), "9.8.7", self.tmp / "out")
+        # The whole check of an installation says the same.
+        kernel = b"kernel"
+        files = {"bin/mihomo": lambda: kernel, "ainm-helper": lambda: b"helper bytes"}
+        with self.assertRaisesRegex(CIError, "only the Linux packages ship"):
+            self.release.check_contents(files, "darwin", "arm64", self.program(), hashes={"darwin/arm64": digest(kernel)}, licenses={})
+
+    def go(self, calls, embed=True, imports="fmt\nexample.com/y\n"):
+        """Stands in for the go command: records each call and, for the
+        build, writes an output that embeds what the copy holds as the kernel."""
+        def run(argv, cwd, env, capture_output, text):
+            calls.append((argv, Path(cwd), env))
+            self.assertTrue(capture_output and text)
+            out = ""
+            if argv[:4] == ["go", "mod", "edit", "-json"]:
+                out = json.dumps({"Module": {"Path": "example.com/helper"}, "Replace": [{"Old": {"Path": "example.com/y"}, "New": {"Path": "../y"}}]})
+            elif argv[1] == "list":
+                out = imports
+            elif argv[1] == "build":
+                image = (Path(cwd) / "mihomo").read_bytes()
+                Path(argv[argv.index("-o") + 1]).write_bytes(elf(62) + (image if embed else b"") + b"the rest")
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        return run
+
+    def module(self):
+        self.write("helper/go.mod", b"module example.com/helper\n")
+        self.write("helper/main.go", b"package main\n")
+        self.write("helper/testdata/x.py", b"x")
+        (self.tmp / "out").mkdir(exist_ok=True)
+        return self.tmp / "helper", self.write("kernel", b"the kernel image"), self.tmp / "out" / "ainm-helper"
+
+    def test_built_with_the_kernel_tag_in_a_temporary_copy(self):
+        source, kernel, out = self.module()
+        before = tree(source)
+        calls = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = self.release.build_helper("linux", "arm64", kernel, "9.8.7", out, helper_dir=source, run=self.go(calls))
+        self.assertEqual(got, digest(out.read_bytes()))
+        self.assertIn(b"the kernel image", out.read_bytes())
+        if os.name == "posix":
+            self.assertTrue(os.access(out, os.X_OK))
+        # Everything ran in one directory that is not the module, is outside
+        # the repository and is gone; the module has no new file.
+        copies = {cwd for _, cwd, _ in calls}
+        self.assertEqual(len(copies), 1)
+        copy = copies.pop()
+        self.assertNotEqual(copy.resolve(), source.resolve())
+        self.assertNotIn(ROOT, [copy, *copy.parents])
+        self.assertNotIn(source, [copy, *copy.parents])
+        self.assertFalse(copy.exists())
+        self.assertFalse(copy.parent.exists())
+        self.assertEqual(tree(source), before)
+        # From the helper's module alone, for the target.
+        for _, _, env in calls:
+            self.assertEqual((env["GOWORK"], env["GOOS"], env["GOARCH"]), ("off", "linux", "arm64"))
+        # The copy's relative replacements name the directories the module's do.
+        edits = [argv for argv, _, _ in calls if argv[:3] == ["go", "mod", "edit"] and argv[3] != "-json"]
+        self.assertEqual(edits, [["go", "mod", "edit", f"-replace=example.com/y={(source / '../y').resolve()}"]])
+        builds = [argv for argv, _, _ in calls if argv[1] == "build"]
+        self.assertEqual(len(builds), 1)
+        build = builds[0]
+        self.assertEqual(build[build.index("-tags") + 1], "ainm_kernel")
+        self.assertIn("-X main.version=9.8.7", build[build.index("-ldflags") + 1])
+        self.assertEqual(build[build.index("-o") + 1], str(out))
+        self.assertEqual(build[-1], ".")
+        # The dependency query sees the same build: with the tag, before building.
+        lists = [argv for argv, _, _ in calls if argv[1] == "list"]
+        self.assertEqual(lists[0][lists[0].index("-tags") + 1], "ainm_kernel")
+        self.assertLess([argv[1] for argv, _, _ in calls].index("list"), [argv[1] for argv, _, _ in calls].index("build"))
+
+    def test_what_fails_the_build(self):
+        source, kernel, out = self.module()
+        cases = {
+            "the kernel is not embedded": ({"run": self.go([], embed=False)}, {}, "does not embed the kernel"),
+            "a test package is linked": ({"run": self.go([], imports="fmt\ntesting\n")}, {}, "the helper links"),
+            "a bad version": ({"run": self.go([])}, {"version": "1 -X a.b=c"}, "not a version"),
+            "a relative output": ({"run": self.go([])}, {"out": Path("ainm-helper")}, "absolute"),
+            "an empty kernel": ({"run": self.go([])}, {"kernel": self.write("empty", b"")}, "empty kernel"),
+        }
+        for name, (options, change, message) in cases.items():
+            given = dict({"kernel": kernel, "version": "9.8.7", "out": out}, **change)
+            with self.subTest(name), self.assertRaisesRegex(CIError, message), contextlib.redirect_stdout(io.StringIO()):
+                self.release.build_helper("linux", "amd64", given["kernel"], given["version"], given["out"], helper_dir=source, **options)
+        # A kernel left in the working tree is refused: it would be committed, or a stale one embedded.
+        self.write("helper/mihomo", b"stale")
+        calls = []
+        with self.assertRaisesRegex(CIError, "not in the working tree"):
+            self.release.build_helper("linux", "amd64", kernel, "9.8.7", out, helper_dir=source, run=self.go(calls))
+        self.assertEqual(calls, [])
+
+    @unittest.skipUnless(os.name == "posix", "the helper is built on the Linux runners")
+    def test_relative_replacements_are_rewritten_by_the_go_command(self):
+        origin = self.tmp / "repo" / "apps" / "helper"
+        copy = self.tmp / "copy"
+        copy.mkdir()
+        (copy / "go.mod").write_text(
+            "module example.com/helper\n\ngo 1.21\n\nrequire (\n\texample.com/a v0.0.0\n\texample.com/b v1.0.0\n)\n\n"
+            "replace example.com/a => ../../packages/a\n\nreplace example.com/b => example.com/c v1.2.3\n", encoding="utf-8")
+        self.release.absolute_replaces(copy, origin)
+        text = (copy / "go.mod").read_text(encoding="utf-8")
+        self.assertIn(f"replace example.com/a => {(self.tmp / 'repo' / 'packages' / 'a').resolve()}\n", text)
+        self.assertIn("replace example.com/b => example.com/c v1.2.3\n", text)
+        self.assertNotIn("../", text)
+
+    def test_placed_next_to_the_kernels_directory(self):
+        app = self.tmp / "app"
+        kernel = self.write("app/resources/linux-amd64/bin/mihomo", b"kernel")
+        built = []
+
+        def build(goos, goarch, kernel, version, out, machine=62):
+            built.append((goos, goarch, kernel, version))
+            out.write_bytes(elf(machine))
+            return "a" * 64
+
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            got = self.release.place_helper("linux", "amd64", kernel, "9.8.7", app_dir=app, build=build)
+        self.assertEqual(got, {"file": "ainm-helper", "sha256": "a" * 64, "version": "9.8.7"})
+        self.assertEqual(built, [("linux", "amd64", kernel, "9.8.7")])
+        self.assertTrue((app / "resources" / "linux-amd64" / "ainm-helper").is_file())
+        self.assertIn("a" * 64, printed.getvalue())
+        # A helper for another architecture is not packaged.
+        with self.assertRaisesRegex(CIError, "want elf/amd64"), contextlib.redirect_stdout(io.StringIO()):
+            self.release.place_helper("linux", "amd64", kernel, "9.8.7", app_dir=app, build=lambda *a: build(*a, machine=183))
+        # The kernel's placing empties the target's directory, so it comes first.
+        with self.assertRaisesRegex(CIError, "the kernel is placed first"):
+            self.release.place_helper("linux", "arm64", kernel, "9.8.7", app_dir=app, build=build)
+
+    def test_the_real_helper_embeds_the_kernel_and_leaves_the_tree_alone(self):
+        goarch = desktop.native_target().split("-")[1]
+        kernel = self.write("kernel", b"\x7fELF stands in for the kernel " + os.urandom(32).hex().encode())
+        (self.tmp / "out").mkdir()
+        out = self.tmp / "out" / "ainm-helper"
+        before = tree(self.release.HELPER_DIR)
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = self.release.build_helper("linux", goarch, kernel, "9.8.7-test", out)
+        self.assertEqual(got, lib.sha256(out))
+        self.assertEqual(lib.executable_arch(out), ("elf", goarch))
+        data = out.read_bytes()
+        self.assertIn(kernel.read_bytes(), data)
+        self.assertIn(b"9.8.7-test", data)
+        self.assertEqual(tree(self.release.HELPER_DIR), before)
+        # What the program is told is what the file is.
+        self.assertEqual(self.release.ldflags_with_helper(None, {"file": "ainm-helper", "sha256": got, "version": "9.8.7-test"}).count(got), 1)
 
 
 class ReleaseBuild(unittest.TestCase):
@@ -1273,7 +1673,8 @@ class MacOSKernel(TempDir):
                 continue  # NSIS is looked up for Windows; the rule is the same as Linux
             with self.subTest(target):
                 kernel = self.write(f"{target}/mihomo", b"kernel of " + target.encode())
-                signs, envs = [], []
+                signs, envs, helpers = [], [], []
+                helper = {"file": "ainm-helper", "sha256": "d" * 64, "version": desktop.app_config()["version"]}
                 patches = [
                     unittest.mock.patch.object(desktop, "reset_dir", lambda p: None),
                     unittest.mock.patch.object(desktop.release, "check_release_build", lambda *a: None),
@@ -1284,10 +1685,21 @@ class MacOSKernel(TempDir):
                 with contextlib.ExitStack() as stack:
                     for patch in patches:
                         stack.enter_context(patch)
-                    packages, k = desktop.build(target, sign=lambda path: signs.append(path) or "c" * 64)
+                    packages, k, shipped = desktop.build(target, sign=lambda path: signs.append(path) or "c" * 64, place_helper=lambda *a: helpers.append(a) or helper)
                 self.assertEqual(packages, ["pkg"])
                 self.assertEqual(k["official_sha256"], official[f"{goos}/{goarch}"])
                 ldflags = envs[0].get("MYGO_LDFLAGS", "")
+                # Only the Linux packages get a helper: built around the placed kernel, at the
+                # app's version, and written into the program. The others are built without one.
+                if goos == "linux":
+                    self.assertEqual(helpers, [(goos, goarch, kernel, helper["version"])])
+                    self.assertEqual(shipped, helper)
+                    for key, variable in self.release.HELPER_VARS.items():
+                        self.assertIn(f"-X {variable}={helper[key]}", ldflags)
+                else:
+                    self.assertEqual(helpers, [])
+                    self.assertIsNone(shipped)
+                    self.assertNotIn("helper", ldflags)
                 if goos == "darwin":
                     self.assertEqual(signs, [kernel])
                     self.assertEqual(k["shipped_sha256"], "c" * 64)
