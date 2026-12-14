@@ -1,6 +1,7 @@
-// Command ainm-helper is the system service that runs the Mihomo kernel with
-// a TUN interface for the desktop program (docs/plan/M4b-plan.md,
-// packages/contracts/helper). M4b-HP implements it; until then it does nothing.
+// Command ainm-helper runs the registered Linux user's TUN kernel.
 package main
 
-func main() {}
+// Set by the packaging step with -X main.version=...
+var version = "dev"
+
+const protocol = "1.0.1-m4b"

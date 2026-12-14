@@ -1,0 +1,358 @@
+"""Disposable hosted-Linux fixtures, invoked by the helper-tagged Go test."""
+import contextlib
+import hashlib
+import http.server
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import select
+import shutil
+import signal
+import socket
+import socketserver
+import ssl
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+MODE, ROOT, EXE, *ARGS = sys.argv[1:]
+ROOT = Path(ROOT)
+UNIT = "ainm-helper.service"
+NODE = "198.51.100.22"
+PROBE = "203.0.113.10"
+UPSTREAM = "203.0.113.53"
+V6 = "2001:db8:1::10"
+UID = 12001
+OTHER = 12002
+ALLOC = "00000000-0000-4000-8000-000000000001"
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, text=True, capture_output=True,
+                          timeout=45, **kwargs).stdout.strip()
+
+
+def wait(check, timeout=12):
+    end = time.monotonic() + timeout
+    while True:
+        if check():
+            return
+        if time.monotonic() >= end:
+            raise AssertionError(f"timeout waiting for {check}")
+        time.sleep(.08)
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def connect(path, uid):
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    conn.settimeout(25)
+    try:
+        os.seteuid(uid)
+        conn.connect(str(path))
+    finally:
+        os.seteuid(0)
+    return conn
+
+
+class Client:
+    def __init__(self, path, uid):
+        self.conn = connect(path, uid)
+        self.reader = self.conn.makefile("rb")
+        self.seq = 0
+
+    def close(self):
+        self.reader.close()
+        self.conn.close()
+
+    def call(self, op, params=None):
+        self.seq += 1
+        req = dict(id=str(self.seq), op=op)
+        if params is not None:
+            req["params"] = params
+        self.conn.sendall(json.dumps(req).encode() + b"\n")
+        line = self.reader.readline(1048577)
+        assert len(line) <= 1048576
+        reply = json.loads(line)
+        assert reply["id"] == req["id"] and reply["ok"], (op, reply)
+        return reply["result"]
+
+
+def systemd():
+    paths = [Path("/etc/systemd/system") / UNIT, Path("/etc/ainm"),
+             Path("/usr/lib/ainm"), Path("/var/lib/ainm"), Path("/run/ainm")]
+    assert not any(p.exists() or p.is_symlink() for p in paths)
+    assert not Path("/sys/class/net/ainm0").exists()
+    before = network_snapshot([])
+    for family in ("-4", "-6"):
+        for line in run("ip", family, "rule", "show").splitlines():
+            assert int(line.split(":")[0]) not in range(9041, 9053)
+        assert "table 2042" not in run("ip", family, "route", "show", "table", "all")
+    user = pwd.getpwnam(os.environ.get("SUDO_USER", "runner")).pw_uid
+    exe = Path("/usr/lib/ainm/ainm-helper")
+    try:
+        run(EXE, "install", "--user", str(user), "--sha256", digest(EXE))
+        for path, mode in [(exe, 0o755), (paths[0], 0o644), (paths[1]/"helper.json", 0o644),
+                           (paths[3], 0o700), (paths[4], 0o755)]:
+            st = path.stat()
+            assert st.st_uid == 0 and st.st_mode & 0o777 == mode, path
+        assert run("systemctl", "is-active", UNIT) == "active"
+        assert run("systemctl", "is-enabled", UNIT) == "enabled"
+        sock = paths[4]/"helper.sock"
+        wait(sock.exists)
+        assert sock.stat().st_mode & 0o777 == 0o666
+        client = Client(sock, user)
+        assert client.call("Status")["state"] == "idle"
+        client.close()
+        assert json.loads((paths[1]/"helper.json").read_text())["sha256"] == digest(exe)
+    finally:
+        if exe.exists():
+            run(exe, "uninstall")
+    assert not any(p.exists() or p.is_symlink() for p in paths)
+    assert network_snapshot([]) == before
+
+
+def network_snapshot(ns):
+    # Snapshot rules, routes referencing the product and the TUN device. On
+    # the isolated guest also compare all static routes after cleanup.
+    result = []
+    for family in ("-4", "-6"):
+        result.append(run(*ns, "ip", family, "rule", "show"))
+        routes = run(*ns, "ip", family, "route", "show", "table", "all")
+        result.extend(x for x in routes.splitlines()
+                      if (ns and " expires " not in x and " cache" not in x)
+                      or "ainm0" in x or "table 2042" in x)
+    result.append(run(*ns, "ip", "-o", "link", "show", "type", "tun"))
+    return result
+
+
+def start_thread(fn):
+    threading.Thread(target=fn, daemon=True).start()
+
+
+class Echo(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = self.client_address[0].encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class Proxy(socketserver.StreamRequestHandler):
+    def handle(self):
+        request = self.rfile.readline(4096).split()
+        assert len(request) == 3 and request[0] == b"CONNECT"
+        host, port = request[1].decode().rsplit(":", 1)
+        assert (host, port) in {(PROBE, "8080"), (PROBE, "8443"), (UPSTREAM, "53")}
+        while self.rfile.readline(4096) not in (b"\r\n", b""):
+            pass
+        with socket.create_connection((host, int(port)), 5, (NODE, 0)) as upstream:
+            self.wfile.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            while True:
+                for src in select.select([self.connection, upstream], [], [], 12)[0]:
+                    data = src.recv(65536)
+                    if not data:
+                        return
+                    (upstream if src is self.connection else self.connection).sendall(data)
+
+
+def query_bytes():
+    qname = b"\x08hp-check\x07example\x00"
+    return struct.pack("!6H", 197, 0x100, 1, 0, 0, 0) + qname + struct.pack("!HH", 1, 1)
+
+
+def answer(query):
+    return (query[:2] + struct.pack("!5H", 0x8180, 1, 1, 0, 0)
+            + query[12:query.index(0, 12)+5] + struct.pack("!HHHIH", 0xc00c, 1, 1, 60, 4)
+            + socket.inet_aton(PROBE))
+
+
+class DNS(socketserver.StreamRequestHandler):
+    def handle(self):
+        while length := self.rfile.read(2):
+            reply = answer(self.rfile.read(int.from_bytes(length, "big")))
+            self.wfile.write(len(reply).to_bytes(2, "big") + reply)
+
+
+class HTTP6(http.server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def fixture():
+    servers = [socketserver.ThreadingTCPServer((NODE, 1080), Proxy),
+               socketserver.ThreadingTCPServer((UPSTREAM, 53), DNS),
+               http.server.ThreadingHTTPServer((PROBE, 8080), Echo),
+               HTTP6((V6, 8080), Echo)]
+    https = http.server.ThreadingHTTPServer((PROBE, 8443), Echo)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(ROOT/"cert", ROOT/"key")
+    https.socket = ctx.wrap_socket(https.socket, server_side=True)
+    for server in [*servers, https]:
+        start_thread(server.serve_forever)
+    # Capture on the physical peer. A control query from the other UID must
+    # appear here, a registered UID's query to the same resolver must not.
+    with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800)) as capture:
+        capture.bind(("wire0", 0))
+        (ROOT/"ready").touch()
+        while True:
+            packet = capture.recv(65536)
+            if len(packet) < 42 or packet[30:34] != socket.inet_aton("10.77.0.1"):
+                continue
+            offset = 14 + 4 * (packet[14] & 15)
+            if packet[23] in (6, 17) and packet[offset+2:offset+4] == b"\0\x35":
+                with open(ROOT/"outside-dns", "ab") as seen:
+                    seen.write(b".")
+
+
+def dns_client():
+    q = query_bytes()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(6)
+        sock.sendto(q, ("10.77.0.1", 53))
+        if ARGS[0] == "tunnel":
+            response = sock.recv(4096)
+            assert response[:2] == q[:2] and socket.inet_aton(PROBE) in response[12:]
+
+
+def netns(stack):
+    binary, sha = ARGS
+    ns = "hp-" + str(os.getpid())
+    peer = ns + "-peer"
+    for name in (ns, peer):
+        run("ip", "netns", "add", name)
+        stack.callback(run, "ip", "netns", "del", name)
+        run("ip", "-n", name, "link", "set", "lo", "up")
+    run("ip", "-n", ns, "link", "add", "eth0", "type", "veth", "peer", "name", "wire0", "netns", peer)
+    for name, link, local, v6 in [(ns, "eth0", "2", "2"), (peer, "wire0", "1", "1")]:
+        run("ip", "-n", name, "addr", "add", "10.77.0."+local+"/30", "dev", link)
+        run("ip", "-n", name, "-6", "addr", "add", "2001:db8::"+v6+"/64", "dev", link, "nodad")
+        run("ip", "-n", name, "link", "set", link, "up")
+    run("ip", "-n", ns, "route", "add", "default", "via", "10.77.0.1")
+    run("ip", "-n", ns, "-6", "route", "add", "default", "via", "2001:db8::1")
+    for addr in (NODE, PROBE, UPSTREAM, V6):
+        run("ip", "-n", peer, "addr", "add", addr + ("/128" if ":" in addr else "/32"), "dev", "lo")
+    guest = ["ip", "netns", "exec", ns]
+    def as_user(uid):
+        return [*guest, "setpriv", "--reuid", str(uid), "--regid", str(uid), "--clear-groups"]
+    def curl(uid, host):
+        return run(*as_user(uid), "curl", "-gfsS", "--noproxy", "*", "--max-time", "5",
+                   "http://" + host + ":8080/")
+    def launch(argv, **kwargs):
+        child = subprocess.Popen(argv, **kwargs)
+        def stop():
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=8)
+        stack.callback(stop)
+        return child
+    run("openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=hp",
+        "-addext", "subjectAltName=IP:"+PROBE,"-keyout",str(ROOT/"key"),"-out",str(ROOT/"cert"))
+    script = [sys.executable, __file__]
+    launch(["ip","netns","exec",peer,*script,"fixture",ROOT,EXE])
+    wait((ROOT/"ready").exists)
+    # A foreign rule shares the product's priority range and must survive every cleanup.
+    run(*guest, "ip", "rule", "add", "pref", "9046", "from", "192.0.2.29", "table", "main")
+    baseline = network_snapshot(guest)
+    assert curl(UID, PROBE) == "10.77.0.2"
+    assert str(ipaddress.ip_address(curl(OTHER, "["+V6+"]"))) == "2001:db8::2"
+    state = ROOT/"var/lib/ainm"
+    state.mkdir(mode=0o700, parents=True)
+    shutil.copy(binary, state/("kernel-"+sha))
+    conf = ROOT/"etc/ainm"
+    conf.mkdir(parents=True)
+    (conf/"helper.json").write_text(json.dumps({"uid": UID, "sha256": digest(EXE)}))
+    runtime = ROOT/"run/ainm"
+    runtime.mkdir(parents=True)
+    sock = runtime/"helper.sock"
+    def daemon():
+        child = launch([*guest, EXE, "netns-helper", ROOT, binary, sha],
+                       env=dict(os.environ, SSL_CERT_FILE=str(ROOT/"cert")))
+        def ready():
+            assert child.poll() is None, "helper exited"
+            try:
+                c = Client(sock, UID)
+                state = c.call("Status")["state"]
+                c.close()
+                return state == "idle"
+            except (FileNotFoundError, ConnectionRefusedError):
+                return False
+        wait(ready)
+        return child
+    child = daemon()
+    client = Client(sock, UID)
+    stack.callback(client.close)
+    params = dict(allocations=[dict(allocation_id=ALLOC, node=dict(protocol="http", server=NODE, port=1080,
+                  transport={},credential={}))],selected=ALLOC,mode="rule",ipv6=False,
+                  dns=dict(enhanced_mode="fake-ip",nameservers=["tcp://"+UPSTREAM]),
+                  rules=[],api_hosts=["10.77.0.1"],probe_host=PROBE,probe_port=8443)
+    def start():
+        assert client.call("StartCore", params)["tun"]["interface"] == "ainm0"
+        assert "UP" in run(*guest, "ip", "link", "show", "dev", "ainm0")
+    def clean():
+        assert network_snapshot(guest) == baseline
+    start()
+    client.call("Select", {"allocation_id":ALLOC})
+    assert curl(UID, PROBE) == NODE
+    assert curl(OTHER, PROBE) == "10.77.0.2"
+    assert curl(OTHER, "["+V6+"]") == "2001:db8::2"
+    try:
+        curl(UID, "["+V6+"]")
+    except subprocess.CalledProcessError:
+        pass
+    else:
+        raise AssertionError("registered UID used direct IPv6")
+    assert client.call("Delay", {"allocation_id":ALLOC,"timeout_ms":5000})["delay_ms"] >= 0
+    assert "upload" in client.call("Traffic")
+    assert isinstance(client.call("Connections")["connections"], list)
+    assert client.call("Logs", {"after":0})["entries"]
+    run(*as_user(OTHER), *script, "query", ROOT, EXE, "control")
+    capture = ROOT/"outside-dns"
+    wait(capture.exists)
+    count = capture.stat().st_size
+    run(*as_user(UID), *script, "query", ROOT, EXE, "tunnel")
+    wait(lambda: client.call("DNSSeen", {"name":"HP-CHECK.example."})["seen"])
+    assert capture.stat().st_size == count
+    client.call("StopCore")
+    clean()
+    start()
+    client.call("RestoreNetwork")
+    clean()
+    start()
+    matches = [pid for pid in run("ip", "netns", "pids", ns).split()
+               if Path(f"/proc/{pid}/exe").resolve() == state/("kernel-"+sha)]
+    assert len(matches) == 1, matches
+    os.kill(int(matches[0]), signal.SIGKILL)
+    wait(lambda: client.call("Status")["state"] == "failed")
+    clean()
+    start()
+    child.kill()
+    child.wait(timeout=5)
+    client.close()
+    daemon()
+    clean()
+    assert not any(state.glob("ainm-mh-*"))
+
+
+if __name__ == "__main__":
+    if MODE == "fixture":
+        fixture()
+    elif MODE == "query":
+        dns_client()
+    elif MODE == "systemd":
+        systemd()
+    elif MODE == "netns":
+        with contextlib.ExitStack() as stack:
+            netns(stack)
+    else:
+        raise ValueError(MODE)

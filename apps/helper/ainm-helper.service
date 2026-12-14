@@ -1,0 +1,32 @@
+[Unit]
+Description=AINM TUN helper
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/ainm/ainm-helper serve
+Restart=on-failure
+RuntimeDirectory=ainm
+RuntimeDirectoryMode=0755
+StateDirectory=ainm
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallFilter=@system-service @network-io
+TasksMax=128
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

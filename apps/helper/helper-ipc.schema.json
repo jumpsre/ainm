@@ -1,0 +1,893 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ainm.invalid/contracts/helper/helper-ipc-1.0.1-m4b.json",
+  "title": "ainm-helper IPC 1.0.1-m4b",
+  "description": "One JSON object per line in each direction over /run/ainm/helper.sock (Linux). A request is at most 1 MiB. Unknown fields are refused everywhere. Each op has its own params (<Op>Params) and result (<Op>Result, {} where none). See README.md for the channel, caller check, lifetime and behaviour; docs/plan/M4b-plan.md 4.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/Response"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "op"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/RequestID"
+        },
+        "op": {
+          "enum": [
+            "Status",
+            "StartCore",
+            "StopCore",
+            "RestoreNetwork",
+            "ApplyPolicy",
+            "Select",
+            "Delay",
+            "Traffic",
+            "Connections",
+            "CloseConnections",
+            "DNSSeen",
+            "Logs"
+          ]
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "StartCore"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/StartCoreParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "ApplyPolicy"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/ApplyPolicyParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "Select"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/SelectParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "Delay"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/DelayParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "CloseConnections"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/CloseConnectionsParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "Logs"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/LogsParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "Status",
+                  "StopCore",
+                  "RestoreNetwork",
+                  "Traffic",
+                  "Connections"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/Empty"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "DNSSeen"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/DNSSeenParams"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "ok"
+      ],
+      "properties": {
+        "id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RequestID"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "description": "The request's id; \"\" when a malformed line had no readable id."
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "type": "object",
+          "description": "The <Op>Result of the request's op (README.md, Operations); {} for StopCore, RestoreNetwork, ApplyPolicy, Select and CloseConnections."
+        },
+        "error": {
+          "$ref": "#/$defs/Error"
+        }
+      },
+      "if": {
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "result"
+        ],
+        "not": {
+          "required": [
+            "error"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "error"
+        ],
+        "not": {
+          "required": [
+            "result"
+          ]
+        }
+      }
+    },
+    "RequestID": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "Empty": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 0,
+      "description": "No params: the field may be absent or {}."
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "description": "forbidden: reserved (callers other than the registered user are disconnected on accept). bad_request: the frame or params do not match this schema, a node server is not a public address, or the generator's whitelist refused them. not_available: the operation is not in this version (ApplyPolicy until M4c), or needs a running kernel and none runs. core_failed: the kernel refused the configuration (-t) or did not become ready; the previous configuration, if any, is still running. busy: another state-changing operation is in progress, or StartCore was called too often. internal: anything else.",
+          "enum": [
+            "forbidden",
+            "bad_request",
+            "not_available",
+            "core_failed",
+            "busy",
+            "internal"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "For logs; never contains credentials."
+        }
+      }
+    },
+    "StatusResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "protocol",
+        "state"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The helper's build version; the desktop program compares it with the one it was built with."
+        },
+        "protocol": {
+          "const": "1.0.1-m4b"
+        },
+        "state": {
+          "enum": [
+            "idle",
+            "running",
+            "failed"
+          ],
+          "description": "idle: no kernel. running: the kernel is up with the TUN interface. failed: the kernel exited unexpectedly and was not restarted; the TUN routes are removed."
+        },
+        "tun": {
+          "$ref": "#/$defs/Tun"
+        },
+        "last_error": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "StartCoreParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allocations",
+        "selected",
+        "mode",
+        "ipv6",
+        "dns",
+        "rules",
+        "api_hosts",
+        "probe_host"
+      ],
+      "description": "The configuration the desktop program built from a bundle it verified (fields and limits as the bundle in client-v1.yaml). The helper builds the kernel configuration from it with the packages/mihomo whitelist generator in its TUN form only; ports are the generator's (no listeners in TUN form). Nothing here is a path, a command, a URL to fetch or a firewall expression.",
+      "properties": {
+        "allocations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/Allocation"
+          }
+        },
+        "selected": {
+          "type": "string",
+          "description": "allocation_id of the allocation to use; one of allocations."
+        },
+        "mode": {
+          "enum": [
+            "rule",
+            "global",
+            "direct"
+          ]
+        },
+        "ipv6": {
+          "type": "boolean"
+        },
+        "dns": {
+          "$ref": "#/$defs/DNS"
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/Rule"
+          }
+        },
+        "api_hosts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Host"
+          },
+          "description": "Management API hosts (the bundle's control_plane.hosts): DIRECT and outside the tunnel."
+        },
+        "probe_host": {
+          "$ref": "#/$defs/Host",
+          "description": "The bundle's control_plane.probe_host: proxied; Delay measures against it."
+        },
+        "probe_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 443,
+          "description": "The port of the bundle's control_plane.egress_url (443 when the URL has none). Delay measures against https://<probe_host>[:<probe_port>]/, the URL the desktop program uses in system proxy mode."
+        }
+      }
+    },
+    "Allocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allocation_id",
+        "node"
+      ],
+      "properties": {
+        "allocation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "node": {
+          "$ref": "#/$defs/Node"
+        }
+      }
+    },
+    "Node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "server",
+        "port",
+        "transport",
+        "credential"
+      ],
+      "properties": {
+        "protocol": {
+          "enum": [
+            "vless",
+            "vmess",
+            "trojan",
+            "shadowsocks",
+            "socks5",
+            "http"
+          ]
+        },
+        "server": {
+          "$ref": "#/$defs/Host"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "transport": {
+          "$ref": "#/$defs/Transport"
+        },
+        "credential": {
+          "$ref": "#/$defs/Credential"
+        }
+      }
+    },
+    "Transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Field for field as the client bundle's BundleTransport (client-v1.yaml), with the same limits; the generator decides which fields a protocol may use.",
+      "properties": {
+        "network": {
+          "enum": [
+            "tcp",
+            "ws",
+            "grpc"
+          ]
+        },
+        "security": {
+          "enum": [
+            "none",
+            "tls",
+            "reality"
+          ]
+        },
+        "sni": {
+          "$ref": "#/$defs/Host"
+        },
+        "flow": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fingerprint": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "cipher": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "alpn": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        "ws_path": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "ws_host": {
+          "$ref": "#/$defs/Host"
+        },
+        "grpc_service_name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reality_public_key": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reality_short_id": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "allow_insecure": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "uuid": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "password": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "description": "As the client bundle's BundleCredential (client-v1.yaml), same limits."
+    },
+    "DNS": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enhanced_mode",
+        "nameservers"
+      ],
+      "properties": {
+        "enhanced_mode": {
+          "enum": [
+            "fake-ip",
+            "redir-host"
+          ]
+        },
+        "nameservers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^(((udp|tcp|tls)://)?[A-Za-z0-9.:\\[\\]-]+|https://[A-Za-z0-9.:\\[\\]-]+(:[0-9]{1,5})?/dns-query)$",
+            "description": "udp://, tcp://, tls:// or a bare host (udp), optionally with :port; or https://host[:port]/dns-query with no query string. The helper also requires a public address (README.md, StartCore)."
+          }
+        }
+      }
+    },
+    "Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value",
+        "target"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "DOMAIN",
+            "DOMAIN-SUFFIX",
+            "DOMAIN-KEYWORD",
+            "IP-CIDR",
+            "IP-CIDR6"
+          ],
+          "description": "GEOIP, which the bundle allows, is refused here as the generator refuses it in system proxy mode too; it would also make the root kernel fetch a geodata file."
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "target": {
+          "enum": [
+            "PROXY",
+            "DIRECT",
+            "REJECT"
+          ]
+        }
+      }
+    },
+    "Host": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9.:\\[\\]-]+$"
+    },
+    "ApplyPolicyParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strict"
+      ],
+      "properties": {
+        "strict": {
+          "type": "boolean"
+        }
+      }
+    },
+    "StartCoreResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tun",
+        "resolver_in_tunnel"
+      ],
+      "properties": {
+        "tun": {
+          "$ref": "#/$defs/Tun"
+        },
+        "resolver_in_tunnel": {
+          "type": "boolean",
+          "description": "Whether the system resolver's lookups go through the tunnel (plan 4.1, decision 7)."
+        }
+      }
+    },
+    "Tun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "interface"
+      ],
+      "properties": {
+        "interface": {
+          "const": "ainm0"
+        }
+      }
+    },
+    "SelectParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allocation_id"
+      ],
+      "properties": {
+        "allocation_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "DelayParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allocation_id",
+        "timeout_ms"
+      ],
+      "properties": {
+        "allocation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 10000
+        }
+      }
+    },
+    "DelayResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delay_ms"
+      ],
+      "properties": {
+        "delay_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "TrafficResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upload",
+        "download"
+      ],
+      "properties": {
+        "upload": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "download": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "network",
+        "port",
+        "chain",
+        "rule",
+        "upload",
+        "download",
+        "start"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "network": {
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "host": {
+          "type": "string",
+          "maxLength": 253
+        },
+        "destination": {
+          "type": "string",
+          "maxLength": 45
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "chain": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "rule": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "rule_payload": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "upload": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "download": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "start": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "As the kernel reports it. Only the registered user's traffic enters the tunnel, plus, with the resolver in the tunnel, the system resolver's upstream DNS queries."
+    },
+    "ConnectionsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connections"
+      ],
+      "properties": {
+        "connections": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/Connection"
+          }
+        }
+      }
+    },
+    "CloseConnectionsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "LogsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "after"
+      ],
+      "properties": {
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LogEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "at",
+        "level",
+        "message"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "level": {
+          "enum": [
+            "debug",
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Credentials and REALITY keys of the running configuration are replaced with ***."
+        }
+      }
+    },
+    "LogsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entries",
+        "next"
+      ],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/LogEntry"
+          }
+        },
+        "next": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The cursor for the next call: the last entry's seq, or after when there was none."
+        }
+      }
+    },
+    "DNSSeenParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Host"
+        }
+      }
+    },
+    "DNSSeenResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seen"
+      ],
+      "properties": {
+        "seen": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
