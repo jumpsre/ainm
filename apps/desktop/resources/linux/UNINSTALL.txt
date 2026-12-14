@@ -1,0 +1,60 @@
+卸载 AI Network Manager（Linux）
+================================
+
+如果你用过"全局接管（TUN）"，电脑上装有系统服务 ainm-helper。卸载客户端
+不会自动移除这个服务（安装包没有卸载脚本），请按下面的顺序操作。
+
+1. 先移除系统服务
+   打开客户端：设置 › 通用 › 连接方式 › "移除服务"，按提示完成管理员授权。
+   移除前会先恢复网络设置；恢复失败时不会移除，并给出原因。
+
+2. 再卸载客户端
+   - deb 安装：sudo apt remove ai-network-manager
+   - tar.gz 安装：删除 ~/.local/ai-network-manager.app
+
+如果已经先卸载了客户端，服务仍在。在终端执行：
+
+   sudo /usr/lib/ainm/ainm-helper uninstall
+
+它同样先恢复网络设置，再移除服务及其文件（/usr/lib/ainm、/etc/ainm、
+/var/lib/ainm 和 systemd 单元 ainm-helper.service）。
+
+只想恢复网络、不移除服务时：
+
+   sudo /usr/lib/ainm/ainm-helper restore
+
+升级客户端（安装新版本的包）不需要先移除服务；升级后客户端会在需要时提示
+"更新服务"。没有用过"全局接管（TUN）"的电脑上没有这个服务，直接卸载即可。
+
+
+Uninstalling AI Network Manager (Linux)
+=======================================
+
+If you have used "Global takeover (TUN)", the system service ainm-helper is
+installed. Removing the client does not remove this service (the packages
+have no removal script), so do it in this order.
+
+1. Remove the system service first
+   In the client: Settings > General > Connection mode > "Remove service",
+   and approve it as an administrator. The network settings are restored
+   first; if that fails, nothing is removed and the reason is shown.
+
+2. Then remove the client
+   - Debian package: sudo apt remove ai-network-manager
+   - Archive (tar.gz): delete ~/.local/ai-network-manager.app
+
+If the client is already gone, the service is still there. Run in a terminal:
+
+   sudo /usr/lib/ainm/ainm-helper uninstall
+
+It also restores the network settings first, then removes the service and
+its files (/usr/lib/ainm, /etc/ainm, /var/lib/ainm and the systemd unit
+ainm-helper.service).
+
+To restore the network only, keeping the service:
+
+   sudo /usr/lib/ainm/ainm-helper restore
+
+Upgrading the client (installing a newer package) does not need the service
+removed; the client offers "Update service" afterwards when needed. A
+computer where "Global takeover (TUN)" was never used has no such service.

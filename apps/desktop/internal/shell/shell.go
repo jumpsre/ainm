@@ -175,10 +175,10 @@ func newCore() (port.Core, error) {
 	if err != nil {
 		return nil, err
 	}
-	return clientcore.New(coreOptions(filepath.Join(userData, "core"), kernelPath(resources), openSecrets(), true))
+	return clientcore.New(coreOptions(filepath.Join(userData, "core"), kernelPath(resources), openSecrets(), true, helperOptions()))
 }
 
-func coreOptions(dataDir, kernel string, secrets port.SecretStore, manageProxy bool) port.Options {
+func coreOptions(dataDir, kernel string, secrets port.SecretStore, manageProxy bool, helper port.Helper) port.Options {
 	return port.Options{
 		DataDir:           dataDir,
 		Server:            BuiltinServer,
@@ -186,6 +186,7 @@ func coreOptions(dataDir, kernel string, secrets port.SecretStore, manageProxy b
 		Kernel:            port.Kernel{Path: kernel, SHA256: KernelHash()},
 		Device:            device(),
 		ManageSystemProxy: manageProxy,
+		Helper:            helper,
 	}
 }
 

@@ -174,3 +174,34 @@ func TestSignedHashFromLinker(t *testing.T) {
 		t.Fatalf("signedKernelHash is %q, want %q", signedKernelHash, want)
 	}
 }
+
+// The helper's variables are where -ldflags -X puts them, as packaging
+// writes them on Linux: a test binary linked with them finds the helper
+// next to itself.
+func TestLinkerWritesHelper(t *testing.T) {
+	const pkg = "github.com/jumpsre/ainm/apps/desktop/internal/shell."
+	hash := strings.Repeat("ef", 32)
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestHelperFromLinker$",
+		"-ldflags=-X "+pkg+"helperFile=ainm-helper -X "+pkg+"helperHash="+hash+" -X "+pkg+"helperVersion=9.8.7", ".")
+	cmd.Env = append(os.Environ(), "AINM_WANT_HELPER_HASH="+hash)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestHelperFromLinker is the linked binary's side of
+// TestLinkerWritesHelper; it checks only when that test runs it.
+func TestHelperFromLinker(t *testing.T) {
+	hash := os.Getenv("AINM_WANT_HELPER_HASH")
+	if hash == "" {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := coreOptions(t.TempDir(), "/k", nil, true, helperOptions()).Helper
+	if h.Path != filepath.Join(filepath.Dir(exe), "ainm-helper") || h.SHA256 != hash || h.Version != "9.8.7" || h.Socket != "" || h.Elevate != nil {
+		t.Fatalf("Options.Helper is %+v, want ainm-helper beside %s", h, exe)
+	}
+}

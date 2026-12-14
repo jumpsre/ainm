@@ -129,9 +129,80 @@ func TestBuiltinServer(t *testing.T) {
 			}
 		}
 	}
-	o := coreOptions(t.TempDir(), "/k", nil, true)
+	o := coreOptions(t.TempDir(), "/k", nil, true, port.Helper{})
 	if !o.ManageSystemProxy || o.Device.Name == "" || o.Device.ClientVersion != Version || o.Kernel.SHA256 != KernelHash() {
 		t.Errorf("%+v", o)
+	}
+}
+
+func isZeroHelper(h port.Helper) bool {
+	return h.Path == "" && h.SHA256 == "" && h.Version == "" && h.Socket == "" && h.Elevate == nil
+}
+
+// A build that writes no helper variables (a development build, and the
+// packages of platforms without a helper) gives the core no helper:
+// Options.Helper is the zero value.
+func TestHelperDevelopmentBuild(t *testing.T) {
+	if h := helperFor("", "", "", "/opt/ai-network-manager/ai-network-manager"); !isZeroHelper(h) {
+		t.Errorf("without build variables: %+v", h)
+	}
+	if helperFile != "" || helperHash != "" || helperVersion != "" {
+		return // a test binary linked with the variables (TestLinkerWritesHelper)
+	}
+	if h := helperOptions(); !isZeroHelper(h) {
+		t.Errorf("helperOptions() in a build without the variables: %+v", h)
+	}
+	if o := coreOptions(t.TempDir(), "/k", nil, true, helperOptions()); !isZeroHelper(o.Helper) {
+		t.Errorf("Options.Helper in a build without the variables: %+v", o.Helper)
+	}
+}
+
+// With the variables written, the helper is the named file in the program's
+// own directory, wherever the package was installed: the same program
+// serves the Debian package and the archive.
+func TestHelperBesideExecutable(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	home := t.TempDir()
+	for _, dir := range []string{
+		filepath.Join(string(filepath.Separator), "opt", "ai-network-manager"), // the Debian package
+		filepath.Join(home, ".local", "ai-network-manager.app"),                // install.sh of the archive
+	} {
+		h := helperFor("ainm-helper", hash, "0.1.1", filepath.Join(dir, "ai-network-manager"))
+		if h.Path != filepath.Join(dir, "ainm-helper") || h.SHA256 != hash || h.Version != "0.1.1" || h.Socket != "" || h.Elevate != nil {
+			t.Errorf("in %s: %+v", dir, h)
+		}
+		o := coreOptions(t.TempDir(), "/k", nil, true, h)
+		if o.Helper.Path != h.Path || o.Helper.SHA256 != hash || o.Helper.Version != "0.1.1" {
+			t.Errorf("Options.Helper in %s: %+v", dir, o.Helper)
+		}
+	}
+	// The path follows the running program, not the working directory.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if h := helperFor("ainm-helper", hash, "0.1.1", exe); h.Path != filepath.Join(filepath.Dir(exe), "ainm-helper") || !filepath.IsAbs(h.Path) {
+		t.Errorf("beside %s: %s", exe, h.Path)
+	}
+	// Incomplete or malformed values mean no helper, never a half-set one.
+	for name, v := range map[string][3]string{
+		"no file":           {"", hash, "0.1.1"},
+		"no hash":           {"ainm-helper", "", "0.1.1"},
+		"no version":        {"ainm-helper", hash, ""},
+		"a path":            {"bin/ainm-helper", hash, "0.1.1"},
+		"an absolute path":  {"/usr/lib/ainm/ainm-helper", hash, "0.1.1"},
+		"a parent":          {"..", hash, "0.1.1"},
+		"a backslash path":  {`..\ainm-helper`, hash, "0.1.1"},
+		"an uppercase hash": {"ainm-helper", strings.Repeat("AB", 32), "0.1.1"},
+		"a short hash":      {"ainm-helper", hash[:63], "0.1.1"},
+	} {
+		if h := helperFor(v[0], v[1], v[2], "/opt/app/app"); !isZeroHelper(h) {
+			t.Errorf("%s: %+v", name, h)
+		}
+	}
+	if h := helperFor("ainm-helper", hash, "0.1.1", ""); !isZeroHelper(h) {
+		t.Errorf("without the program's path: %+v", h)
 	}
 }
 
@@ -173,6 +244,22 @@ func TestTrayIcons(t *testing.T) {
 	}
 	if len(seen) != 8 {
 		t.Errorf("%d different 32 px icons, want 8 (4 states × 2 themes)", len(seen))
+	}
+}
+
+// MyGo's Debian package has no maintainer scripts, so nothing removes the
+// helper when the package is removed (docs/plan/M4b-plan.md section 4.2):
+// the Linux packages ship the removal instructions instead
+// (resources/linux, which MyGo merges into Linux packages only).
+func TestUninstallNote(t *testing.T) {
+	data, err := os.ReadFile("../../resources/linux/UNINSTALL.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"移除服务", "Remove service", "sudo /usr/lib/ainm/ainm-helper uninstall", "sudo /usr/lib/ainm/ainm-helper restore"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("UNINSTALL.txt lacks %q", want)
+		}
 	}
 }
 

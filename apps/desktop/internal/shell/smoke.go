@@ -18,6 +18,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/jumpsre/ainm/apps/desktop/internal/ui"
+	"github.com/jumpsre/ainm/apps/desktop/port"
 	"github.com/jumpsre/ainm/packages/clientcore"
 )
 
@@ -98,8 +99,9 @@ func checkKernel(ctx context.Context, kernel, dir string) error {
 // the real core in a temporary directory (its SQLite migrations run), the
 // pinned kernel and `mihomo -t`, the real interface's first frame in the
 // real window, and a tray icon. It writes the marker only when all passed.
-// It uses no credential store, manages no system proxy, takes no
-// single-instance lock, remembers no window, and makes no network request.
+// It uses no credential store, manages no system proxy, asks nothing of the
+// helper, takes no single-instance lock, remembers no window, and makes no
+// network request.
 func runSmoke(assets Assets) int {
 	token, marker, err := smokeTarget(os.Getenv)
 	if err != nil {
@@ -132,7 +134,7 @@ func runSmoke(assets Assets) int {
 		return 1
 	}
 	fmt.Fprintln(os.Stderr, "smoke test: kernel hash and mihomo -t passed")
-	core, err := clientcore.New(coreOptions(filepath.Join(tmp, "core"), kernel, nil, false))
+	core, err := clientcore.New(coreOptions(filepath.Join(tmp, "core"), kernel, nil, false, port.Helper{}))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "smoke test: core:", err)
 		return 1
