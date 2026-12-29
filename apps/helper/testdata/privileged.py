@@ -39,8 +39,8 @@ def run(*args, **kwargs):
 def wait(check, timeout=12):
     end = time.monotonic() + timeout
     while True:
-        if check():
-            return
+        if result := check():
+            return result
         if time.monotonic() >= end:
             raise AssertionError(f"timeout waiting for {check}")
         time.sleep(.08)
@@ -104,18 +104,24 @@ def systemd():
     exe = Path("/usr/lib/ainm/ainm-helper")
     try:
         run(EXE, "install", "--user", str(user), "--sha256", digest(EXE))
+        # Type=simple can return before systemd creates RuntimeDirectory.
+        sock = paths[4]/"helper.sock"
+        wait(paths[4].is_dir)
+        wait(sock.is_socket)
         for path, mode in [(exe, 0o755), (paths[0], 0o644), (paths[1]/"helper.json", 0o644),
-                           (paths[3], 0o700), (paths[4], 0o755)]:
+                           (paths[3], 0o700), (paths[4], 0o755), (sock, 0o666)]:
             st = path.stat()
             assert st.st_uid == 0 and st.st_mode & 0o777 == mode, path
         assert run("systemctl", "is-active", UNIT) == "active"
         assert run("systemctl", "is-enabled", UNIT) == "enabled"
-        sock = paths[4]/"helper.sock"
-        wait(sock.exists)
-        assert sock.stat().st_mode & 0o777 == 0o666
-        client = Client(sock, user)
-        assert client.call("Status")["state"] == "idle"
-        client.close()
+        def connect_helper():
+            # bind creates the socket before listen accepts connections.
+            try:
+                return Client(sock, user)
+            except (FileNotFoundError, ConnectionRefusedError):
+                return None
+        with contextlib.closing(wait(connect_helper)) as client:
+            assert client.call("Status")["state"] == "idle"
         assert json.loads((paths[1]/"helper.json").read_text())["sha256"] == digest(exe)
         # Seed inert rules so uninstall has real residue to remove.
         for family, src in (("-4", "192.0.2.29"), ("-6", "2001:db8::29")):
@@ -278,15 +284,36 @@ def setup_resolver(guest, launch):
         <auth>EXTERNAL</auth><policy context="default">
         <allow user="*"/><allow own="*"/><allow send_destination="*"/>
         <allow receive_sender="*"/></policy></busconfig>""")
-    launch([*guest, "dbus-daemon", "--nofork", "--config-file="+str(config)])
-    wait(bus.exists)
+    dbus = launch([*guest, "dbus-daemon", "--nofork", "--config-file="+str(config)])
+    list_names = [*guest, "busctl", "--system", "--acquired", "list"]
+    def bus_ready():
+        assert dbus.poll() is None, "private dbus-daemon exited"
+        if not bus.is_socket():
+            return False
+        try:
+            run(*list_names)
+        except subprocess.CalledProcessError:
+            return False
+        return True
+    wait(bus_ready)
     runtime = Path("/run/systemd/resolve")
     runtime.mkdir()
     os.chown(runtime, resolver.pw_uid, resolver.pw_gid)
-    launch([*guest, "setpriv", "--reuid", str(resolver.pw_uid), "--regid", str(resolver.pw_gid),
-            "--clear-groups", "--inh-caps=+net_bind_service,+net_raw",
-            "--ambient-caps=+net_bind_service,+net_raw", daemon])
-    wait(lambda: "org.freedesktop.resolve1" in run(*guest, "busctl", "--system", "--acquired", "list"))
+    # Start as root inside the guest so resolved can drop privileges itself.
+    log = ROOT/"resolved.log"
+    with log.open("wb") as output:
+        resolved = launch([*guest, daemon], env=dict(os.environ, SYSTEMD_LOG_TARGET="console"),
+                          stdout=output, stderr=subprocess.STDOUT)
+    def resolver_ready():
+        assert resolved.poll() is None, "systemd-resolved exited before acquiring its bus name"
+        return "org.freedesktop.resolve1" in run(*list_names)
+    try:
+        wait(resolver_ready)
+    except (AssertionError, subprocess.SubprocessError):
+        code = resolved.poll()
+        status = "still running" if code is None else f"exit code {code}"
+        print(f"systemd-resolved ({status}):\n{log.read_text(errors='replace')}", file=sys.stderr)
+        raise
     run(*guest, "resolvectl", "dns", "eth0", "10.77.0.1")
     run(*guest, "resolvectl", "default-route", "eth0", "yes")
     return True
