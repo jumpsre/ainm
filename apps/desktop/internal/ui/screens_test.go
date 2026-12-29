@@ -78,6 +78,15 @@ func screens() []screen {
 	settings := func(section int) func(*harness) {
 		return func(h *harness) { h.app.Navigate(PageSettings); h.app.settings.section = section; h.tt.Frame() }
 	}
+	// The settings scrolled in a window they do not fit in: the top bar
+	// stays as it is, above them (M4b-plan section 6, UIfix).
+	scrolled := func(h *harness) {
+		h.tt.SetSize(960, 690)
+		settings(0)(h)
+		if r, ok := h.tt.Find(h.tr("settings.general.appearance")); ok {
+			h.tt.Scroll(r.X+10, r.Y+10, 0, 80)
+		}
+	}
 	return append(methodScreens(), []screen{
 		{"login", signedOut(), noSetup},
 		{"login-trust", trusting, noSetup},
@@ -109,6 +118,7 @@ func screens() []screen {
 		{"settings-account", signedIn(port.StateConnected), settings(1)},
 		{"settings-server", signedIn(port.StateConnected), settings(2)},
 		{"settings-about", signedIn(port.StateConnected), settings(3)},
+		{"settings-scrolled-960x690", tunConnected(), scrolled},
 	}...)
 }
 

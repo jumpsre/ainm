@@ -157,10 +157,12 @@ func (a *App) navItem(c *mui.Context, p pal, pg Page, compact bool) {
 	}
 }
 
-// header is the bar above the pages: verdict, egress, user menu (3.1).
+// header is the bar above the pages: verdict, egress, user menu (3.1). It
+// is opaque and painted above the page, so that nothing of a page shows
+// through it or over it.
 func (a *App) header(c *mui.Context, p pal) {
 	h := view.HeaderOf(a.snap)
-	mui.Row(c).Height(56).PaddingX(24).AlignItems(mui.Center).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(col(p.Line)).Children(func() {
+	mui.Row(c).Height(56).PaddingX(24).AlignItems(mui.Center).Gap(16).Background(col(p.Bg)).BorderWidth(0, 0, 1, 0).BorderColor(col(p.Line)).ZIndex(1).Children(func() {
 		a.pill(c, p, a.T(h.Verdict), h.VerdictTone, KeyHeaderVerdict)
 		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
 			mui.Text(c, h.IP).Font(mono).FontSize(tokens.ClientFontSize15).Bold().TextColor(p.toneOr(h.IPTone))

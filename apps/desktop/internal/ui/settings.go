@@ -16,7 +16,10 @@ var settingsSections = []string{"settings.section.general", "settings.section.ac
 // settingsPage has four sections (10-ui-ux 3.8).
 func (a *App) settingsPage(c *mui.Context, p pal) {
 	v := view.SettingsOf(a.now())
-	mui.Row(c).Grow(1).Padding(24).Gap(20).Children(func() {
+	// Stretched, the section is as high as the page and scrolls in it: a row
+	// centers its children, and a section higher than the page would go
+	// over the top bar.
+	mui.Row(c).Grow(1).Padding(24).Gap(20).AlignItems(mui.Stretch).Children(func() {
 		mui.Column(c).Width(180).Gap(4).Role(mui.RoleTabList).Vertical().Children(func() {
 			for i, k := range settingsSections {
 				b := mui.ButtonBase(a.kc(c, k)).Height(38).PaddingX(12).Radius(10).AlignItems(mui.Center).Role(mui.RoleTab).Selected(a.settings.section == i).Label(a.tr(k))
