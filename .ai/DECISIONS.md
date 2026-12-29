@@ -160,3 +160,7 @@ E2E 在 Ubuntu 测试机发现：只有一个普通用户时，以该用户解�
 - 解析器进隧道且系统运行 systemd-resolved 时，helper 给 `ainm0` 设由内核接管的 DNS 地址、路由域 `~.` 与 default-route，设置失败则 `StartCore` 失败；没有 systemd-resolved 时只用 9041 规则（M4b-DNSfix，Codex）；
 - 契约 README 决定 7 说明随之修订，消息格式与版本不变；特权测试补绑定网卡的情况。
 feature `M4b4` 废弃（HPfix、UIfix 已合入），E2E 与 RP 转入 `M4b5`，沿用 M4b4 中已在测试机跑通的脚本。
+
+## D-029 后端集成测试检查的时限（2026-12-29）
+
+M4b5 最终验证时，`go -C tests/backend test -count=1 -v ./...` 全部通过但用时 634 秒，超过 `go test` 默认的 10 分钟时限，整包判为失败。逐项对比 M3n（420 秒），几乎每个测试多约 6 秒，慢在共用准备步骤（PostgreSQL 初始化、编译与启动 API），CPU 基准也慢约 1.5 倍；开发机是 VMware 虚拟机，宿主机繁忙时虚拟机内不显示 steal。M4b 未改后端。产品经理答复"批准"：该检查加 `-timeout 30m`，测试内容不变（feature `M4b6`，只含报告补记任务 M4b-RP2；M4b5 的任务结果保留）。37.60.238.178 是正式环境，不用于测试。

@@ -1,6 +1,6 @@
 {
-  "feature": "M4b5",
-  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。",
+  "feature": "M4b6",
+  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,132 +121,9 @@
   ],
   "tasks": [
     {
-      "id": "M4b-DNSfix",
-      "owner": "codex",
+      "id": "M4b-RP2",
+      "owner": "claude",
       "depends": [],
-      "paths": [
-        "apps/helper",
-        "packages/mihomo"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md",
-        "docs/architecture/03-architecture.md"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 4.1 DNS 设置与第 6 节 DNSfix、契约 README 决定 7 修复 helper：E2E 在 Ubuntu 24.04 实测，单用户时 include-uid 含 systemd-resolve（UID 992）且有 9041 规则，但 systemd-resolved 向 eth0 上的上游（100.100.2.136）发查询时套接字绑定 eth0，绕过策略路由，查询明文走 eth0。修法：解析器进隧道且 systemd-resolved 在运行时，内核把 ainm0 建好后，helper 经 systemd-resolved（resolvectl 或 D-Bus org.freedesktop.resolve1，root）给 ainm0 设一个经 ainm0 路由、由内核 dns-hijack（any:53）接管的 DNS 地址（不是 ainm0 自身地址）、路由域 ~. 与 default-route；设置失败则 StartCore 返回失败并清理；停止/断开/内核意外退出/RestoreNetwork/restore 后 ainm0 不再带这些设置（ainm0 删除即消失，必要时 revert）；没有 systemd-resolved 时只用 9041 规则。核对 systemd 单元加固不阻止该调用（如需调整单元，同步单元文本测试）。单元测试用替身，不带 helper 标签的测试不得触碰真实 netlink/systemctl/resolvectl/D-Bus；helper 标签特权测试补：命名空间里解析器套接字绑定物理网卡时登记用户的查询不以明文出现在物理网卡上，运行器有 systemd-resolved 时验证经 resolved 的路径。不改契约消息格式；特权测试不在本地运行。",
-      "acceptance": [
-        "第 6 节 DNSfix 本地各条单元测试通过",
-        "go vet -tags helper 通过（特权测试代码可编译）",
-        "HP、HPfix 与 MH 原有测试全部通过",
-        "特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "./..."
-        ],
-        [
-          "env",
-          "GOOS=windows",
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "./..."
-        ],
-        [
-          "env",
-          "GOOS=darwin",
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "-tags",
-          "helper",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "test",
-          "-count=1",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "packages/mihomo",
-          "vet",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/mihomo",
-          "--stack"
-        ]
-      ]
-    },
-    {
-      "id": "M4b-E2E",
-      "owner": "claude",
-      "depends": [
-        "M4b-DNSfix"
-      ],
-      "paths": [
-        "tests/e2e/client/tun.py",
-        "tests/e2e/client/TUN.md",
-        "tests/e2e/client/tunenv"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "ci/desktop.py",
-        "ci/release.py",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "docs/security/11-security.md",
-        "packages/clientcore/helper.go",
-        "packages/contracts/helper/README.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/diagnostics/diagnostics.go",
-        "tests/e2e/client/seed.mjs",
-        "tests/e2e/client/stack.py"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 第 6 节 E2E 与第 8 节编写 tests/e2e/client/tun.py（可导入 stack.py 复用，不修改 stack.py）与 tests/e2e/client/tunenv/（节点与探测服务的部署脚本）：Ubuntu 47.96.142.70 上以 apt 安装 ci/desktop.py 打出的 deb，以 ainm-tester 在 GNOME 会话中启动并用键鼠模拟操作界面（安装服务、TUN 连接、切换、移除服务），每步截图；Windows 118.31.65.98 上按需安装校验过的 3x-ui 3.12（面板只监听本机，经 SSH 转发同步）；探测服务用 https://ipinfo.io/（D-027，同一专有网络内节点访问不了 Ubuntu 公网地址）；验证出口、决定 7 A 的单用户与多用户两种情况（抓包核对 DNS）、其他用户与 SSH 不受影响、强杀后恢复、移除后无残余；15 分钟保底 restore，总限时 1800 秒；运行后删除测试用户与客户端，节点保留 3x-ui 但删除本次入站。polkit 规则缺失时立即失败并说明；TUN.md 写明两台机器的前置条件、polkit 规则全文与步骤。",
-      "acceptance": [
-        "第 6 节 E2E 各步在第 8 节的测试机通过",
-        "运行后 Ubuntu 无残留（服务、客户端、测试用户、ainm0、表 2042、IPv4 与 IPv6 规则 9041–9052），Windows 节点无本次入站"
-      ],
-      "checks": [
-        [
-          "python3",
-          "tests/e2e/client/tun.py"
-        ]
-      ]
-    },
-    {
-      "id": "M4b-RP",
-      "owner": "claude",
-      "depends": [
-        "M4b-E2E"
-      ],
       "paths": [
         "docs/m4b"
       ],
@@ -255,20 +132,22 @@
         "docs/plan/M4b-plan.md",
         "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "写 docs/m4b/report.md（任务、提交、测试、CI 特权测试结果、偏差、残余风险、未验证项与人工清单）并附截图 docs/m4b/screenshots/after-*。",
+      "objective": "在 docs/m4b/report.md 的偏差与修订中补 M4b6（D-029）：M4b5 最终验证因 tests/backend 超过 go test 默认 10 分钟时限失败（全部通过，634 秒；M3n 420 秒；开发机虚拟机整体变慢约 1.5 倍的证据），检查加 -timeout 30m，测试内容不变；残余风险补开发机性能波动。",
       "acceptance": [
-        "报告记录各项并附 after-* 截图与人工清单"
+        "报告记录 M4b6 的原因、证据与处理"
       ],
       "checks": [
         [
-          "test",
-          "-s",
+          "grep",
+          "-q",
+          "M4b6",
           "docs/m4b/report.md"
         ],
         [
-          "bash",
-          "-c",
-          "ls docs/m4b/screenshots/after-*.png | wc -l | grep -qv '^0$'"
+          "grep",
+          "-q",
+          "D-029",
+          "docs/m4b/report.md"
         ]
       ]
     }
@@ -490,6 +369,8 @@
       "test",
       "-count=1",
       "-v",
+      "-timeout",
+      "30m",
       "./..."
     ],
     [
