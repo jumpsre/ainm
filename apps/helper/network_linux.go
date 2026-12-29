@@ -17,9 +17,10 @@ import (
 type network interface {
 	Ready(context.Context) error
 	DNS([]uint32) error
+	LinkDNS(context.Context, *uint32) error
 	Restore() error
 }
-type linuxNetwork struct{}
+type linuxNetwork struct{ resolvedLink }
 
 func ip(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -154,14 +155,26 @@ func deleteRule(payload []byte) error {
 	}
 	return nil
 }
-func (linuxNetwork) Restore() error {
-	var errs error
-	links, e := net.Interfaces()
-	errs = errors.Join(errs, e)
-	for _, l := range links {
-		if l.Name == "ainm0" {
-			errs = errors.Join(errs, ip("link", "del", "dev", "ainm0"))
+
+// resolved drops per-link state on RTM_DELLINK. After a crash we may
+// have no in-memory state, so also attempt revert if deletion fails.
+func (n *resolvedLink) restoreLink(links []net.Interface, remove func(...string) error) error {
+	for _, link := range links {
+		if link.Name == "ainm0" {
+			if err := remove("link", "del", "dev", "ainm0"); err != nil {
+				n.configured = true
+				return errors.Join(err, n.LinkDNS(context.Background(), nil))
+			}
 		}
+	}
+	n.configured = false
+	return nil
+}
+
+func (n *linuxNetwork) Restore() error {
+	links, errs := net.Interfaces()
+	if errs == nil {
+		errs = n.restoreLink(links, ip)
 	}
 	for _, fam := range []string{"-4", "-6"} {
 		errs = errors.Join(errs, deleteRules(fam, false))

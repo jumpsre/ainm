@@ -176,8 +176,8 @@ class Proxy(socketserver.StreamRequestHandler):
                     (upstream if src is self.connection else self.connection).sendall(data)
 
 
-def query_bytes():
-    qname = b"\x08hp-check\x07example\x00"
+def query_bytes(label="hp-check"):
+    qname = bytes([len(label)]) + label.encode() + b"\x07example\x00"
     return struct.pack("!6H", 197, 0x100, 1, 0, 0, 0) + qname + struct.pack("!HH", 1, 1)
 
 
@@ -194,12 +194,19 @@ class DNS(socketserver.StreamRequestHandler):
             self.wfile.write(len(reply).to_bytes(2, "big") + reply)
 
 
+class PhysicalDNS(socketserver.BaseRequestHandler):
+    def handle(self):
+        q, sock = self.request
+        sock.sendto(answer(q)[:-4] + socket.inet_aton("10.77.0.1"), self.client_address)
+
+
 class HTTP6(http.server.ThreadingHTTPServer):
     address_family = socket.AF_INET6
 
 
 def fixture():
-    servers = [socketserver.ThreadingTCPServer((NODE, 1080), Proxy),
+    servers = [socketserver.UDPServer(("10.77.0.1", 53), PhysicalDNS),
+               socketserver.ThreadingTCPServer((NODE, 1080), Proxy),
                socketserver.ThreadingTCPServer((UPSTREAM, 53), DNS),
                http.server.ThreadingHTTPServer((PROBE, 8080), Echo),
                HTTP6((V6, 8080), Echo)]
@@ -216,22 +223,95 @@ def fixture():
         (ROOT/"ready").touch()
         while True:
             packet = capture.recv(65536)
-            if len(packet) < 42 or packet[30:34] != socket.inet_aton("10.77.0.1"):
+            if len(packet) < 42:
                 continue
             offset = 14 + 4 * (packet[14] & 15)
             if packet[23] in (6, 17) and packet[offset+2:offset+4] == b"\0\x35":
+                if b"hp-resolved" in packet.lower():
+                    (ROOT/"leaked").touch()
+                if packet[30:34] != socket.inet_aton("10.77.0.1"):
+                    continue
+                if b"hp-control" in packet.lower():
+                    (ROOT/"physical-control").touch()
                 with open(ROOT/"outside-dns", "ab") as seen:
                     seen.write(b".")
 
 
 def dns_client():
-    q = query_bytes()
+    label = ARGS[1] if len(ARGS) > 1 else "hp-check"
+    q = query_bytes(label)
+    dest = {"real": ("127.0.0.53", 53), "fake": ("127.0.0.54", 1053)}.get(ARGS[0], ("10.77.0.1", 53))
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(6)
-        sock.sendto(q, ("10.77.0.1", 53))
-        if ARGS[0] == "tunnel":
+        if ARGS[0] == "bound-control":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"eth0\0")
+        sock.sendto(q, dest)
+        if ARGS[0] == "tunnel" or label == "hp-resolved":
             response = sock.recv(4096)
             assert response[:2] == q[:2] and socket.inet_aton(PROBE) in response[12:]
+
+
+def setup_resolver(guest, launch):
+    # Only called inside unshare --mount. Hide the runner's bus, resolved
+    # sockets and networkd state before invoking any resolver commands.
+    assert os.stat("/proc/self/ns/mnt").st_ino != os.stat("/proc/1/ns/mnt").st_ino
+    for directory in ("/run/dbus", "/run/systemd"):
+        run("mount", "-t", "tmpfs", "tmpfs", directory)
+    os.environ.pop("DBUS_SYSTEM_BUS_ADDRESS", None)
+    daemon = Path("/usr/lib/systemd/systemd-resolved")
+    passwd = [line for line in Path("/etc/passwd").read_text().splitlines()
+              if int(line.split(":")[2]) < 1000 or int(line.split(":")[2]) >= 60000]
+    passwd.append(f"hp:x:{UID}:{UID}::/tmp:/bin/sh")
+    if not any(line.startswith("systemd-resolve:") for line in passwd):
+        passwd.append("systemd-resolve:x:992:992::/:/usr/sbin/nologin")
+    (ROOT/"passwd").write_text("\n".join(passwd)+"\n")
+    run("mount", "--bind", ROOT/"passwd", "/etc/passwd")
+    resolver = pwd.getpwnam("systemd-resolve")
+    if not daemon.exists():
+        os.environ["HP_FAKE_RESOLVED"] = "1"
+        return False
+    os.environ.pop("HP_FAKE_RESOLVED", None)
+    # No activation or connection to the host system manager.
+    bus = Path("/run/dbus/system_bus_socket")
+    config = ROOT/"bus.conf"
+    config.write_text(f"""<busconfig><type>system</type><listen>unix:path={bus}</listen>
+        <auth>EXTERNAL</auth><policy context="default">
+        <allow user="*"/><allow own="*"/><allow send_destination="*"/>
+        <allow receive_sender="*"/></policy></busconfig>""")
+    launch([*guest, "dbus-daemon", "--nofork", "--config-file="+str(config)])
+    wait(bus.exists)
+    runtime = Path("/run/systemd/resolve")
+    runtime.mkdir()
+    os.chown(runtime, resolver.pw_uid, resolver.pw_gid)
+    launch([*guest, "setpriv", "--reuid", str(resolver.pw_uid), "--regid", str(resolver.pw_gid),
+            "--clear-groups", "--inh-caps=+net_bind_service,+net_raw",
+            "--ambient-caps=+net_bind_service,+net_raw", daemon])
+    wait(lambda: "org.freedesktop.resolve1" in run(*guest, "busctl", "--system", "--acquired", "list"))
+    run(*guest, "resolvectl", "dns", "eth0", "10.77.0.1")
+    run(*guest, "resolvectl", "default-route", "eth0", "yes")
+    return True
+
+
+def bound_resolver():
+    # The physical upstream stays bound throughout. A distinct TUN scope
+    # only wins when the helper installed both the route domain and DNS.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stub, \
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as physical:
+        stub.bind(("127.0.0.54", 1053))
+        physical.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"eth0\0")
+        while True:
+            q, client = stub.recvfrom(4096)
+            if (not (ROOT/"link-domain").exists()
+                    or (ROOT/"link-domain").read_text() != "ainm0 ~."
+                    or (ROOT/"link-default-route").read_text() != "ainm0 yes"):
+                physical.sendto(q, ("10.77.0.1", 53))
+                continue
+            link, target = (ROOT/"link-dns").read_text().split()
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream:
+                upstream.settimeout(5)
+                upstream.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, link.encode()+b"\0")
+                upstream.sendto(q, (target, 53))
+                stub.sendto(upstream.recv(4096), client)
 
 
 def netns(stack):
@@ -270,6 +350,14 @@ def netns(stack):
     script = [sys.executable, __file__]
     launch(["ip","netns","exec",peer,*script,"fixture",ROOT,EXE])
     wait((ROOT/"ready").exists)
+    real = setup_resolver(guest, launch)
+    if not real:
+        launch([*as_user(pwd.getpwnam("systemd-resolve").pw_uid), *script, "bound", ROOT, EXE])
+        wait(lambda: ":1053 " in run(*guest, "ss", "-uln"))
+    def lookup(label):
+        run(*as_user(UID), *script, "query", ROOT, EXE, "real" if real else "fake", label)
+    lookup("hp-control")
+    wait((ROOT/"physical-control").exists)
     # A foreign rule sits just outside the reserved range and must survive every cleanup.
     run(*guest, "ip", "rule", "add", "pref", "9053", "from", "192.0.2.29", "table", "main")
     baseline = network_snapshot(guest)
@@ -306,11 +394,18 @@ def netns(stack):
                   dns=dict(enhanced_mode="fake-ip",nameservers=["tcp://"+UPSTREAM]),
                   rules=[],api_hosts=["10.77.0.1"],probe_host=PROBE,probe_port=8443)
     def start():
-        assert client.call("StartCore", params)["tun"]["interface"] == "ainm0"
+        result = client.call("StartCore", params)
+        assert result["tun"]["interface"] == "ainm0" and result["resolver_in_tunnel"]
+        if real:
+            for op, value in (("dns", "198.18.0.2"), ("domain", "~."), ("default-route", "yes")):
+                assert value in run(*guest, "resolvectl", op, "ainm0").split()
         assert "UP" in run(*guest, "ip", "link", "show", "dev", "ainm0")
     def clean():
         assert_no_product_rules(guest)
         assert network_snapshot(guest) == baseline
+        if real:
+            wait(lambda: "ainm0" not in run(*guest, "resolvectl", "dns"))
+            assert "10.77.0.1" in run(*guest, "resolvectl", "dns", "eth0")
     start()
     client.call("Select", {"allocation_id":ALLOC})
     assert curl(UID, PROBE) == NODE
@@ -326,13 +421,22 @@ def netns(stack):
     assert "upload" in client.call("Traffic")
     assert isinstance(client.call("Connections")["connections"], list)
     assert client.call("Logs", {"after":0})["entries"]
-    run(*as_user(OTHER), *script, "query", ROOT, EXE, "control")
     capture = ROOT/"outside-dns"
-    wait(capture.exists)
+    before = capture.stat().st_size
+    run(*as_user(OTHER), *script, "query", ROOT, EXE, "control")
+    wait(lambda: capture.stat().st_size > before)
+    # Reproduce the original bypass with 9041 active and the resolver UID.
+    # Then exercise the registered user's lookup via the resolver stub.
+    before = capture.stat().st_size
+    run(*as_user(pwd.getpwnam("systemd-resolve").pw_uid), *script, "query",
+        ROOT, EXE, "bound-control", "hp-bound")
+    wait(lambda: capture.stat().st_size > before)
     count = capture.stat().st_size
     run(*as_user(UID), *script, "query", ROOT, EXE, "tunnel")
     wait(lambda: client.call("DNSSeen", {"name":"HP-CHECK.example."})["seen"])
-    assert capture.stat().st_size == count
+    lookup("hp-resolved")
+    wait(lambda: client.call("DNSSeen", {"name":"hp-resolved.example"})["seen"])
+    assert capture.stat().st_size == count and not (ROOT/"leaked").exists()
     client.call("StopCore")
     clean()
     start()
@@ -360,6 +464,8 @@ def netns(stack):
 if __name__ == "__main__":
     if MODE == "fixture":
         fixture()
+    elif MODE == "bound":
+        bound_resolver()
     elif MODE == "query":
         dns_client()
     elif MODE == "systemd":

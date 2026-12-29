@@ -55,7 +55,7 @@ func systemctl(args ...string) error {
 }
 
 var hostSystemctl = systemctl
-var hostNetwork = func() network { return linuxNetwork{} }
+var hostNetwork = func() network { return &linuxNetwork{resolvedLink{run: runDNSCommand}} }
 
 func systemInstallation() installation {
 	return installation{root: "/", euid: os.Geteuid(), owner: func(i fs.FileInfo) uint32 { return i.Sys().(*syscall.Stat_t).Uid }, account: user.LookupId, self: func() (*os.File, error) { return os.Open("/proc/self/exe") }, systemctl: hostSystemctl, recovery: func() error { return recoverState("/var/lib/ainm", hostNetwork()) }}

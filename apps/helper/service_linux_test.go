@@ -82,6 +82,7 @@ func TestRequestSchema(t *testing.T) {
 }
 
 type fakeNetwork struct {
+	resolvedLink
 	restored atomic.Int32
 	dns      []uint32
 	dnsErr   error
@@ -89,7 +90,12 @@ type fakeNetwork struct {
 
 func (f *fakeNetwork) Ready(context.Context) error { return nil }
 func (f *fakeNetwork) DNS(u []uint32) error        { f.dns = u; return f.dnsErr }
-func (f *fakeNetwork) Restore() error              { f.restored.Add(1); return nil }
+func (f *fakeNetwork) Restore() error {
+	return f.restoreLink([]net.Interface{{Name: "eth0"}, {Name: "ainm0"}}, func(...string) error {
+		f.restored.Add(1)
+		return nil
+	})
+}
 
 type fakeKernel struct {
 	stopped                atomic.Int32
@@ -122,6 +128,7 @@ func (f *fakeKernel) StreamLogs(ctx context.Context, cb func(mihomo.Log) error) 
 
 func fixture() (*service, *fakeNetwork, *fakeKernel) {
 	n := new(fakeNetwork)
+	n.run = func(context.Context, string, ...string) (string, error) { return "b false", nil }
 	k := new(fakeKernel)
 	s := newService(1001, n, func(_ context.Context, _ mihomo.Config, exited func()) (kernel, error) {
 		k.exit = exited

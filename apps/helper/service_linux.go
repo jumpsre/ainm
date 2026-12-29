@@ -96,6 +96,16 @@ func probeURL(p params) string {
 	}
 	return (&url.URL{Scheme: "https", Host: host, Path: "/"}).String()
 }
+func (s *service) setupNetwork(ctx context.Context, c mihomo.Config) error {
+	if err := s.network.Ready(ctx); err != nil {
+		return err
+	}
+	if err := s.network.DNS(uids(c)); err != nil {
+		return err
+	}
+	return s.network.LinkDNS(ctx, c.TUN.ResolverUID)
+}
+
 func (s *service) start(ctx context.Context, client *peer, p params) (any, *fault) {
 	c := mihomo.Config{Allocations: p.Allocations, Selected: p.Selected, Mode: p.Mode, IPv6: p.IPv6, DNS: p.DNS, Rules: p.Rules, APIHosts: p.APIHosts, ProbeHost: p.ProbeHost, TUN: &mihomo.TUNOptions{RegisteredUID: s.uid, ResolverUID: s.resolver(s.uid)}}
 	previous := s.current
@@ -124,6 +134,13 @@ func (s *service) start(ctx context.Context, client *peer, p params) (any, *faul
 			if e := s.stop(); e != nil {
 				return nil, internal
 			}
+		} else if previous.config.TUN.ResolverUID != nil {
+			// Mihomo may have recreated ainm0 while rolling back a failed
+			// controller request. The previous link's DNS would be gone.
+			if s.setupNetwork(context.WithoutCancel(ctx), previous.config) != nil {
+				_ = s.stop()
+				s.setStatus("failed", "TUN network recovery failed.")
+			}
 		}
 		return nil, coreFailed
 	}
@@ -135,12 +152,9 @@ func (s *service) start(ctx context.Context, client *peer, p params) (any, *faul
 		a = &session{k: k, generation: generation, cancel: cancel, t: &telemetry{secrets: redactor(c.Allocations)}}
 		a.t.subscribe(streamCtx, k)
 	}
-	if err = s.network.Ready(ctx); err == nil {
-		err = s.network.DNS(uids(c))
-	}
-	if err != nil {
+	if err = s.setupNetwork(ctx, c); err != nil {
 		if previous != nil {
-			if k.Reload(ctx, previous.config) == nil && s.network.Ready(ctx) == nil && s.network.DNS(uids(previous.config)) == nil {
+			if k.Reload(ctx, previous.config) == nil && s.setupNetwork(ctx, previous.config) == nil {
 				return nil, coreFailed
 			}
 			_ = s.stop()

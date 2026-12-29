@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,6 +34,11 @@ func TestMain(m *testing.M) {
 			}
 			i := systemInstallation()
 			i.root = os.Args[2]
+			if os.Getenv("HP_FAKE_RESOLVED") == "1" {
+				hostNetwork = func() network {
+					return &linuxNetwork{resolvedLink{run: fixtureDNSCommand(i.root)}}
+				}
+			}
 			err := serveKernel(i, func(dir string) (string, string, error) {
 				return filepath.Join(dir, "kernel-"+os.Args[4]), os.Args[4], nil
 			})
@@ -45,6 +51,21 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+// Only used on runners without systemd-resolved. The separate resolver
+// process consumes the recorded settings and binds real upstream sockets.
+func fixtureDNSCommand(root string) func(context.Context, string, ...string) (string, error) {
+	return func(ctx context.Context, path string, args ...string) (string, error) {
+		switch path {
+		case "/usr/bin/busctl":
+			return "b true", nil
+		case "/usr/bin/resolvectl":
+			return "", os.WriteFile(filepath.Join(root, "link-"+args[0]), []byte(strings.Join(args[1:], " ")), 0644)
+		}
+		return runDNSCommand(ctx, path, args...)
+	}
+}
+
 func hosted() bool {
 	return os.Geteuid() == 0 && os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted"
 }
@@ -102,7 +123,11 @@ func privileged(t *testing.T, scenario string) {
 		}
 		args = append(args, bin, fmt.Sprintf("%x", h.Sum(nil)))
 	}
-	cmd := exec.CommandContext(ctx, "python3", args...)
+	command := append([]string{"python3"}, args...)
+	if scenario == "netns" {
+		command = append([]string{"unshare", "--mount", "--propagation", "private"}, command...)
+	}
+	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
