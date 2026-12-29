@@ -1,5 +1,6 @@
 """Disposable hosted-Linux fixtures, invoked by the helper-tagged Go test."""
 import contextlib
+import difflib
 import hashlib
 import http.server
 import ipaddress
@@ -136,7 +137,7 @@ def systemd():
             run(exe, "uninstall")
     assert not any(p.exists() or p.is_symlink() for p in paths)
     assert_no_product_routing([])
-    assert network_snapshot([]) == before
+    assert_network_restored([], before)
 
 
 def network_snapshot(ns):
@@ -151,6 +152,16 @@ def network_snapshot(ns):
                       or "ainm0" in x or "table 2041" in x or "table 2042" in x)
     result.append(run(*ns, "ip", "-o", "link", "show", "type", "tun"))
     return result
+
+
+def assert_network_restored(ns, baseline):
+    current = network_snapshot(ns)
+    if current != baseline:
+        # Rule and link dumps can each contain multiple lines.
+        diff = difflib.unified_diff(
+            "\n".join(baseline).split("\n"), "\n".join(current).split("\n"),
+            fromfile="baseline", tofile="current", lineterm="")
+        raise AssertionError("network snapshot changed\n" + "\n".join(diff))
 
 
 def start_thread(fn):
@@ -363,6 +374,11 @@ def netns(stack):
     run("ip", "-n", ns, "-6", "route", "add", "default", "via", "2001:db8::1")
     for addr in (NODE, PROBE, UPSTREAM, V6):
         run("ip", "-n", peer, "addr", "add", addr + ("/128" if ":" in addr else "/32"), "dev", "lo")
+    # The veth link-local routes can appear only after IPv6 DAD finishes.
+    def dad_complete():
+        return all(not run("ip", "-n", name, "-6", "addr", "show", "tentative")
+                   for name in (ns, peer))
+    wait(dad_complete)
     guest = ["ip", "netns", "exec", ns]
     def as_user(uid):
         return [*guest, "setpriv", "--reuid", str(uid), "--regid", str(uid), "--clear-groups"]
@@ -437,7 +453,7 @@ def netns(stack):
             assert routes.split()[:3] == ["default", "dev", "ainm0"], (family, routes)
     def clean():
         assert_no_product_routing(guest)
-        assert network_snapshot(guest) == baseline
+        assert_network_restored(guest, baseline)
         if real:
             wait(lambda: "ainm0" not in run(*guest, "resolvectl", "dns"))
             assert "10.77.0.1" in run(*guest, "resolvectl", "dns", "eth0")
