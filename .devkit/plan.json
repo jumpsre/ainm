@@ -1,6 +1,6 @@
 {
-  "feature": "M4b2",
-  "requirements": "M4b2 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。",
+  "feature": "M4b3",
+  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,315 +121,33 @@
   ],
   "tasks": [
     {
-      "id": "M4b-HP",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "apps/helper"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md",
-        "docs/architecture/03-architecture.md"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 4.2、4.3 与契约 README 实现 apps/helper（Linux）：IPC 服务（accept 时 SO_PEERCRED、最多 4 连接、1 MiB/10 秒帧、format 校验、串行与限速、响应 ≤1 MiB）、全部操作、内核随 StartCore 连接生命周期、解析器判断（决定 7）、日志脱敏、install/uninstall/restore（PKEXEC_UID、Lstat、同一 fd 哈希复制、O_EXCL+rename、helper.json、systemd 单元按 4.2 指令）、启动时清理残留；内核 go:embed 仅在 ainm_kernel 标签下，开发构建 StartCore 返回 not_available、测试可注入内核路径；非 Linux 平台只编译。本地测试用替身（netlink、systemd、对端凭据、内核）；特权测试写在 helper 标签下（netns 中直接运行 helper，安装卸载经 systemd 不启动内核），不在本地运行。 新增 DNSSeen 操作（内核解析过的最近 256 个域名，供 DNS 诊断）；restore 删除 9041 与 9042–9052 间查 2042 或涉及 ainm0 的规则；go.mod 以 replace 引用 packages/mihomo；不带 helper 标签的测试不得触碰真实 netlink/systemctl。 Delay 地址为 https://<probe_host>[:<probe_port>]/（probe_port 缺省或 443 时不写端口）。",
-      "acceptance": [
-        "第 6 节 HP 本地各条单元测试通过",
-        "go vet -tags helper 通过（特权测试代码可编译）",
-        "特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "./..."
-        ],
-        [
-          "env",
-          "GOOS=windows",
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "./..."
-        ],
-        [
-          "env",
-          "GOOS=darwin",
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "-tags",
-          "helper",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "test",
-          "-count=1",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M4b-CC",
-      "owner": "codex",
-      "depends": [],
-      "paths": [
-        "packages/clientcore",
-        "packages/diagnostics"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 4.4、4.5 实现：内核后端接口（系统代理与 TUN 两种实现）、SetConnectionMode/InstallHelper/UninstallHelper 与 Snapshot.ConnectionMode/ActiveMode/Helper、helper IPC 客户端（按契约）、Options.Helper（Elevate 默认 pkexec，取消→ErrHelperCancelled）、退回系统代理与 StartCore 失败不退回、TUN 下 LocalProxy 为空、速率/连接/日志/测速/切换走 helper 操作、诊断在 TUN 下的出口与 DNS 检测；用 helper 替身开发与测试，替换批准时的占位实现。 StartCore 传入 probe_port（取自 egress_url 的端口，无端口时省略）。",
-      "acceptance": [
-        "第 6 节 CC 各条测试通过",
-        "现有核心与诊断测试全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/clientcore",
-          "vet",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/clientcore",
-          "--stack",
-          "--users",
-          "8"
-        ],
-        [
-          "go",
-          "-C",
-          "packages/diagnostics",
-          "vet",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/diagnostics",
-          "--stack"
-        ]
-      ]
-    },
-    {
-      "id": "M4b-SH",
-      "owner": "claude",
-      "depends": [
-        "M4b-CC"
-      ],
-      "paths": [
-        "apps/desktop/main.go",
-        "apps/desktop/app.go",
-        "apps/desktop/mygo.json",
-        "apps/desktop/resources",
-        "apps/desktop/internal/shell",
-        "apps/desktop/main_test.go",
-        "apps/desktop/app_test.go"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 4.2、4.7：internal/shell 定义 helper 构建变量（文件名、SHA-256、版本，由 PK 以 -ldflags 填入），运行时按 os.Executable 所在目录拼出路径并设置 Options.Helper（开发构建为零值）；查明 MyGo 能否为 deb 加 prerm（只在 remove/purge 调用 uninstall），能则加，不能则写入卸载说明。",
-      "acceptance": [
-        "第 6 节 SH 各条通过（开发构建为零值、按可执行文件目录定位均有测试）",
-        "现有桌面测试全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "-tags",
-          "desktop",
-          "./..."
-        ],
-        [
-          "bash",
-          "-c",
-          "set -o pipefail; go -C apps/desktop test -short -count=1 -v ./... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
-        ]
-      ]
-    },
-    {
-      "id": "M4b-PK",
-      "owner": "claude",
-      "depends": [
-        "M4b-HP",
-        "M4b-SH"
-      ],
-      "paths": [
-        "ci"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md"
-      ],
-      "objective": "按 docs/plan/M4b-plan.md 4.7：打包脚本在 Linux 目标于 apps/helper 的临时副本中放入内核并以 ainm_kernel 标签构建 helper，放入 deb（/opt/<slug>/）与 tar.gz，以 -ldflags 写入桌面程序的 helper 文件名、哈希、版本；其他平台不带；不弄脏工作树；gochecks 只在 GITHUB_ACTIONS=true 且 RUNNER_ENVIRONMENT=github-hosted 的 Linux Runner 上先编译 helper 特权测试二进制再 sudo 运行，其他环境拒绝；devkit_checks.py 与 test_ci.py 的模块清单加入 apps/helper。",
-      "acceptance": [
-        "第 6 节 PK 各条通过",
-        "python3 -m unittest discover -s ci 全部通过",
-        "ci/desktop.py linux-amd64 --build-only 成功且包内 helper 哈希与写入一致"
-      ],
-      "checks": [
-        [
-          "python3",
-          "-m",
-          "unittest",
-          "discover",
-          "-s",
-          "ci",
-          "-p",
-          "test_*.py",
-          "-v"
-        ],
-        [
-          "python3",
-          "ci/desktop.py",
-          "linux-amd64",
-          "--build-only"
-        ]
-      ]
-    },
-    {
-      "id": "M4b-UI",
-      "owner": "claude",
-      "depends": [
-        "M4b-CC"
-      ],
-      "paths": [
-        "apps/desktop/internal/view",
-        "apps/desktop/internal/ui"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
-        "docs/security/11-security.md",
-        "apps/desktop/port/port.go",
-        "apps/desktop/port/snapshot.go",
-        "apps/desktop/port/errors.go",
-        "docs/design/10-ui-ux.md"
-      ],
-      "objective": "按 docs/design/10-ui-ux.md 3.8 连接方式与 3.3 横幅（M4b）实现界面：连接方式单选、安装服务对话框、服务状态/更新/移除（先确认）、取消授权不提示错误、失败显示原因、已退回系统代理横幅、主控制台显示当前方式、多用户时的域名查询提示；中英文、三种主题截图；读屏名称完整。",
-      "acceptance": [
-        "第 6 节 UI 各条通过",
-        "现有界面测试全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/desktop",
-          "vet",
-          "-tags",
-          "desktop",
-          "./..."
-        ],
-        [
-          "bash",
-          "-c",
-          "set -o pipefail; go -C apps/desktop test -short -count=1 -v ./... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "apps/desktop",
-          "--desktop",
-          "--tags",
-          "desktop"
-        ]
-      ]
-    },
-    {
       "id": "M4b-E2E",
       "owner": "claude",
-      "depends": [
-        "M4b-PK",
-        "M4b-UI"
-      ],
+      "depends": [],
       "paths": [
         "tests/e2e/client/tun.py",
-        "tests/e2e/client/TUN.md"
+        "tests/e2e/client/TUN.md",
+        "tests/e2e/client/tunenv"
       ],
       "context": [
         ".ai/PROJECT.md",
+        "ci/desktop.py",
+        "ci/release.py",
+        "docs/architecture/04-mihomo-integration.md",
         "docs/plan/M4b-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md",
         "docs/security/11-security.md",
+        "packages/clientcore/helper.go",
+        "packages/contracts/helper/README.md",
+        "packages/contracts/helper/helper-ipc.schema.json",
+        "packages/diagnostics/diagnostics.go",
+        "tests/e2e/client/seed.mjs",
         "tests/e2e/client/stack.py"
       ],
-      "objective": "按 docs/plan/M4b-plan.md 第 6 节 E2E 编写 tests/e2e/client/tun.py（复用 stack.py 的测试机连接与 Clash Verge 暂停恢复约定，不修改 stack.py）：在测试机真实 GNOME 会话中安装测试版服务、TUN 连接与出口、DNS、其他用户与 SSH 不受影响、切换方式、强杀桌面程序后恢复、移除服务、15 分钟保底 restore、恢复 Clash Verge；运行前后核对测试机网络；TUN.md 说明前置条件（polkit 规则）与步骤。 测试目录固定 ~/ainm-tun-test/；polkit 规则缺失时立即失败并说明；整体限时 1800 秒。",
+      "objective": "按 docs/plan/M4b-plan.md 第 6 节 E2E 与第 8 节编写 tests/e2e/client/tun.py（可导入 stack.py 复用，不修改 stack.py）与 tests/e2e/client/tunenv/（节点与探测服务的部署脚本）：Ubuntu 47.96.142.70 上以 apt 安装 ci/desktop.py 打出的 deb，以 ainm-tester 在 GNOME 会话中启动并用键鼠模拟操作界面（安装服务、TUN 连接、切换、移除服务），每步截图；Windows 118.31.65.98 上按需安装校验过的 3x-ui 3.12（面板只监听本机，经 SSH 转发同步）；探测服务在 Ubuntu 8443，证书由运行 CA 签发；验证出口、决定 7 A 的单用户与多用户两种情况（抓包核对 DNS）、其他用户与 SSH 不受影响、强杀后恢复、移除后无残余；15 分钟保底 restore，总限时 1800 秒；运行后删除测试 CA、测试用户与客户端，节点保留 3x-ui 但删除本次入站。polkit 规则缺失时立即失败并说明；TUN.md 写明两台机器的前置条件、polkit 规则全文与步骤。",
       "acceptance": [
-        "第 6 节 E2E 各步在测试机通过",
-        "运行前后测试机网络一致，Clash Verge 已恢复"
+        "第 6 节 E2E 各步在第 8 节的测试机通过",
+        "运行后 Ubuntu 无残留（服务、客户端、测试 CA、测试用户、ainm0、表 2042、规则 9041–9052），Windows 节点无本次入站"
       ],
       "checks": [
         [

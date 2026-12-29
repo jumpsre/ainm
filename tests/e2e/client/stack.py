@@ -48,7 +48,7 @@ when a test fails or is skipped, when a module has no test that ran, when
 something is left running on the test machine, or when Clash Verge or the
 proxy setting does not read back as it was.
 
-The test machine is AINM_TEST_HOST (default global-proxy@192.168.0.108),
+The test machine is AINM_TEST_HOST (default ainm-tester@47.96.142.70),
 reached with the SSH key of the current user.
 """
 from __future__ import annotations
@@ -78,7 +78,7 @@ REPO = HERE.parent.parent.parent
 sys.path.insert(0, str(HERE.parent))
 import run as e2e  # noqa: E402  the admin end-to-end runner: Docker, PostgreSQL, API
 
-HOST = os.environ.get("AINM_TEST_HOST", "global-proxy@192.168.0.108")
+HOST = os.environ.get("AINM_TEST_HOST", "ainm-tester@47.96.142.70")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
 # Mihomo, pinned as in packages/mihomo (the archive's SHA-256).
 MIHOMO_VERSION = "v1.19.34"

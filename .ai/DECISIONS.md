@@ -136,3 +136,12 @@ M4 拆为 M4a（文档修订）、M4b（helper 契约、Linux helper 与 TUN）�
 ## D-025 helper 契约 1.0.1-m4b：测速端口（2026-12-14）
 
 M4b-HP 发现服务器允许带端口的测速地址（`ANM_PROBE_URL`），而 `StartCoreParams` 只有 `probe_host`，helper 无法拼出与系统代理模式相同的测速地址。产品经理同意（"继续"）：`StartCoreParams` 加可选 `probe_port`（1–65535，缺省 443，取自 `egress_url`），helper 固定拼成 `https://<probe_host>[:<probe_port>]/`，调用方仍不能传 URL。feature `M4b` 废弃，M4b-MH 已合入（0ac5fcf）不重做，其余任务原样转入 feature `M4b2`。
+
+## D-026 M4b 测试机改为两台公网机器（2026-12-29）
+
+产品经理答复"192.168.0.108 这个不用了测试了，现在有一台widnows跟ubuntu的机器了不是？"、"你要按照正常的逻辑部署，可以给ubnuntu安装桌面环境，然后安装软件进行测试"、"好，按这个分工继续"：
+- Ubuntu 24.04（47.96.142.70）装 GNOME，作 Linux 客户端测试机，测试用户 `ainm-tester` 自动登录 Xorg 会话，客户端以 deb 正常安装；
+- Windows Server 2022（118.31.65.98）在 M4b 期间作临时测试节点（3x-ui 3.12），M4d 时改作 Windows 客户端测试机；
+- 阿里云主机访问不了自己的公网地址，所以节点与客户端、探测服务分在两台；
+- 原测试机 192.168.0.108 停用，`stack.py` 默认测试机改为 `ainm-tester@47.96.142.70`。
+feature `M4b2` 废弃，HP、CC、SH、PK、UI 已合入不重做，E2E 与 RP 转入 `M4b3`。
