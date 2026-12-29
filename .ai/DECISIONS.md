@@ -153,3 +153,10 @@ E2E 在 Ubuntu 测试机发现：helper 以 SIGKILL 停止内核，内核来不�
 - 顶栏改为不透明（M4b-UIfix，Claude）；
 - E2E 探测服务改用 `https://ipinfo.io/`，不再部署测试 CA，`probe_port` 由单元测试覆盖。
 feature `M4b3` 废弃，E2E 与 RP 转入 `M4b4`；E2E 已写好的脚本沿用。
+
+## D-028 M4b 决定 7 A 经 systemd-resolved 进隧道（2026-12-29）
+
+E2E 在 Ubuntu 测试机发现：只有一个普通用户时，以该用户解析测试域名，eth0 上仍有发往阿里云 DNS 的明文查询。systemd-resolved 向挂在物理网卡上的上游发查询时套接字绑定该网卡，绕过 helper 的 9041 规则；CI 特权测试用的解析器没有绑定网卡，所以没有发现。产品经理答复"批准 M4b5"：
+- 解析器进隧道且系统运行 systemd-resolved 时，helper 给 `ainm0` 设由内核接管的 DNS 地址、路由域 `~.` 与 default-route，设置失败则 `StartCore` 失败；没有 systemd-resolved 时只用 9041 规则（M4b-DNSfix，Codex）；
+- 契约 README 决定 7 说明随之修订，消息格式与版本不变；特权测试补绑定网卡的情况。
+feature `M4b4` 废弃（HPfix、UIfix 已合入），E2E 与 RP 转入 `M4b5`，沿用 M4b4 中已在测试机跑通的脚本。

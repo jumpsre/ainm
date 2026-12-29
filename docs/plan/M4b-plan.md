@@ -4,6 +4,7 @@
 > 修订（2026-12-14，feature `M4b2`）：M4b-HP 发现契约无法表达带端口的测速地址，产品经理同意加 `StartCoreParams.probe_port`（契约 1.0.1-m4b）；feature `M4b` 废弃，M4b-MH 已合入（0ac5fcf）不再重做，其余任务原样转入 `M4b2`（D-025）。
 > 修订（2026-12-29，feature `M4b3`）：原测试机 192.168.0.108 停用（产品经理："192.168.0.108 这个不用了"），改用两台公网测试机（产品经理："按这个分工继续"）；第 6 节 E2E 与第 8 节随之修订（D-026）。HP、CC、SH、PK、UI 已在 `M4b2` 合入，不重做；`M4b3` 只含 E2E 与 RP。
 > 修订（2026-12-29，feature `M4b4`）：E2E 在测试机发现 helper 停止内核后留下路由规则（内核被 SIGKILL，清理只认表 2042 或 `ainm0`，留下 IPv6 `unreachable` 等规则），以及设置页顶栏透明、滚动时与内容重叠；Windows 节点访问不了 Ubuntu 公网地址，探测服务无法放在 Ubuntu。产品经理 2026-12-29："批准 M4b4，按 B"。新增 M4b-HPfix（Codex）与 M4b-UIfix（Claude），探测服务改用 `https://ipinfo.io/`，契约 README 的"Lifetime"说明随之修订（消息格式不变，版本不变）（D-027）。`M4b3` 废弃，E2E 与 RP 转入 `M4b4`。
+> 修订（2026-12-29，feature `M4b5`）：E2E 在测试机发现决定 7 A 未生效：systemd-resolved 向挂在 eth0 上的上游发查询时套接字绑定 eth0，绕过 9041 规则，域名查询明文走物理网卡。产品经理 2026-12-29："批准 M4b5"。新增 M4b-DNSfix（Codex）：解析器进隧道时由 helper 经 systemd-resolved 把 `ainm0` 设为全部查询的去处（DNS 地址由内核接管，路由域 `~.`），契约 README 决定 7 说明随之修订（消息格式与版本不变）（D-028）。HPfix、UIfix 已在 `M4b4` 合入；`M4b4` 废弃，E2E 与 RP 转入 `M4b5`。
 > 依据：
 > - 产品经理 2026-12-14："安装linux跟windows的先做"；"按推荐来，写 M4a 和 M4b 的计划"（六项决定，见第 2 节）；"测试机授权按推荐来"（第 8 节）。
 > - 里程碑 `docs/plan/12-milestones.md` M4；ADR-02（`docs/architecture/03-architecture.md`）；TUN 设计（`04-mihomo-integration.md` 4.1、5）；`docs/contracts/09-api-contract.md` 第 5 节；`docs/security/11-security.md` 第 4、7、8 条。
@@ -63,6 +64,7 @@
   - 应答是真实地址，隧道外的用户和系统服务照常可用；
   - 打开 sniffer，按 HTTP、TLS 的域名匹配规则。
   - 发往内网解析器（例如家里的路由器）的 53 端口查询，由 helper 加的专用规则（优先级 9041）引入隧道。
+  - 系统用 systemd-resolved 时（M4b5，D-028）：它向挂在物理网卡上的上游发查询会绑定该网卡，绕过路由规则；所以解析器进隧道时，helper 经 systemd-resolved 给 `ainm0` 设一个由内核接管的 DNS 地址和路由域 `~.`，让全部查询经 `ainm0` 发出；断开时恢复（网卡删除后设置随之消失）。没有 systemd-resolved 的系统只靠 9041 规则。
 - **IPv6：** 隧道总是接管该用户的 IPv6。策略禁用 IPv6 时，内核拒绝 IPv6 连接和 AAAA 应答，IPv6 流量不会绕过隧道。
 - **helper 不验证配置包签名。** 服务器公钥由每台客户端分别确认和固定，helper 拿不到可信的公钥；配置包签名照旧由桌面程序验证。helper 这一侧靠以下措施保护：
   - 白名单生成器；
@@ -207,6 +209,7 @@
 | M4b-E2E 测试机全链路：新脚本 `tests/e2e/client/tun.py` 与说明 | Claude | `tests/e2e/client/tun.py`、`tests/e2e/client/TUN.md` | PK、UI（M4b4 起：HPfix、UIfix） |
 | M4b-HPfix（M4b4）停止内核先 SIGTERM、限时等待再强杀；清理改为删除优先级 9041–9052 的全部规则（IPv4 与 IPv6）；特权测试补残留检查 | Codex | `apps/helper`、`packages/mihomo` | — |
 | M4b-UIfix（M4b4）设置页等滚动页面的顶栏改为不透明 | Claude | `apps/desktop/internal/ui`、`apps/desktop/internal/view` | — |
+| M4b-DNSfix（M4b5）解析器进隧道时经 systemd-resolved 把 `ainm0` 设为全部查询的去处；单元与特权测试 | Codex | `apps/helper`、`packages/mihomo` | — |
 | M4b-RP 报告与人工清单 | Claude | `docs/m4b` | E2E |
 
 - `tests/e2e/client/stack.py` 已冻结，不改动。
@@ -228,6 +231,12 @@
   - 清理（启动时、内核意外退出后、`StopCore`、`RestoreNetwork`、`restore`、卸载）删除优先级 9041–9052 内的全部规则，IPv4 与 IPv6 都删，不论形式（`goto`、`nop`、`unreachable`、`suppress_prefixlength` 等）；这一段是产品专用的；有单元测试（替身 netlink 列出 E2E 实测到的残留规则形式）；
   - 特权测试补充：`StopCore`、强杀内核、`RestoreNetwork`、卸载之后，IPv4 与 IPv6 在 9041–9052 都没有规则；连续两次 `StartCore`/`StopCore` 后规则不累积；
   - HP 原有本地检查全部通过。
+- **DNSfix（M4b5）：**
+  - 解析器进隧道且系统运行 systemd-resolved 时，内核起来后 helper 给 `ainm0` 设 DNS 地址（经 `ainm0` 路由、由内核 `dns-hijack` 接管，不是网卡自身地址）、路由域 `~.` 与 default-route；解析器不进隧道时不设；
+  - `StopCore`、连接断开、内核意外退出、`RestoreNetwork`、`restore` 后 `ainm0` 不再带这些设置，系统 DNS 恢复原状；设置失败时 `StartCore` 失败并清理（不留"以为进了隧道其实没进"的状态）；
+  - 没有 systemd-resolved 时保持只用 9041 规则，`resolver_in_tunnel` 语义不变；
+  - 单元测试用替身（不碰真实 resolvectl/D-Bus）；特权测试补充：在命名空间里让解析器的套接字绑定物理网卡，登记用户的查询仍不以明文出现在物理网卡上（运行器有 systemd-resolved 时也验证经 resolved 的路径）；
+  - HP 与 MH 原有测试全部通过。
 - **UIfix（M4b4）：** 设置页（及其他可滚动页面）顶栏有不透明背景，滚动时内容不从顶栏后透出；界面测试或截图在 960×690 下证明。
 - **HP，本地（非特权）：**
   - schema 的正反例：未知字段、缺参数、超长、`selected` 不在列表里；
