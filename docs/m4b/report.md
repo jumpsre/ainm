@@ -22,9 +22,10 @@
 | M4b-UIfix 顶栏不透明 | Claude | `86956a7` | M4b4 |
 | M4b-DNSfix 经 systemd-resolved 让解析器进隧道 | Codex | `3ad87c6` | M4b5 |
 | M4b-E2E 测试机全链路 `tests/e2e/client/tun.py` | Claude | `34474e7` | M4b5 |
-| M4b-RP 本报告 | Claude | 本提交 | M4b5 |
+| M4b-RP 本报告 | Claude | `cd065fd` | M4b5 |
+| M4b-RP2 报告补记 M4b6 | Claude | 本提交 | M4b6 |
 
-计划提交：`452fb0a`（M4b）、`71e7015`（M4b2）、`6f3f817`（M4b3）、`121f93e`（M4b4）、`e6f7734`（M4b5）。每个任务都经独立审核后合并。
+计划提交：`452fb0a`（M4b）、`71e7015`（M4b2）、`6f3f817`（M4b3）、`121f93e`（M4b4）、`e6f7734`（M4b5）、`396bb6d`（M4b6）。每个任务都经独立审核后合并。
 
 ## 2. 偏差与修订
 
@@ -34,8 +35,9 @@
 | M4b2 → M4b3（D-026） | 原测试机 192.168.0.108 停用 | 改用 Ubuntu 47.96.142.70（客户端）和 Windows 118.31.65.98（临时节点） |
 | M4b3 → M4b4（D-027） | E2E 发现 helper 用 SIGKILL 停止内核，清理只认表 2042 或 `ainm0`，留下 `goto`、`nop` 和 IPv6 `unreachable` 规则（会断开所有用户的 IPv6，且每次连接累积）；设置页顶栏透明；同一专有网络内节点访问不了 Ubuntu 的公网地址 | HPfix：先 SIGTERM，最多等 5 秒再强杀，清理删除 9041–9052 的全部规则；UIfix；探测服务改用 `https://ipinfo.io/` |
 | M4b4 → M4b5（D-028） | E2E 发现只有一个用户时 DNS 仍以明文走 eth0：systemd-resolved 把发往 eth0 上游的查询绑定到 eth0，绕过 9041 规则 | DNSfix：解析器进隧道时 helper 给 `ainm0` 设 DNS 地址 198.18.0.2、路由域 `~.` 和 default-route |
+| M4b5 → M4b6（D-029） | 任务全部合入后，最终验证中 `tests/backend` 全部通过但用时 634 秒，超过 `go test` 默认 10 分钟时限。与 M3n（420 秒）逐项对比，几乎每个测试多约 6 秒，慢在共用准备步骤（PostgreSQL 初始化、编译与启动 API），CPU 基准慢约 1.5 倍；开发机是 VMware 虚拟机，宿主机繁忙时虚拟机内不显示 steal。M4b 未改后端 | 该检查加 `-timeout 30m`，测试内容不变；本报告补记此项（M4b-RP2） |
 
-后两项是 CI 特权测试漏掉的真实缺陷，都由测试机上的 E2E 发现。HPfix 和 DNSfix 都补了对应的特权测试。
+D-027 与 D-028 两项是 CI 特权测试漏掉的真实缺陷，都由测试机上的 E2E 发现。HPfix 和 DNSfix 都补了对应的特权测试。
 
 ## 3. 测试机全链路（E2E）
 
@@ -80,6 +82,7 @@
 - **systemd-resolved 的设置依赖 `resolvectl` 与 `busctl`：** 不存在 systemd-resolved 时退回只用 9041 规则；系统里有 resolved 但调用失败时，`StartCore` 失败而不是静默降级。
 - **严格保护未做（M4c）：** 内核没有运行时流量直连。
 - **测试机没有 IPv6：** IPv6 只由 CI 特权测试覆盖。
+- **开发机性能波动：** 后端集成测试的时长随开发机虚拟机的可用 CPU 波动（420 秒到 634 秒）；时限放宽到 30 分钟后仍有余量，但持续变慢会拖长每次最终验证。
 
 ## 6. 未验证项与人工清单
 
