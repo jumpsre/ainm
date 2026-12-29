@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jumpsre/ainm/apps/desktop/port"
@@ -228,8 +230,14 @@ func (m *Manager) launch(ctx context.Context, attempt int) error {
 		}
 		select {
 		case <-ctx.Done():
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			// Shutdown can interrupt startup before supervise owns Wait.
+			done := make(chan struct{})
+			go func() {
+				_ = cmd.Wait()
+				close(done)
+			}()
+			_ = stopProcess(cmd.Process, done, m.gracefulStop())
+			<-done
 			m.cmd = nil
 			return errors.Join(ctx.Err(), err)
 		case <-tick.C:
@@ -444,18 +452,41 @@ func (m *Manager) commitConfig(path string, g Generated) error {
 	return nil
 }
 
+// Only Linux TUN owns routing rules. System proxy keeps its immediate stop.
+func (m *Manager) gracefulStop() bool {
+	return runtime.GOOS == "linux" && m.cfg.MixedPort == 0
+}
+
+func stopProcess(p *os.Process, done <-chan struct{}, graceful bool) error {
+	if graceful {
+		if err := p.Signal(syscall.SIGTERM); err != nil {
+			return err
+		}
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return nil
+		case <-timer.C:
+		}
+	}
+	return p.Kill()
+}
+
 func (m *Manager) Stop() error {
 	m.cancel()
 	m.mu.Lock()
-	var err error
-	if m.cmd != nil {
-		err = m.cmd.Process.Kill()
-		if errors.Is(err, os.ErrProcessDone) {
-			err = nil
+	cmd, graceful := m.cmd, m.gracefulStop()
+	m.mu.Unlock()
+
+	// supervise owns Wait and needs m.mu to finish.
+	if cmd != nil {
+		if err := stopProcess(cmd.Process, m.done, graceful); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			return err
 		}
 	}
-	m.mu.Unlock()
 	<-m.done
+	var err error
 	m.client.CloseIdleConnections()
 	if m.extra != "" {
 		err = errors.Join(err, os.RemoveAll(m.extra))

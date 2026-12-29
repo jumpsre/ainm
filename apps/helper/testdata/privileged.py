@@ -85,15 +85,20 @@ class Client:
         return reply["result"]
 
 
+def assert_no_product_rules(ns):
+    for family in ("-4", "-6"):
+        for line in run(*ns, "ip", family, "rule", "show").splitlines():
+            assert int(line.split(":")[0]) not in range(9041, 9053), (family, line)
+
+
 def systemd():
     paths = [Path("/etc/systemd/system") / UNIT, Path("/etc/ainm"),
              Path("/usr/lib/ainm"), Path("/var/lib/ainm"), Path("/run/ainm")]
     assert not any(p.exists() or p.is_symlink() for p in paths)
     assert not Path("/sys/class/net/ainm0").exists()
     before = network_snapshot([])
+    assert_no_product_rules([])
     for family in ("-4", "-6"):
-        for line in run("ip", family, "rule", "show").splitlines():
-            assert int(line.split(":")[0]) not in range(9041, 9053)
         assert "table 2042" not in run("ip", family, "route", "show", "table", "all")
     user = pwd.getpwnam(os.environ.get("SUDO_USER", "runner")).pw_uid
     exe = Path("/usr/lib/ainm/ainm-helper")
@@ -112,10 +117,14 @@ def systemd():
         assert client.call("Status")["state"] == "idle"
         client.close()
         assert json.loads((paths[1]/"helper.json").read_text())["sha256"] == digest(exe)
+        # Seed inert rules so uninstall has real residue to remove.
+        for family, src in (("-4", "192.0.2.29"), ("-6", "2001:db8::29")):
+            run("ip", family, "rule", "add", "pref", "9052", "from", src, "table", "main")
     finally:
         if exe.exists():
             run(exe, "uninstall")
     assert not any(p.exists() or p.is_symlink() for p in paths)
+    assert_no_product_rules([])
     assert network_snapshot([]) == before
 
 
@@ -261,8 +270,8 @@ def netns(stack):
     script = [sys.executable, __file__]
     launch(["ip","netns","exec",peer,*script,"fixture",ROOT,EXE])
     wait((ROOT/"ready").exists)
-    # A foreign rule shares the product's priority range and must survive every cleanup.
-    run(*guest, "ip", "rule", "add", "pref", "9046", "from", "192.0.2.29", "table", "main")
+    # A foreign rule sits just outside the reserved range and must survive every cleanup.
+    run(*guest, "ip", "rule", "add", "pref", "9053", "from", "192.0.2.29", "table", "main")
     baseline = network_snapshot(guest)
     assert curl(UID, PROBE) == "10.77.0.2"
     assert str(ipaddress.ip_address(curl(OTHER, "["+V6+"]"))) == "2001:db8::2"
@@ -300,6 +309,7 @@ def netns(stack):
         assert client.call("StartCore", params)["tun"]["interface"] == "ainm0"
         assert "UP" in run(*guest, "ip", "link", "show", "dev", "ainm0")
     def clean():
+        assert_no_product_rules(guest)
         assert network_snapshot(guest) == baseline
     start()
     client.call("Select", {"allocation_id":ALLOC})
@@ -323,6 +333,9 @@ def netns(stack):
     run(*as_user(UID), *script, "query", ROOT, EXE, "tunnel")
     wait(lambda: client.call("DNSSeen", {"name":"HP-CHECK.example."})["seen"])
     assert capture.stat().st_size == count
+    client.call("StopCore")
+    clean()
+    start()
     client.call("StopCore")
     clean()
     start()

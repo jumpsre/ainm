@@ -144,14 +144,7 @@ func stopOrphans(dir string) error {
 		}
 		path, _ = os.Readlink(exe)
 		if isStateKernel(dir, path) {
-			e = unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0)
-			if e == nil {
-				var n int
-				n, e = unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 5000)
-				if n == 0 && e == nil {
-					e = errors.New("orphan kernel did not stop")
-				}
-			}
+			e = stopOrphan(fd)
 		}
 		unix.Close(fd)
 		if e != nil && !errors.Is(e, unix.ESRCH) {
@@ -160,6 +153,39 @@ func stopOrphans(dir string) error {
 	}
 	return nil
 }
+
+func stopOrphan(fd int) error {
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	for _, sig := range []unix.Signal{unix.SIGTERM, unix.SIGKILL} {
+		if err := unix.PidfdSendSignal(fd, sig, nil, 0); err != nil {
+			return err
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				break
+			}
+			timeout := unix.NsecToTimespec(remaining.Nanoseconds())
+			n, err := unix.Ppoll(fds, &timeout, nil)
+			if err == unix.EINTR {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				break
+			}
+			if fds[0].Revents&unix.POLLIN == 0 {
+				return errors.New("unexpected orphan pidfd event")
+			}
+			return nil
+		}
+	}
+	return errors.New("orphan kernel did not stop")
+}
+
 func isStateKernel(dir, path string) bool {
 	path = strings.TrimSuffix(path, " (deleted)")
 	name := filepath.Base(path)

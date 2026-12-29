@@ -3,10 +3,14 @@ package mihomo
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -88,5 +92,68 @@ func TestPrivateController(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(m.Socket())); !os.IsNotExist(err) {
 		t.Fatal("socket directory remains")
+	}
+}
+
+func TestManagerStopSignals(t *testing.T) {
+	if mode := os.Getenv("AINM_TEST_TERM"); mode != "" {
+		signals := make(chan os.Signal, 1)
+		if mode == "ignore" {
+			signal.Ignore(syscall.SIGTERM)
+		} else {
+			signal.Notify(signals, syscall.SIGTERM)
+		}
+		fmt.Println("ready")
+		select {
+		case <-signals:
+			os.Exit(0)
+		case <-time.After(15 * time.Second):
+			os.Exit(2)
+		}
+	}
+	for _, mode := range []string{"handle", "ignore", "system-proxy"} {
+		t.Run(mode, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestManagerStopSignals$")
+			cmd.Env = append(os.Environ(), "AINM_TEST_TERM="+mode)
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer cmd.Process.Kill()
+			var ready string
+			if _, err = fmt.Fscanln(out, &ready); err != nil || ready != "ready" {
+				cmd.Process.Kill()
+				cmd.Wait()
+				t.Fatalf("child readiness: %q, %v", ready, err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			m := &Manager{cmd: cmd, ctx: ctx, cancel: cancel, done: make(chan struct{}),
+				dir: t.TempDir(), client: &http.Client{}, clock: wallClock{}}
+			if mode == "system-proxy" {
+				m.cfg.MixedPort = 7890
+			}
+			go m.supervise()
+			start := time.Now()
+			if err = m.Stop(); err != nil {
+				t.Fatal(err)
+			}
+			elapsed := time.Since(start)
+			sig := cmd.ProcessState.Sys().(syscall.WaitStatus).Signal()
+			if mode == "system-proxy" {
+				if sig != syscall.SIGKILL || elapsed >= 5*time.Second {
+					t.Fatalf("expected immediate kill, got %v in %s", cmd.ProcessState, elapsed)
+				}
+			} else if mode == "ignore" {
+				if sig != syscall.SIGKILL || elapsed < 5*time.Second || elapsed > 8*time.Second {
+					t.Fatalf("expected forced stop after grace period, got %v in %s", cmd.ProcessState, elapsed)
+				}
+			} else if !cmd.ProcessState.Success() || elapsed >= 5*time.Second {
+				t.Fatalf("expected graceful stop, got %v in %s", cmd.ProcessState, elapsed)
+			}
+		})
 	}
 }

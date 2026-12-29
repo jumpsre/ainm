@@ -435,13 +435,9 @@ func TestResponseLimit(t *testing.T) {
 	}
 }
 func TestRuleOwnership(t *testing.T) {
-	for _, r := range []struct {
-		p, table uint32
-		i, o     string
-		want     bool
-	}{{9041, 254, "", "", true}, {9042, 2042, "", "", true}, {9052, 254, "ainm0", "", true}, {9045, 254, "", "ainm0", true}, {9053, 2042, "ainm0", "", false}, {9042, 254, "", "eth0", false}, {9040, 2042, "", "", false}} {
-		if ownedRule(r.p, r.table, r.i, r.o, false) != r.want {
-			t.Fatal(r)
+	for p := uint32(9040); p <= 9053; p++ {
+		if ownedRule(p, false) != (p >= 9041 && p <= 9052) || ownedRule(p, true) != (p == 9041) {
+			t.Fatalf("unexpected ownership for priority %d", p)
 		}
 	}
 }

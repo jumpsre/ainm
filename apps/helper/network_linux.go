@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// iproute2 installs fixed rules and flushes a single table. For deletion,
-// replay each matching kernel rule, including its selectors: deleting by
-// priority alone can remove a foreign rule sharing that priority.
 type network interface {
 	Ready(context.Context) error
 	DNS([]uint32) error
@@ -66,15 +63,23 @@ func (linuxNetwork) DNS(uids []uint32) error {
 	}
 	return nil
 }
-func ownedRule(priority, table uint32, iif, oif string, dnsOnly bool) bool {
-	return priority == 9041 || (!dnsOnly && priority >= 9042 && priority <= 9052 && (table == 2042 || iif == "ainm0" || oif == "ainm0"))
+
+// The whole range is reserved for TUN. DNS refresh must leave the
+// running kernel's rules at 9042 through 9052 alone.
+func ownedRule(priority uint32, dnsOnly bool) bool {
+	return priority == 9041 || (!dnsOnly && priority >= 9042 && priority <= 9052)
 }
+
 func deleteRules(family string, dnsOnly bool) error {
+	return removeRules(family, dnsOnly, syscall.NetlinkRIB, deleteRule)
+}
+
+func removeRules(family string, dnsOnly bool, dump func(int, int) ([]byte, error), remove func([]byte) error) error {
 	af := unix.AF_INET
 	if family == "-6" {
 		af = unix.AF_INET6
 	}
-	data, err := syscall.NetlinkRIB(unix.RTM_GETRULE, af)
+	data, err := dump(unix.RTM_GETRULE, af)
 	if err != nil {
 		return err
 	}
@@ -94,8 +99,6 @@ func deleteRules(family string, dnsOnly bool) error {
 			continue
 		}
 		var priority uint32
-		table := uint32(msg.Data[4])
-		var iif, oif string
 		// fib_rule_hdr and rtmsg have the same twelve-byte layout before attributes.
 		attrsMsg := msg
 		attrsMsg.Header.Type = unix.RTM_NEWROUTE
@@ -104,25 +107,16 @@ func deleteRules(family string, dnsOnly bool) error {
 			return err
 		}
 		for _, a := range attrs {
-			switch a.Attr.Type {
-			case unix.FRA_PRIORITY, unix.FRA_TABLE:
+			if a.Attr.Type == unix.FRA_PRIORITY {
 				if len(a.Value) < 4 {
 					return errors.New("short rule attribute")
 				}
-				n := binary.NativeEndian.Uint32(a.Value)
-				if a.Attr.Type == unix.FRA_PRIORITY {
-					priority = n
-				} else {
-					table = n
-				}
-			case unix.FRA_IIFNAME:
-				iif = unix.ByteSliceToString(a.Value)
-			case unix.FRA_OIFNAME:
-				oif = unix.ByteSliceToString(a.Value)
+				priority = binary.NativeEndian.Uint32(a.Value)
 			}
 		}
-		if ownedRule(priority, table, iif, oif, dnsOnly) {
-			errs = errors.Join(errs, deleteRule(msg.Data))
+		if ownedRule(priority, dnsOnly) {
+			// Replay every matching rule, including duplicates at the same priority.
+			errs = errors.Join(errs, remove(msg.Data))
 		}
 	}
 	return errs
