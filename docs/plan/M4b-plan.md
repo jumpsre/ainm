@@ -3,6 +3,7 @@
 > 状态：已批准（第 3 版，已按架构与安全两轮独立审查修订）。产品经理 2026-12-14："批准 M4b，决定 7 选 A"。
 > 修订（2026-12-14，feature `M4b2`）：M4b-HP 发现契约无法表达带端口的测速地址，产品经理同意加 `StartCoreParams.probe_port`（契约 1.0.1-m4b）；feature `M4b` 废弃，M4b-MH 已合入（0ac5fcf）不再重做，其余任务原样转入 `M4b2`（D-025）。
 > 修订（2026-12-29，feature `M4b3`）：原测试机 192.168.0.108 停用（产品经理："192.168.0.108 这个不用了"），改用两台公网测试机（产品经理："按这个分工继续"）；第 6 节 E2E 与第 8 节随之修订（D-026）。HP、CC、SH、PK、UI 已在 `M4b2` 合入，不重做；`M4b3` 只含 E2E 与 RP。
+> 修订（2026-12-29，feature `M4b4`）：E2E 在测试机发现 helper 停止内核后留下路由规则（内核被 SIGKILL，清理只认表 2042 或 `ainm0`，留下 IPv6 `unreachable` 等规则），以及设置页顶栏透明、滚动时与内容重叠；Windows 节点访问不了 Ubuntu 公网地址，探测服务无法放在 Ubuntu。产品经理 2026-12-29："批准 M4b4，按 B"。新增 M4b-HPfix（Codex）与 M4b-UIfix（Claude），探测服务改用 `https://ipinfo.io/`，契约 README 的"Lifetime"说明随之修订（消息格式不变，版本不变）（D-027）。`M4b3` 废弃，E2E 与 RP 转入 `M4b4`。
 > 依据：
 > - 产品经理 2026-12-14："安装linux跟windows的先做"；"按推荐来，写 M4a 和 M4b 的计划"（六项决定，见第 2 节）；"测试机授权按推荐来"（第 8 节）。
 > - 里程碑 `docs/plan/12-milestones.md` M4；ADR-02（`docs/architecture/03-architecture.md`）；TUN 设计（`04-mihomo-integration.md` 4.1、5）；`docs/contracts/09-api-contract.md` 第 5 节；`docs/security/11-security.md` 第 4、7、8 条。
@@ -99,7 +100,7 @@
 - **更新：** helper 的 `Status` 报告的版本或协议与桌面程序内置的不一致时，界面显示"需要更新服务"，经同一流程重新安装。
 - **移除：** 设置里"移除服务"会执行 `pkexec /usr/lib/ainm/ainm-helper uninstall`，先恢复网络，失败则中止（决定 4）。
   - deb 的 `prerm` 只在 `remove` 或 `purge` 时调用 `uninstall`，升级时不调用。如果打包工具 MyGo 不支持维护脚本，M4b-SH 在报告和卸载说明中写明"卸载前先在设置中移除服务"。
-- **离线恢复：** root 在终端执行 `ainm-helper restore`。只删除本产品的网卡和 2042 路由表、优先级 9041 的规则，以及优先级 9042–9052 之间查 2042 表或涉及 `ainm0` 的规则，不清空其他路由。
+- **离线恢复：** root 在终端执行 `ainm-helper restore`。只删除本产品的网卡和 2042 路由表，以及优先级 9041–9052 内的全部规则（IPv4 与 IPv6，M4b4 起不论形式，D-027），不清空其他路由。
 
 ### 4.3 helper IPC 契约（批准前写好并经独立审核）
 
@@ -203,7 +204,9 @@
 | M4b-SH 桌面壳：构建变量与 `Options.Helper`、deb 维护脚本或说明 | Claude | `apps/desktop/main.go`、`app.go`、`mygo.json`、`resources`、`internal/shell` 及其测试 | CC |
 | M4b-PK 打包与 CI：带标签构建 helper 并嵌入内核、Linux 包带 helper、写入哈希、CI 跑特权测试、模块清单 | Claude | `ci` | HP、SH |
 | M4b-UI 界面：连接方式、服务对话框、状态与移除、横幅、截图 | Claude | `apps/desktop/internal/view`、`apps/desktop/internal/ui` | CC |
-| M4b-E2E 测试机全链路：新脚本 `tests/e2e/client/tun.py` 与说明 | Claude | `tests/e2e/client/tun.py`、`tests/e2e/client/TUN.md` | PK、UI |
+| M4b-E2E 测试机全链路：新脚本 `tests/e2e/client/tun.py` 与说明 | Claude | `tests/e2e/client/tun.py`、`tests/e2e/client/TUN.md` | PK、UI（M4b4 起：HPfix、UIfix） |
+| M4b-HPfix（M4b4）停止内核先 SIGTERM、限时等待再强杀；清理改为删除优先级 9041–9052 的全部规则（IPv4 与 IPv6）；特权测试补残留检查 | Codex | `apps/helper`、`packages/mihomo` | — |
+| M4b-UIfix（M4b4）设置页等滚动页面的顶栏改为不透明 | Claude | `apps/desktop/internal/ui`、`apps/desktop/internal/view` | — |
 | M4b-RP 报告与人工清单 | Claude | `docs/m4b` | E2E |
 
 - `tests/e2e/client/stack.py` 已冻结，不改动。
@@ -220,6 +223,12 @@
   - 回环、内网、链路本地、组播、未指定地址和元数据地址的节点被拒；
   - GEOIP 被拒；`ws_host` 和 `sni` 格式校验；
   - 系统代理形式的现有测试全部通过。
+- **HPfix（M4b4）：**
+  - 停止内核（`StopCore`、连接断开、`RestoreNetwork`、helper 退出）先发 SIGTERM，等待至多 5 秒让内核自行清理，超时才强杀；有单元测试（替身进程忽略 SIGTERM 时仍能在限时内强杀）；
+  - 清理（启动时、内核意外退出后、`StopCore`、`RestoreNetwork`、`restore`、卸载）删除优先级 9041–9052 内的全部规则，IPv4 与 IPv6 都删，不论形式（`goto`、`nop`、`unreachable`、`suppress_prefixlength` 等）；这一段是产品专用的；有单元测试（替身 netlink 列出 E2E 实测到的残留规则形式）；
+  - 特权测试补充：`StopCore`、强杀内核、`RestoreNetwork`、卸载之后，IPv4 与 IPv6 在 9041–9052 都没有规则；连续两次 `StartCore`/`StopCore` 后规则不累积；
+  - HP 原有本地检查全部通过。
+- **UIfix（M4b4）：** 设置页（及其他可滚动页面）顶栏有不透明背景，滚动时内容不从顶栏后透出；界面测试或截图在 960×690 下证明。
 - **HP，本地（非特权）：**
   - schema 的正反例：未知字段、缺参数、超长、`selected` 不在列表里；
   - 帧在 10 秒内没收完、连接数超限；
@@ -268,7 +277,7 @@
   1. 准备：
      - 用 `ci/desktop.py linux-amd64` 打出的 deb，以 root `apt install` 正常安装（helper 随包在 `/opt/<slug>/`）；
      - Windows 节点上的 3x-ui 3.12（校验 SHA-256）按需安装，入站与客户由服务器同步，和真实部署一样；
-     - 探测服务在 Ubuntu 的 8443 端口，证书由本次运行的测试 CA 签发（主体为 IP），测试 CA 只在运行期间加入 Ubuntu 的系统信任，结束后删除；测速地址带端口，顺带验证 `probe_port`；
+     - 探测服务用 `https://ipinfo.io/`（M4b4，D-027）：同一专有网络内 Windows 节点访问不了 Ubuntu 的公网地址，探测服务不能放在 Ubuntu；ipinfo.io 返回含 `ip` 字段的 JSON，符合出口检测格式，已从节点实测返回节点公网 IP。不再需要测试 CA；`probe_port` 由 HP 与 CC 的单元测试覆盖；
   2. 以测试用户在 GNOME 会话里启动桌面程序，用界面"安装服务"（经 pkexec，授权见第 8 节）；
   3. 用 TUN 连接：
      - 不读系统代理的命令行程序，出口等于分配的 IP（Windows 节点的公网 IP）；

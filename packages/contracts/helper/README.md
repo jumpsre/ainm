@@ -78,10 +78,11 @@ There is no other way to reach the kernel. Its own control interface is a socket
 ### Lifetime
 
 - The kernel belongs to the connection that last called `StartCore`. When that connection closes (the desktop program quit or crashed, or the user logged out), the helper stops the kernel and removes the TUN interface, its routes and rules, as for `StopCore`. The desktop program keeps this connection open while connected.
+- **Stopping the kernel:** the helper sends SIGTERM and waits up to 5 seconds so the kernel can remove its own routes and rules, then kills it. Either way it then cleans up as in step 2 below.
 - **The kernel exits unexpectedly:** the helper removes the TUN interface, routes and rules. `state` becomes `failed` with `last_error`. The helper does not restart the kernel by itself; the desktop program decides.
 - **The helper stops** (crash, `systemctl stop`): systemd starts it again. On start, the helper:
   1. stops any kernel the previous instance left behind;
-  2. removes `ainm0` and routing table 2042, plus every rule at priority 9041, and every rule at a priority from 9042 to 9052 that looks up table 2042 or names `ainm0` (the kernel may add a few rules after 9042);
+  2. removes `ainm0` and routing table 2042, plus every rule, IPv4 and IPv6, at a priority from 9041 to 9052 whatever its form (the kernel adds `goto`, `nop`, `unreachable` and other rules after 9042; this priority range belongs to the product);
   3. reports `idle`.
 - **Offline recovery:** `ainm-helper restore`, run by root from a terminal, does the same without the desktop program or the network.
 - **Before M4c:** without strict protection, traffic goes direct while the kernel is not running (M4c changes this). Without "resolver in the tunnel", names the user looks up go to the system resolver outside the tunnel; the DNS diagnostic reports it.

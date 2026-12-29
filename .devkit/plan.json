@@ -1,6 +1,6 @@
 {
-  "feature": "M4b3",
-  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。",
+  "feature": "M4b4",
+  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,9 +121,148 @@
   ],
   "tasks": [
     {
-      "id": "M4b-E2E",
+      "id": "M4b-HPfix",
+      "owner": "codex",
+      "depends": [],
+      "paths": [
+        "apps/helper",
+        "packages/mihomo"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M4b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/helper/helper-ipc.schema.json",
+        "packages/contracts/helper/README.md",
+        "docs/architecture/04-mihomo-integration.md",
+        "docs/security/11-security.md",
+        "docs/architecture/03-architecture.md"
+      ],
+      "objective": "按 docs/plan/M4b-plan.md 第 6 节 HPfix 与契约 README\"Lifetime\"修复 helper：(1) 停止内核（StopCore、连接断开、RestoreNetwork、helper 退出）先发 SIGTERM，至多等 5 秒让内核自行清理，超时再强杀（packages/mihomo/manager.go 的 Stop 目前直接 Process.Kill；改动须保持系统代理模式现有行为与测试通过）；(2) 清理（启动时、内核意外退出后、StopCore、RestoreNetwork、ainm-helper restore、卸载）删除优先级 9041–9052 内全部规则，IPv4 与 IPv6，不论形式——apps/helper/network_linux.go 的 ownedRule 目前只认表 2042 或 ainm0，E2E 实测残留：'9042: from all uidrange 0-991 goto 9052'、'9044: not from all dport 53 lookup main suppress_prefixlength 0'、'9052: from all nop'、IPv6 '9042: from all unreachable'；(3) 单元测试用替身 netlink 覆盖以上残留形式与 IPv6，替身进程忽略 SIGTERM 时限时强杀；(4) helper 标签特权测试补充：StopCore、强杀内核、RestoreNetwork、卸载后 IPv4/IPv6 在 9041–9052 无规则，连续两次 StartCore/StopCore 不累积。不改契约消息格式；不带 helper 标签的测试不得触碰真实 netlink/systemctl；特权测试不在本地运行。",
+      "acceptance": [
+        "第 6 节 HPfix 本地各条单元测试通过",
+        "go vet -tags helper 通过（特权测试代码可编译）",
+        "HP 与 MH 原有测试全部通过",
+        "特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "apps/helper",
+          "vet",
+          "./..."
+        ],
+        [
+          "env",
+          "GOOS=windows",
+          "go",
+          "-C",
+          "apps/helper",
+          "vet",
+          "./..."
+        ],
+        [
+          "env",
+          "GOOS=darwin",
+          "go",
+          "-C",
+          "apps/helper",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "apps/helper",
+          "vet",
+          "-tags",
+          "helper",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "apps/helper",
+          "test",
+          "-count=1",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "packages/mihomo",
+          "vet",
+          "./..."
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "packages/mihomo",
+          "--stack"
+        ]
+      ]
+    },
+    {
+      "id": "M4b-UIfix",
       "owner": "claude",
       "depends": [],
+      "paths": [
+        "apps/desktop/internal/ui",
+        "apps/desktop/internal/view"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M4b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "docs/design/10-ui-ux.md",
+        "docs/design/client-v3/Settings.dc.html",
+        "apps/desktop/port/port.go"
+      ],
+      "objective": "按 docs/plan/M4b-plan.md 第 6 节 UIfix：设置页及其他可滚动页面的顶栏（状态胶囊与账号）加不透明背景（使用现有主题色令牌，三种主题都正确），滚动时内容不从顶栏后透出；补界面测试或 960×690 截图证明；现有界面测试全部通过。",
+      "acceptance": [
+        "第 6 节 UIfix 通过",
+        "现有界面测试全部通过"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "apps/desktop",
+          "vet",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "apps/desktop",
+          "vet",
+          "-tags",
+          "desktop",
+          "./..."
+        ],
+        [
+          "bash",
+          "-c",
+          "set -o pipefail; go -C apps/desktop test -short -count=1 -v ./... 2>&1 | tee /dev/stderr | { ! grep -q -- '--- SKIP'; }"
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "apps/desktop",
+          "--desktop",
+          "--tags",
+          "desktop"
+        ]
+      ]
+    },
+    {
+      "id": "M4b-E2E",
+      "owner": "claude",
+      "depends": [
+        "M4b-HPfix",
+        "M4b-UIfix"
+      ],
       "paths": [
         "tests/e2e/client/tun.py",
         "tests/e2e/client/TUN.md",
@@ -144,10 +283,10 @@
         "tests/e2e/client/seed.mjs",
         "tests/e2e/client/stack.py"
       ],
-      "objective": "按 docs/plan/M4b-plan.md 第 6 节 E2E 与第 8 节编写 tests/e2e/client/tun.py（可导入 stack.py 复用，不修改 stack.py）与 tests/e2e/client/tunenv/（节点与探测服务的部署脚本）：Ubuntu 47.96.142.70 上以 apt 安装 ci/desktop.py 打出的 deb，以 ainm-tester 在 GNOME 会话中启动并用键鼠模拟操作界面（安装服务、TUN 连接、切换、移除服务），每步截图；Windows 118.31.65.98 上按需安装校验过的 3x-ui 3.12（面板只监听本机，经 SSH 转发同步）；探测服务在 Ubuntu 8443，证书由运行 CA 签发；验证出口、决定 7 A 的单用户与多用户两种情况（抓包核对 DNS）、其他用户与 SSH 不受影响、强杀后恢复、移除后无残余；15 分钟保底 restore，总限时 1800 秒；运行后删除测试 CA、测试用户与客户端，节点保留 3x-ui 但删除本次入站。polkit 规则缺失时立即失败并说明；TUN.md 写明两台机器的前置条件、polkit 规则全文与步骤。",
+      "objective": "按 docs/plan/M4b-plan.md 第 6 节 E2E 与第 8 节编写 tests/e2e/client/tun.py（可导入 stack.py 复用，不修改 stack.py）与 tests/e2e/client/tunenv/（节点与探测服务的部署脚本）：Ubuntu 47.96.142.70 上以 apt 安装 ci/desktop.py 打出的 deb，以 ainm-tester 在 GNOME 会话中启动并用键鼠模拟操作界面（安装服务、TUN 连接、切换、移除服务），每步截图；Windows 118.31.65.98 上按需安装校验过的 3x-ui 3.12（面板只监听本机，经 SSH 转发同步）；探测服务用 https://ipinfo.io/（D-027，同一专有网络内节点访问不了 Ubuntu 公网地址）；验证出口、决定 7 A 的单用户与多用户两种情况（抓包核对 DNS）、其他用户与 SSH 不受影响、强杀后恢复、移除后无残余；15 分钟保底 restore，总限时 1800 秒；运行后删除测试用户与客户端，节点保留 3x-ui 但删除本次入站。polkit 规则缺失时立即失败并说明；TUN.md 写明两台机器的前置条件、polkit 规则全文与步骤。",
       "acceptance": [
         "第 6 节 E2E 各步在第 8 节的测试机通过",
-        "运行后 Ubuntu 无残留（服务、客户端、测试 CA、测试用户、ainm0、表 2042、规则 9041–9052），Windows 节点无本次入站"
+        "运行后 Ubuntu 无残留（服务、客户端、测试用户、ainm0、表 2042、IPv4 与 IPv6 规则 9041–9052），Windows 节点无本次入站"
       ],
       "checks": [
         [

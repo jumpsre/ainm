@@ -145,3 +145,11 @@ M4b-HP 发现服务器允许带端口的测速地址（`ANM_PROBE_URL`），而 
 - 阿里云主机访问不了自己的公网地址，所以节点与客户端、探测服务分在两台；
 - 原测试机 192.168.0.108 停用，`stack.py` 默认测试机改为 `ainm-tester@47.96.142.70`。
 feature `M4b2` 废弃，HP、CC、SH、PK、UI 已合入不重做，E2E 与 RP 转入 `M4b3`。
+
+## D-027 M4b helper 清理修复、顶栏修复与公共探测服务（2026-12-29）
+
+E2E 在 Ubuntu 测试机发现：helper 以 SIGKILL 停止内核，内核来不及清理；helper 的清理只删查表 2042 或涉及 `ainm0` 的规则，内核加的 `goto`、`nop`、`unreachable`（IPv6 `unreachable` 会断开所有用户的 IPv6）留在系统里并随每次连接累积；CI 特权测试未检查这些规则。设置页顶栏透明，滚动时与内容重叠。同一专有网络内 Windows 节点访问不了 Ubuntu 公网地址。产品经理答复"批准 M4b4，按 B"：
+- 停止内核先 SIGTERM，至多等 5 秒再强杀；清理删除优先级 9041–9052 的全部规则（IPv4 与 IPv6，不论形式），契约 README"Lifetime"随之修订，消息格式与版本不变；特权测试补残留检查（M4b-HPfix，Codex）；
+- 顶栏改为不透明（M4b-UIfix，Claude）；
+- E2E 探测服务改用 `https://ipinfo.io/`，不再部署测试 CA，`probe_port` 由单元测试覆盖。
+feature `M4b3` 废弃，E2E 与 RP 转入 `M4b4`；E2E 已写好的脚本沿用。
