@@ -32,8 +32,12 @@ ALLOC = "00000000-0000-4000-8000-000000000001"
 
 
 def run(*args, **kwargs):
-    return subprocess.run(args, check=True, text=True, capture_output=True,
-                          timeout=45, **kwargs).stdout.strip()
+    try:
+        return subprocess.run(args, check=True, text=True, capture_output=True,
+                              timeout=45, **kwargs).stdout.strip()
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        print(f"stdout: {exc.stdout}\nstderr: {exc.stderr}", file=sys.stderr)
+        raise
 
 
 def wait(check, timeout=12):
@@ -85,10 +89,12 @@ class Client:
         return reply["result"]
 
 
-def assert_no_product_rules(ns):
+def assert_no_product_routing(ns):
     for family in ("-4", "-6"):
         for line in run(*ns, "ip", family, "rule", "show").splitlines():
             assert int(line.split(":")[0]) not in range(9041, 9053), (family, line)
+        for line in run(*ns, "ip", family, "route", "show", "table", "all").splitlines():
+            assert "table 2041" not in line and "table 2042" not in line, (family, line)
 
 
 def systemd():
@@ -97,9 +103,7 @@ def systemd():
     assert not any(p.exists() or p.is_symlink() for p in paths)
     assert not Path("/sys/class/net/ainm0").exists()
     before = network_snapshot([])
-    assert_no_product_rules([])
-    for family in ("-4", "-6"):
-        assert "table 2042" not in run("ip", family, "route", "show", "table", "all")
+    assert_no_product_routing([])
     user = pwd.getpwnam(os.environ.get("SUDO_USER", "runner")).pw_uid
     exe = Path("/usr/lib/ainm/ainm-helper")
     try:
@@ -123,14 +127,15 @@ def systemd():
         with contextlib.closing(wait(connect_helper)) as client:
             assert client.call("Status")["state"] == "idle"
         assert json.loads((paths[1]/"helper.json").read_text())["sha256"] == digest(exe)
-        # Seed inert rules so uninstall has real residue to remove.
+        # Seed inert rules and routes so uninstall has real residue to remove.
         for family, src in (("-4", "192.0.2.29"), ("-6", "2001:db8::29")):
+            run("ip", family, "route", "add", "blackhole", src, "table", "2041")
             run("ip", family, "rule", "add", "pref", "9052", "from", src, "table", "main")
     finally:
         if exe.exists():
             run(exe, "uninstall")
     assert not any(p.exists() or p.is_symlink() for p in paths)
-    assert_no_product_rules([])
+    assert_no_product_routing([])
     assert network_snapshot([]) == before
 
 
@@ -143,7 +148,7 @@ def network_snapshot(ns):
         routes = run(*ns, "ip", family, "route", "show", "table", "all")
         result.extend(x for x in routes.splitlines()
                       if (ns and " expires " not in x and " cache" not in x)
-                      or "ainm0" in x or "table 2042" in x)
+                      or "ainm0" in x or "table 2041" in x or "table 2042" in x)
     result.append(run(*ns, "ip", "-o", "link", "show", "type", "tun"))
     return result
 
@@ -427,8 +432,11 @@ def netns(stack):
             for op, value in (("dns", "198.18.0.2"), ("domain", "~."), ("default-route", "yes")):
                 assert value in run(*guest, "resolvectl", op, "ainm0").split()
         assert "UP" in run(*guest, "ip", "link", "show", "dev", "ainm0")
+        for family in ("-4", "-6"):
+            routes = run(*guest, "ip", family, "route", "show", "table", "2041")
+            assert routes.split()[:3] == ["default", "dev", "ainm0"], (family, routes)
     def clean():
-        assert_no_product_rules(guest)
+        assert_no_product_routing(guest)
         assert network_snapshot(guest) == baseline
         if real:
             wait(lambda: "ainm0" not in run(*guest, "resolvectl", "dns"))

@@ -48,15 +48,30 @@ func (linuxNetwork) Ready(ctx context.Context) error {
 		}
 	}
 }
+
+const dnsTable = 2041
+
 func (linuxNetwork) DNS(uids []uint32) error {
+	return configureDNS(uids, deleteRules, ip)
+}
+
+func configureDNS(uids []uint32, clearRules func(string, bool) error, run func(...string) error) error {
+	// Mihomo excludes private resolvers from 2042. Replace in place on
+	// reload, since ainm0 may have been recreated or may still be live.
+	table := strconv.Itoa(dnsTable)
 	for _, family := range []string{"-4", "-6"} {
-		if err := deleteRules(family, true); err != nil {
+		if err := run(family, "route", "replace", "default", "dev", "ainm0", "table", table); err != nil {
+			return err
+		}
+	}
+	for _, family := range []string{"-4", "-6"} {
+		if err := clearRules(family, true); err != nil {
 			return err
 		}
 		for _, uid := range uids {
 			u := strconv.FormatUint(uint64(uid), 10)
 			for _, proto := range []string{"udp", "tcp"} {
-				if err := ip(family, "rule", "add", "pref", "9041", "uidrange", u+"-"+u, "ipproto", proto, "dport", "53", "table", "2042"); err != nil {
+				if err := run(family, "rule", "add", "pref", "9041", "uidrange", u+"-"+u, "ipproto", proto, "dport", "53", "table", table); err != nil {
 					return err
 				}
 			}
@@ -178,45 +193,47 @@ func (n *linuxNetwork) Restore() error {
 	}
 	for _, fam := range []string{"-4", "-6"} {
 		errs = errors.Join(errs, deleteRules(fam, false))
-		// An absent table is already clean. Dump routes without a table filter
-		// to distinguish that case from a real failure to enumerate or flush.
-		af := unix.AF_INET
-		if fam == "-6" {
-			af = unix.AF_INET6
-		}
-		present, e := hasTable(af)
-		errs = errors.Join(errs, e)
-		if present {
-			errs = errors.Join(errs, ip(fam, "route", "flush", "table", "2042"))
-		}
+		errs = errors.Join(errs, flushRoutes(fam, syscall.NetlinkRIB, ip))
 	}
 	return errs
 }
-func hasTable(family int) (bool, error) {
-	data, err := syscall.NetlinkRIB(unix.RTM_GETROUTE, family)
-	if err != nil {
-		return false, err
+
+// Dump all routes once per family. A missing table is already clean.
+func flushRoutes(family string, dump func(int, int) ([]byte, error), run func(...string) error) error {
+	af := unix.AF_INET
+	if family == "-6" {
+		af = unix.AF_INET6
 	}
+	data, err := dump(unix.RTM_GETROUTE, af)
+	if err != nil {
+		return err
+	}
+	present := make(map[uint32]bool)
 	msgs, err := syscall.ParseNetlinkMessage(data)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, msg := range msgs {
 		if msg.Header.Flags&unix.NLM_F_DUMP_INTR != 0 {
-			return false, errors.New("interrupted route dump")
+			return errors.New("interrupted route dump")
 		}
 		if msg.Header.Type != unix.RTM_NEWROUTE {
 			continue
 		}
 		attrs, e := syscall.ParseNetlinkRouteAttr(&msg)
 		if e != nil {
-			return false, e
+			return e
 		}
 		for _, a := range attrs {
-			if a.Attr.Type == unix.RTA_TABLE && len(a.Value) >= 4 && binary.NativeEndian.Uint32(a.Value) == 2042 {
-				return true, nil
+			if a.Attr.Type == unix.RTA_TABLE && len(a.Value) >= 4 {
+				present[binary.NativeEndian.Uint32(a.Value)] = true
 			}
 		}
 	}
-	return false, nil
+	for _, table := range []uint32{dnsTable, 2042} {
+		if present[table] {
+			err = errors.Join(err, run(family, "route", "flush", "table", strconv.Itoa(int(table))))
+		}
+	}
+	return err
 }

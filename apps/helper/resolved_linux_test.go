@@ -104,7 +104,7 @@ func TestResolvedFailures(t *testing.T) {
 }
 
 func TestResolvedReload(t *testing.T) {
-	s, n, _ := fixture()
+	s, n, k := fixture()
 	owner := new(peer)
 	defer s.disconnect(owner)
 	single := s.resolver
@@ -118,6 +118,16 @@ func TestResolvedReload(t *testing.T) {
 		}
 	}
 	start(false)
+	if len(*calls) != 0 || !slices.Equal(n.dns, []uint32{1001}) {
+		t.Fatal(*calls, n.dns)
+	}
+	// A rejected reload can recreate the link even without a resolver UID.
+	n.dns = nil
+	k.reloadErr = errors.New("controller rolled back")
+	if _, f := invoke(t, s, owner, "StartCore", testParams()); f != coreFailed {
+		t.Fatal(f)
+	}
+	k.reloadErr = nil
 	if len(*calls) != 0 || !slices.Equal(n.dns, []uint32{1001}) {
 		t.Fatal(*calls, n.dns)
 	}

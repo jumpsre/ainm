@@ -134,9 +134,9 @@ func (s *service) start(ctx context.Context, client *peer, p params) (any, *faul
 			if e := s.stop(); e != nil {
 				return nil, internal
 			}
-		} else if previous.config.TUN.ResolverUID != nil {
+		} else {
 			// Mihomo may have recreated ainm0 while rolling back a failed
-			// controller request. The previous link's DNS would be gone.
+			// controller request. Even without resolved, restore the DNS routes.
 			if s.setupNetwork(context.WithoutCancel(ctx), previous.config) != nil {
 				_ = s.stop()
 				s.setStatus("failed", "TUN network recovery failed.")
