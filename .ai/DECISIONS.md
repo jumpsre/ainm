@@ -164,3 +164,7 @@ feature `M4b4` 废弃（HPfix、UIfix 已合入），E2E 与 RP 转入 `M4b5`，
 ## D-029 后端集成测试检查的时限（2026-12-29）
 
 M4b5 最终验证时，`go -C tests/backend test -count=1 -v ./...` 全部通过但用时 634 秒，超过 `go test` 默认的 10 分钟时限，整包判为失败。逐项对比 M3n（420 秒），几乎每个测试多约 6 秒，慢在共用准备步骤（PostgreSQL 初始化、编译与启动 API），CPU 基准也慢约 1.5 倍；开发机是 VMware 虚拟机，宿主机繁忙时虚拟机内不显示 steal。M4b 未改后端。产品经理答复"批准"：该检查加 `-timeout 30m`，测试内容不变（feature `M4b6`，只含报告补记任务 M4b-RP2；M4b5 的任务结果保留）。37.60.238.178 是正式环境，不用于测试。
+
+## D-030 helper 特权测试脚本修复（2026-12-29）
+
+M4b6 本地最终验证通过后，首次 GitHub CI（run 52518189538）中 helper 特权测试（第一次真正运行）在 amd64 与 arm64 上失败，均在测试脚本：DNSfix 新增的命名空间 systemd-resolved 被以 `systemd-resolve` 身份启动，报 "Failed to drop remaining caps: Operation not permitted" 后退出；arm64 上 systemd 安装测试在服务建好 `/run/ainm` 之前就检查。其余平台通过，macos-arm64 因无可用 Runner 被取消。产品经理答复"批准 M4b7"：M4b-PVfix（Codex）修测试脚本，验证内容不减；修后重新最终验证并推送 CI（feature `M4b7`；M4b6 的任务结果保留）。

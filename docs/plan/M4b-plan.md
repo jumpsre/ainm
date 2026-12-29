@@ -6,6 +6,7 @@
 > 修订（2026-12-29，feature `M4b4`）：E2E 在测试机发现 helper 停止内核后留下路由规则（内核被 SIGKILL，清理只认表 2042 或 `ainm0`，留下 IPv6 `unreachable` 等规则），以及设置页顶栏透明、滚动时与内容重叠；Windows 节点访问不了 Ubuntu 公网地址，探测服务无法放在 Ubuntu。产品经理 2026-12-29："批准 M4b4，按 B"。新增 M4b-HPfix（Codex）与 M4b-UIfix（Claude），探测服务改用 `https://ipinfo.io/`，契约 README 的"Lifetime"说明随之修订（消息格式不变，版本不变）（D-027）。`M4b3` 废弃，E2E 与 RP 转入 `M4b4`。
 > 修订（2026-12-29，feature `M4b5`）：E2E 在测试机发现决定 7 A 未生效：systemd-resolved 向挂在 eth0 上的上游发查询时套接字绑定 eth0，绕过 9041 规则，域名查询明文走物理网卡。产品经理 2026-12-29："批准 M4b5"。新增 M4b-DNSfix（Codex）：解析器进隧道时由 helper 经 systemd-resolved 把 `ainm0` 设为全部查询的去处（DNS 地址由内核接管，路由域 `~.`），契约 README 决定 7 说明随之修订（消息格式与版本不变）（D-028）。HPfix、UIfix 已在 `M4b4` 合入；`M4b4` 废弃，E2E 与 RP 转入 `M4b5`。
 > 修订（2026-12-29，feature `M4b6`）：M4b5 的任务全部合入，最终验证中 `tests/backend` 全部通过但用时 634 秒，超过 `go test` 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒；M4b 未改后端）。产品经理 2026-12-29："批准"。该检查加 `-timeout 30m`，测试内容不变；只含一个任务 M4b-RP2，在报告中补记此修订（D-029）。
+> 修订（2026-12-29，feature `M4b7`）：M4b6 本地最终验证通过，首次 GitHub CI（run 52518189538）中 helper 特权测试失败于测试脚本本身：命名空间里以 `systemd-resolve` 身份启动的 systemd-resolved 无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 `/run/ainm` 的时序问题。产品经理 2026-12-29："批准 M4b7"。新增 M4b-PVfix（Codex）修 `apps/helper/testdata/privileged.py`，验证内容不减（D-030）。
 > 依据：
 > - 产品经理 2026-12-14："安装linux跟windows的先做"；"按推荐来，写 M4a 和 M4b 的计划"（六项决定，见第 2 节）；"测试机授权按推荐来"（第 8 节）。
 > - 里程碑 `docs/plan/12-milestones.md` M4；ADR-02（`docs/architecture/03-architecture.md`）；TUN 设计（`04-mihomo-integration.md` 4.1、5）；`docs/contracts/09-api-contract.md` 第 5 节；`docs/security/11-security.md` 第 4、7、8 条。

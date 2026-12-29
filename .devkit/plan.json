@@ -1,6 +1,6 @@
 {
-  "feature": "M4b6",
-  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。",
+  "feature": "M4b7",
+  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。 M4b7（D-030，产品经理\"批准 M4b7\"）：首次 GitHub CI（run 52518189538）helper 特权测试失败于测试脚本：命名空间里以 systemd-resolve 身份启动的 systemd-resolved 因无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 /run/ainm 的时序问题。M4b-PVfix（Codex）修 apps/helper/testdata/privileged.py，验证内容不减；M4b6 的任务结果保留，M4b6 废弃。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,33 +121,56 @@
   ],
   "tasks": [
     {
-      "id": "M4b-RP2",
-      "owner": "claude",
+      "id": "M4b-PVfix",
+      "owner": "codex",
       "depends": [],
       "paths": [
-        "docs/m4b"
+        "apps/helper"
       ],
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md"
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/helper/README.md",
+        "packages/contracts/helper/helper-ipc.schema.json",
+        "docs/security/11-security.md"
       ],
-      "objective": "在 docs/m4b/report.md 的偏差与修订中补 M4b6（D-029）：M4b5 最终验证因 tests/backend 超过 go test 默认 10 分钟时限失败（全部通过，634 秒；M3n 420 秒；开发机虚拟机整体变慢约 1.5 倍的证据），检查加 -timeout 30m，测试内容不变；残余风险补开发机性能波动。",
+      "objective": "修 helper 特权测试脚本 apps/helper/testdata/privileged.py（及必要时 privileged_linux_test.go），使其在 GitHub 托管 Linux Runner（Ubuntu 24.04，systemd 255，amd64 与 arm64）上可运行，验证内容一项不减。首次 CI（run 52518189538）两处失败：(1) setup_resolver 用 setpriv 以 systemd-resolve 身份启动 /usr/lib/systemd/systemd-resolved，resolved 报 'Failed to drop remaining caps: Operation not permitted' 后退出，等待 org.freedesktop.resolve1 超时——改为以 root（在已有的 mount 命名空间与私有 dbus 中）启动，让 resolved 自行降权为 systemd-resolve（或给予其降权所需能力），并在等待超时时输出 resolved 的退出状态/日志便于诊断；(2) systemd() 在 install 返回后立即 stat /run/ainm，arm64 上目录尚未建好（FileNotFoundError）——对服务运行时产物（/run/ainm 及其下 socket）先限时等待再断言属主与权限；同时检查脚本中其他安装/启动后立即断言的同类时序点。不改产品代码与契约；不带 helper 标签的测试不得触碰真实 netlink/systemctl/resolvectl/D-Bus；特权测试不在本地运行，本地只验证可编译与非特权测试。",
       "acceptance": [
-        "报告记录 M4b6 的原因、证据与处理"
+        "两处失败点按目标修复，验证内容不减",
+        "go vet -tags helper 通过（特权测试代码可编译），HP 原有本地测试全部通过",
+        "特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
       ],
       "checks": [
         [
-          "grep",
-          "-q",
-          "M4b6",
-          "docs/m4b/report.md"
+          "go",
+          "-C",
+          "apps/helper",
+          "vet",
+          "./..."
         ],
         [
-          "grep",
-          "-q",
-          "D-029",
-          "docs/m4b/report.md"
+          "go",
+          "-C",
+          "apps/helper",
+          "vet",
+          "-tags",
+          "helper",
+          "./..."
+        ],
+        [
+          "go",
+          "-C",
+          "apps/helper",
+          "test",
+          "-count=1",
+          "./..."
+        ],
+        [
+          "python3",
+          "-m",
+          "py_compile",
+          "apps/helper/testdata/privileged.py"
         ]
       ]
     }
