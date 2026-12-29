@@ -7,6 +7,7 @@
 > 修订（2026-12-29，feature `M4b5`）：E2E 在测试机发现决定 7 A 未生效：systemd-resolved 向挂在 eth0 上的上游发查询时套接字绑定 eth0，绕过 9041 规则，域名查询明文走物理网卡。产品经理 2026-12-29："批准 M4b5"。新增 M4b-DNSfix（Codex）：解析器进隧道时由 helper 经 systemd-resolved 把 `ainm0` 设为全部查询的去处（DNS 地址由内核接管，路由域 `~.`），契约 README 决定 7 说明随之修订（消息格式与版本不变）（D-028）。HPfix、UIfix 已在 `M4b4` 合入；`M4b4` 废弃，E2E 与 RP 转入 `M4b5`。
 > 修订（2026-12-29，feature `M4b6`）：M4b5 的任务全部合入，最终验证中 `tests/backend` 全部通过但用时 634 秒，超过 `go test` 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒；M4b 未改后端）。产品经理 2026-12-29："批准"。该检查加 `-timeout 30m`，测试内容不变；只含一个任务 M4b-RP2，在报告中补记此修订（D-029）。
 > 修订（2026-12-29，feature `M4b7`）：M4b6 本地最终验证通过，首次 GitHub CI（run 52518189538）中 helper 特权测试失败于测试脚本本身：命名空间里以 `systemd-resolve` 身份启动的 systemd-resolved 无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 `/run/ainm` 的时序问题。产品经理 2026-12-29："批准 M4b7"。新增 M4b-PVfix（Codex）修 `apps/helper/testdata/privileged.py`，验证内容不减（D-030）。
+> 修订（2026-12-30，feature `M4b8`）：M4b7 本地最终验证通过，第二次 GitHub CI（run 52539151711）中 systemd 安装测试与 TUN 主体都通过，两个 Linux 平台都失败于"内网解析器"一项：登记用户发往 10.77.0.1:53 的查询没有进隧道。原因是产品缺陷：9041 规则查的表 2042 是内核的表，不含被排除的内网网段，查询落回主表从物理网卡发出（不用 systemd-resolved、DNS 指向家里路由器的系统单用户也会泄露）。产品经理 2026-12-30："好，继续"（答复 M4b8 提议）。新增 M4b-RTfix（Codex）：helper 自建表 2041，只含经 `ainm0` 的默认路由（IPv4 与 IPv6），9041 规则改查 2041；清理一并删除表 2041；特权测试补残留检查，脚本出错时输出子进程的错误输出。契约 README 随之修订（消息格式与版本不变）；M4b-RP3（Claude）在报告中补记 M4b7 与 M4b8（D-031）。
 > 依据：
 > - 产品经理 2026-12-14："安装linux跟windows的先做"；"按推荐来，写 M4a 和 M4b 的计划"（六项决定，见第 2 节）；"测试机授权按推荐来"（第 8 节）。
 > - 里程碑 `docs/plan/12-milestones.md` M4；ADR-02（`docs/architecture/03-architecture.md`）；TUN 设计（`04-mihomo-integration.md` 4.1、5）；`docs/contracts/09-api-contract.md` 第 5 节；`docs/security/11-security.md` 第 4、7、8 条。
@@ -65,7 +66,7 @@
   - TUN 下固定用 `redir-host` 加 `respect-rules`，上游查询也经节点发出；
   - 应答是真实地址，隧道外的用户和系统服务照常可用；
   - 打开 sniffer，按 HTTP、TLS 的域名匹配规则。
-  - 发往内网解析器（例如家里的路由器）的 53 端口查询，由 helper 加的专用规则（优先级 9041）引入隧道。
+  - 发往内网解析器（例如家里的路由器）的 53 端口查询，由 helper 加的专用规则（优先级 9041）引入隧道：规则查 helper 自建的表 2041（只有经 `ainm0` 的默认路由），而不是内核的表 2042，因为表 2042 不含被排除的内网网段（M4b8，D-031）。
   - 系统用 systemd-resolved 时（M4b5，D-028）：它向挂在物理网卡上的上游发查询会绑定该网卡，绕过路由规则；所以解析器进隧道时，helper 经 systemd-resolved 给 `ainm0` 设一个由内核接管的 DNS 地址和路由域 `~.`，让全部查询经 `ainm0` 发出；断开时恢复（网卡删除后设置随之消失）。没有 systemd-resolved 的系统只靠 9041 规则。
 - **IPv6：** 隧道总是接管该用户的 IPv6。策略禁用 IPv6 时，内核拒绝 IPv6 连接和 AAAA 应答，IPv6 流量不会绕过隧道。
 - **helper 不验证配置包签名。** 服务器公钥由每台客户端分别确认和固定，helper 拿不到可信的公钥；配置包签名照旧由桌面程序验证。helper 这一侧靠以下措施保护：
@@ -104,7 +105,7 @@
 - **更新：** helper 的 `Status` 报告的版本或协议与桌面程序内置的不一致时，界面显示"需要更新服务"，经同一流程重新安装。
 - **移除：** 设置里"移除服务"会执行 `pkexec /usr/lib/ainm/ainm-helper uninstall`，先恢复网络，失败则中止（决定 4）。
   - deb 的 `prerm` 只在 `remove` 或 `purge` 时调用 `uninstall`，升级时不调用。如果打包工具 MyGo 不支持维护脚本，M4b-SH 在报告和卸载说明中写明"卸载前先在设置中移除服务"。
-- **离线恢复：** root 在终端执行 `ainm-helper restore`。只删除本产品的网卡和 2042 路由表，以及优先级 9041–9052 内的全部规则（IPv4 与 IPv6，M4b4 起不论形式，D-027），不清空其他路由。
+- **离线恢复：** root 在终端执行 `ainm-helper restore`。只删除本产品的网卡和 2041、2042 路由表（2041 自 M4b8 起，D-031），以及优先级 9041–9052 内的全部规则（IPv4 与 IPv6，M4b4 起不论形式，D-027），不清空其他路由。
 
 ### 4.3 helper IPC 契约（批准前写好并经独立审核）
 
@@ -129,7 +130,7 @@
 - **TUN 配置：**
   - 网卡 `ainm0`，`stack: mixed`；
   - `auto-route`、`auto-detect-interface`、`strict-route` 打开；
-  - 固定路由表 2042、规则优先级 9042，解析器规则优先级 9041；
+  - 固定路由表 2042、规则优先级 9042，解析器规则优先级 9041（查 helper 自建的表 2041，M4b8）；
   - `dns-hijack: any:53`，`include-uid` 见 4.1；
   - 不开 `mixed-port` 和 DNS 监听，`find-process-mode: off`，`auto-redirect: false`；
   - `respect-rules` 需要的 `proxy-server-nameserver` 由生成器给出，取策略的 nameserver；
@@ -212,6 +213,8 @@
 | M4b-HPfix（M4b4）停止内核先 SIGTERM、限时等待再强杀；清理改为删除优先级 9041–9052 的全部规则（IPv4 与 IPv6）；特权测试补残留检查 | Codex | `apps/helper`、`packages/mihomo` | — |
 | M4b-UIfix（M4b4）设置页等滚动页面的顶栏改为不透明 | Claude | `apps/desktop/internal/ui`、`apps/desktop/internal/view` | — |
 | M4b-DNSfix（M4b5）解析器进隧道时经 systemd-resolved 把 `ainm0` 设为全部查询的去处；单元与特权测试 | Codex | `apps/helper`、`packages/mihomo` | — |
+| M4b-RTfix（M4b8）9041 规则改查 helper 自建的表 2041（经 `ainm0` 的默认路由）；清理删除表 2041；特权测试补残留检查并输出子进程错误 | Codex | `apps/helper` | — |
+| M4b-RP3（M4b8）报告补记 M4b7 与 M4b8 | Claude | `docs/m4b` | RTfix |
 | M4b-RP 报告与人工清单 | Claude | `docs/m4b` | E2E |
 
 - `tests/e2e/client/stack.py` 已冻结，不改动。
@@ -239,6 +242,12 @@
   - 没有 systemd-resolved 时保持只用 9041 规则，`resolver_in_tunnel` 语义不变；
   - 单元测试用替身（不碰真实 resolvectl/D-Bus）；特权测试补充：在命名空间里让解析器的套接字绑定物理网卡，登记用户的查询仍不以明文出现在物理网卡上（运行器有 systemd-resolved 时也验证经 resolved 的路径）；
   - HP 与 MH 原有测试全部通过。
+- **RTfix（M4b8）：**
+  - 内核起来、`ainm0` 启用后，helper 在表 2041 加经 `ainm0` 的默认路由（IPv4 与 IPv6）；9041 规则（udp 与 tcp 的 53 端口，IPv4 与 IPv6）查表 2041；
+  - 清理（启动时、内核意外退出后、`StopCore`、连接断开、`RestoreNetwork`、`restore`、卸载）删除表 2041 的全部路由；表不存在不算错误；
+  - 单元测试用替身（不碰真实 netlink）覆盖规则所查的表与清理；
+  - 特权测试：内网解析器一项（登记用户发往 10.77.0.1:53 的查询进隧道、由内核回答）通过；停止、强杀、`RestoreNetwork`、卸载之后 IPv4 与 IPv6 的表 2041 都为空；脚本里的子进程失败时输出其标准输出与错误输出；
+  - HP 原有本地检查全部通过。
 - **UIfix（M4b4）：** 设置页（及其他可滚动页面）顶栏有不透明背景，滚动时内容不从顶栏后透出；界面测试或截图在 960×690 下证明。
 - **HP，本地（非特权）：**
   - schema 的正反例：未知字段、缺参数、超长、`selected` 不在列表里；

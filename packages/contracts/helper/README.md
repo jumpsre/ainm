@@ -67,7 +67,7 @@ There is no other way to reach the kernel. Its own control interface is a socket
 - **DNS:**
   - `enhanced-mode` is `redir-host` whatever the policy says, and `respect-rules: true`, so that upstream queries follow the rules and leave through the node. The answers stay real, so local users and services outside the tunnel keep working. The helper logs that it overrode the policy's mode.
   - `sniffer` is on for HTTP and TLS with `override-destination: false`, so that the policy's domain rules still apply to connections made by address.
-  - The helper adds its own rule at priority 9041, so that DNS to a private resolver (a home router) is not left outside the tunnel: `ip rule add uidrange <UIDs> ipproto udp dport 53 lookup 2042`, the same for tcp and for IPv6, with the UIDs listed in `include-uid`.
+  - The helper adds its own rule at priority 9041, so that DNS to a private resolver (a home router) is not left outside the tunnel: `ip rule add uidrange <UIDs> ipproto udp dport 53 lookup 2041`, the same for tcp and for IPv6, with the UIDs listed in `include-uid`. Table 2041 belongs to the helper and holds only a default route, IPv4 and IPv6, through `ainm0`, added once `ainm0` is up. It cannot be the kernel's table 2042, which leaves out the private ranges (see *Outside the tunnel*), so a query to a private resolver would fall through to the main table and leave on the physical link.
 - **IPv6:** the tunnel always takes the user's IPv6 routes. When the policy disables IPv6, the kernel rejects IPv6 connections and AAAA answers, so IPv6 cannot bypass the tunnel.
 - **Other:** `auto-redirect: false`; `log-level: info`. Policy nameservers and rules otherwise apply. GEOIP rules are refused, as in system proxy mode.
 - **No local listeners:** no `mixed-port`, no DNS `listen`; `find-process-mode: off`.
@@ -82,7 +82,7 @@ There is no other way to reach the kernel. Its own control interface is a socket
 - **The kernel exits unexpectedly:** the helper removes the TUN interface, routes and rules. `state` becomes `failed` with `last_error`. The helper does not restart the kernel by itself; the desktop program decides.
 - **The helper stops** (crash, `systemctl stop`): systemd starts it again. On start, the helper:
   1. stops any kernel the previous instance left behind;
-  2. removes `ainm0` and routing table 2042, plus every rule, IPv4 and IPv6, at a priority from 9041 to 9052 whatever its form (the kernel adds `goto`, `nop`, `unreachable` and other rules after 9042; this priority range belongs to the product);
+  2. removes `ainm0` and routing tables 2041 and 2042, plus every rule, IPv4 and IPv6, at a priority from 9041 to 9052 whatever its form (the kernel adds `goto`, `nop`, `unreachable` and other rules after 9042; this priority range belongs to the product);
   3. reports `idle`.
 - **Offline recovery:** `ainm-helper restore`, run by root from a terminal, does the same without the desktop program or the network.
 - **Before M4c:** without strict protection, traffic goes direct while the kernel is not running (M4c changes this). Without "resolver in the tunnel", names the user looks up go to the system resolver outside the tunnel; the DNS diagnostic reports it.

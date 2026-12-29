@@ -1,6 +1,6 @@
 {
-  "feature": "M4b7",
-  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。 M4b7（D-030，产品经理\"批准 M4b7\"）：首次 GitHub CI（run 52518189538）helper 特权测试失败于测试脚本：命名空间里以 systemd-resolve 身份启动的 systemd-resolved 因无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 /run/ainm 的时序问题。M4b-PVfix（Codex）修 apps/helper/testdata/privileged.py，验证内容不减；M4b6 的任务结果保留，M4b6 废弃。",
+  "feature": "M4b8",
+  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。 M4b7（D-030，产品经理\"批准 M4b7\"）：首次 GitHub CI（run 52518189538）helper 特权测试失败于测试脚本：命名空间里以 systemd-resolve 身份启动的 systemd-resolved 因无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 /run/ainm 的时序问题。M4b-PVfix（Codex）修 apps/helper/testdata/privileged.py，验证内容不减；M4b6 的任务结果保留，M4b6 废弃。 M4b8（D-031，产品经理\"好，继续\"答复 M4b8 提议）：第二次 GitHub CI（run 52539151711）helper 特权测试在 amd64 与 arm64 上失败于内网解析器一项——9041 规则查内核的表 2042，该表不含被排除的内网网段，登记用户发往内网解析器的 53 端口查询落回主表从物理网卡发出（产品缺陷）。M4b-RTfix（Codex）：helper 自建表 2041，只含经 ainm0 的默认路由（IPv4 与 IPv6），9041 规则改查 2041，清理一并删除表 2041，特权测试补残留检查并在子进程失败时输出其错误；契约 README 随之修订（消息格式与版本不变）。M4b-RP3（Claude）在报告中补记 M4b7 与 M4b8。M4b7 的任务结果保留，M4b7 废弃。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,7 +121,7 @@
   ],
   "tasks": [
     {
-      "id": "M4b-PVfix",
+      "id": "M4b-RTfix",
       "owner": "codex",
       "depends": [],
       "paths": [
@@ -135,11 +135,12 @@
         "packages/contracts/helper/helper-ipc.schema.json",
         "docs/security/11-security.md"
       ],
-      "objective": "修 helper 特权测试脚本 apps/helper/testdata/privileged.py（及必要时 privileged_linux_test.go），使其在 GitHub 托管 Linux Runner（Ubuntu 24.04，systemd 255，amd64 与 arm64）上可运行，验证内容一项不减。首次 CI（run 52518189538）两处失败：(1) setup_resolver 用 setpriv 以 systemd-resolve 身份启动 /usr/lib/systemd/systemd-resolved，resolved 报 'Failed to drop remaining caps: Operation not permitted' 后退出，等待 org.freedesktop.resolve1 超时——改为以 root（在已有的 mount 命名空间与私有 dbus 中）启动，让 resolved 自行降权为 systemd-resolve（或给予其降权所需能力），并在等待超时时输出 resolved 的退出状态/日志便于诊断；(2) systemd() 在 install 返回后立即 stat /run/ainm，arm64 上目录尚未建好（FileNotFoundError）——对服务运行时产物（/run/ainm 及其下 socket）先限时等待再断言属主与权限；同时检查脚本中其他安装/启动后立即断言的同类时序点。不改产品代码与契约；不带 helper 标签的测试不得触碰真实 netlink/systemctl/resolvectl/D-Bus；特权测试不在本地运行，本地只验证可编译与非特权测试。",
+      "objective": "修内网解析器的 DNS 泄露（D-031）。现状：apps/helper/network_linux.go 的 DNS() 加 9041 规则 `uidrange U-U ipproto udp|tcp dport 53 table 2042`，而表 2042 是 Mihomo 内核的表，由于 route-exclude-address 不含 10/8、172.16/12、192.168/16 等内网网段，发往内网解析器（如 10.77.0.1、家里路由器）的查询在 2042 中无路由，落回主表从物理网卡发出。CI run 52539151711 的特权测试 privileged.py:462（registered user 的 'tunnel' 查询）因此在 amd64 与 arm64 上失败。修法：helper 自建表 2041，内核起来且 ainm0 启用后加 `default dev ainm0 table 2041`（IPv4 与 IPv6）；9041 规则改为 table 2041；清理（启动时、内核意外退出后、StopCore、连接断开、RestoreNetwork、restore、uninstall）删除表 2041 的全部路由（表不存在不算错误，与现有 2042 的 hasTable/flush 方式一致）；DNS 刷新不得删表 2041 的路由。单元测试用替身覆盖规则所查的表与清理。特权测试 apps/helper/testdata/privileged.py：补停止、强杀、RestoreNetwork、卸载后 IPv4 与 IPv6 表 2041 为空的检查；run() 在子进程失败时输出其 stdout 与 stderr（便于 CI 诊断）。按 packages/contracts/helper/README.md（已修订）实现；不改契约与 packages/mihomo；不带 helper 标签的测试不得触碰真实 netlink/systemctl/resolvectl/D-Bus；特权测试不在本地运行。",
       "acceptance": [
-        "两处失败点按目标修复，验证内容不减",
-        "go vet -tags helper 通过（特权测试代码可编译），HP 原有本地测试全部通过",
-        "特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
+        "9041 规则（udp/tcp 53，IPv4 与 IPv6）查表 2041；ainm0 启用后表 2041 有经 ainm0 的默认路由（IPv4 与 IPv6）",
+        "所有清理路径删除表 2041 的路由，表不存在不算错误；有单元测试",
+        "特权测试补表 2041 残留检查，run() 失败时输出子进程 stdout/stderr；验证内容不减",
+        "go vet（含 -tags helper）通过，HP 原有本地测试全部通过；特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
       ],
       "checks": [
         [
@@ -171,6 +172,46 @@
           "-m",
           "py_compile",
           "apps/helper/testdata/privileged.py"
+        ]
+      ]
+    },
+    {
+      "id": "M4b-RP3",
+      "owner": "claude",
+      "depends": [
+        "M4b-RTfix"
+      ],
+      "paths": [
+        "docs/m4b"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M4b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md"
+      ],
+      "objective": "在 docs/m4b/report.md 补记 M4b7（D-030：首次 CI 特权测试失败于测试脚本，PVfix）与 M4b8（D-031：第二次 CI 发现内网解析器查询经表 2042 落回主表的产品缺陷，RTfix 自建表 2041）：任务表、计划提交、偏差与修订、CI 特权测试一节；说明 RTfix 只由 CI 特权测试验证，测试机 E2E 走 systemd-resolved 路径未覆盖此项。",
+      "acceptance": [
+        "报告记录 M4b7 与 M4b8 的原因、证据与处理",
+        "不写未发生的 CI 结果"
+      ],
+      "checks": [
+        [
+          "grep",
+          "-q",
+          "D-030",
+          "docs/m4b/report.md"
+        ],
+        [
+          "grep",
+          "-q",
+          "D-031",
+          "docs/m4b/report.md"
+        ],
+        [
+          "grep",
+          "-q",
+          "2041",
+          "docs/m4b/report.md"
         ]
       ]
     }

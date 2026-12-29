@@ -168,3 +168,7 @@ M4b5 最终验证时，`go -C tests/backend test -count=1 -v ./...` 全部通过
 ## D-030 helper 特权测试脚本修复（2026-12-29）
 
 M4b6 本地最终验证通过后，首次 GitHub CI（run 52518189538）中 helper 特权测试（第一次真正运行）在 amd64 与 arm64 上失败，均在测试脚本：DNSfix 新增的命名空间 systemd-resolved 被以 `systemd-resolve` 身份启动，报 "Failed to drop remaining caps: Operation not permitted" 后退出；arm64 上 systemd 安装测试在服务建好 `/run/ainm` 之前就检查。其余平台通过，macos-arm64 因无可用 Runner 被取消。产品经理答复"批准 M4b7"：M4b-PVfix（Codex）修测试脚本，验证内容不减；修后重新最终验证并推送 CI（feature `M4b7`；M4b6 的任务结果保留）。
+
+## D-031 内网解析器的查询经 helper 自建的表 2041 进隧道（2026-12-30）
+
+M4b7 本地最终验证通过，第二次 GitHub CI（run 52539151711）中 systemd 安装测试与 TUN 主体（出口、其他用户直连、IPv6 拒绝、各项操作）都通过，amd64 与 arm64 都失败于"内网解析器"一项：登记用户发往 10.77.0.1:53 的查询拿到的是物理网络上的回答。原因是产品缺陷：9041 规则查内核的表 2042，而表 2042 不含被排除的内网网段（10/8、172.16/12、192.168/16 等），查询落回主表从物理网卡发出；不用 systemd-resolved、DNS 指向家里路由器的系统，单用户时也会泄露 DNS（用 systemd-resolved 的系统走 D-028 的路径，测试机上因此没暴露）。产品经理答复"好，继续"（对 M4b8 提议）：M4b-RTfix（Codex）让 helper 自建表 2041，只含经 `ainm0` 的默认路由（IPv4 与 IPv6），9041 规则改查 2041，清理一并删除表 2041，特权测试补残留检查并在子进程失败时输出其错误；契约 README 随之修订，消息格式与版本不变（feature `M4b8`；M4b7 的任务结果保留）。
