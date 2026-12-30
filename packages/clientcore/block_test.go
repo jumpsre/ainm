@@ -15,18 +15,20 @@ import (
 
 func TestBlockedStreamAfterForbidden(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		code   port.ErrorCode
-		kind   port.BlockKind
-		action string
+		name        string
+		code        port.ErrorCode
+		kind        port.BlockKind
+		action      string
+		forbiddenAt string
 	}{
-		{"disabled", port.ErrAccountDisabled, port.BlockDisabled, "deliver"},
-		{"expired", port.ErrServiceExpired, port.BlockExpired, "deliver"},
-		{"disabled late", port.ErrAccountDisabled, port.BlockDisabled, "timeout"},
-		{"expired late", port.ErrServiceExpired, port.BlockExpired, "timeout"},
-		{"logout", port.ErrAccountDisabled, port.BlockDisabled, "logout"},
-		{"login", port.ErrAccountDisabled, port.BlockDisabled, "login"},
-		{"close", port.ErrAccountDisabled, port.BlockDisabled, "close"},
+		{"disabled", port.ErrAccountDisabled, port.BlockDisabled, "deliver", "refresh"},
+		{"probe forbidden", port.ErrAccountDisabled, port.BlockDisabled, "deliver", "probe"},
+		{"expired", port.ErrServiceExpired, port.BlockExpired, "deliver", "config"},
+		{"disabled late", port.ErrAccountDisabled, port.BlockDisabled, "timeout", "config"},
+		{"expired late", port.ErrServiceExpired, port.BlockExpired, "timeout", "config"},
+		{"logout", port.ErrAccountDisabled, port.BlockDisabled, "logout", "config"},
+		{"login", port.ErrAccountDisabled, port.BlockDisabled, "login", "config"},
+		{"close", port.ErrAccountDisabled, port.BlockDisabled, "close", "config"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clock := newClock()
@@ -35,7 +37,7 @@ func TestBlockedStreamAfterForbidden(t *testing.T) {
 			deliver := make(chan struct{})
 			streamClosed := make(chan struct{})
 			ready := make(chan struct{})
-			external := tc.name == "disabled"
+			external := tc.forbiddenAt == "refresh"
 			var logins, fetches, streams atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -46,6 +48,14 @@ func TestBlockedStreamAfterForbidden(t *testing.T) {
 					// A second login requires a password change and has no sync worker.
 					fmt.Fprintf(w, `{"id":"user","username":"user","device_limit":1,"device_count":1,"expires_at":%q,"device":{"id":"device","name":"test"},"must_change_password":%t}`, loginExpiry.Format(time.RFC3339Nano), logins.Load() > 1)
 				case "/client/v1/probe/config":
+					if tc.forbiddenAt == "probe" {
+						if streams.Load() != 1 {
+							t.Error("probe requested before subscribing to live closing events")
+						}
+						w.WriteHeader(http.StatusForbidden)
+						fmt.Fprintf(w, `{"error":{"code":%q}}`, tc.code)
+						return
+					}
 					fmt.Fprint(w, `{"egress_url":"https://probe.invalid","probe_host":"probe.invalid"}`)
 				case "/client/v1/events":
 					if streams.Add(1) != 1 {
@@ -166,7 +176,9 @@ func TestBlockedStreamAfterForbidden(t *testing.T) {
 				}
 			}
 			wantFetches := int32(1)
-			if external {
+			if tc.forbiddenAt == "probe" {
+				wantFetches = 0
+			} else if external {
 				wantFetches++
 			}
 			if fetches.Load() != wantFetches {

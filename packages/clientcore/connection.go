@@ -8,10 +8,12 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -45,15 +47,9 @@ func choose(b *client.Bundle, id string) string {
 	}
 	return ""
 }
-func (c *core) validate(ctx context.Context, cfg *mihomo.Config) (diagnostics.Profile, *port.Problem) {
-	var p diagnostics.Profile
-	g, e := mihomo.Generate(*cfg)
-	if e != nil {
-		return p, reason(port.ProblemConfigGenerate)
-	}
-	cfg.MixedPort = g.MixedPort
-	cfg.DNSPort = g.DNSPort
-	p, e = diagnostics.NewProfile(g)
+func (c *core) validate(ctx context.Context, cfg mihomo.Config) (mihomo.Generated, *port.Problem) {
+	var p mihomo.Generated
+	g, e := mihomo.Generate(cfg)
 	if e != nil {
 		return p, reason(port.ProblemConfigGenerate)
 	}
@@ -102,7 +98,7 @@ func (c *core) validate(ctx context.Context, cfg *mihomo.Config) (diagnostics.Pr
 	if cmd.Wait() != nil {
 		return p, reason(port.ProblemConfigKernelReject)
 	}
-	return p, nil
+	return g, nil
 }
 func (c *core) apply(ctx context.Context, b *client.Bundle) *port.Problem {
 	c.control.Lock()
@@ -154,7 +150,12 @@ func (c *core) apply(ctx context.Context, b *client.Bundle) *port.Problem {
 		c.mu.Unlock()
 		return nil
 	}
-	_, p := c.validate(ctx, &cfg)
+	g, p := c.validate(ctx, cfg)
+	if p == nil {
+		if _, err := diagnostics.NewProfile(g); err != nil {
+			return reason(port.ProblemConfigGenerate)
+		}
+	}
 	// A missing or damaged local executable is a connection failure. It does
 	// not make an otherwise valid signed bundle unusable after kernel repair.
 	if p != nil && (p.Code == port.ProblemKernelIntegrity || p.Code == port.ProblemKernelStart) {
@@ -317,6 +318,18 @@ func (c *core) runConnect(ctx context.Context, a *attempt, b *client.Bundle) err
 		if a.ctx.Err() != nil {
 			p = a.invalid
 		}
+		step := c.s.Connection.Step
+		if p != nil && p.Code == port.ProblemKernelIntegrity {
+			step = port.StepStartKernel
+		}
+		message := string(step) + ": cancelled"
+		if p != nil {
+			message = string(step) + ": " + string(p.Code)
+			if p.Detail != "" {
+				message += ": " + p.Detail
+			}
+		}
+		err := &port.Error{Code: port.ErrConnectFailed, Message: message, Problem: p}
 		c.mu.Unlock()
 		c.proxyMu.Unlock()
 		c.finish(a, p)
@@ -324,7 +337,7 @@ func (c *core) runConnect(ctx context.Context, a *attempt, b *client.Bundle) err
 			return ctx.Err()
 		}
 
-		return &port.Error{Code: port.ErrConnectFailed, Problem: p}
+		return err
 	}
 	c.publishProxyLocked(c.s.SystemProxy.Enabled)
 	c.connected(a, id, result, b.Version)
@@ -427,7 +440,7 @@ func (c *core) start(a *attempt, b *client.Bundle, cfg *mihomo.Config) (*port.Eg
 	c.control.Lock()
 	defer c.control.Unlock()
 	if c.cleanStopped() != nil {
-		return nil, reason(port.ProblemKernelStart)
+		return nil, &port.Problem{Code: port.ProblemKernelStart, Detail: "previous kernel cleanup failed"}
 	}
 	var owner net.Conn
 	if a.mode == port.ModeTUN {
@@ -463,13 +476,20 @@ func (c *core) start(a *attempt, b *client.Bundle, cfg *mihomo.Config) (*port.Eg
 				profile = diagnostics.NewTUNProfile(*cfg)
 				return nil
 			}
-			var problem *port.Problem
-			profile, problem = c.validate(a.ctx, cfg)
-			return problem
+			g, problem := c.validate(a.ctx, *cfg)
+			if problem != nil {
+				return problem
+			}
+			var err error
+			profile, err = diagnostics.NewProfile(g)
+			if err != nil {
+				return reason(port.ProblemConfigGenerate)
+			}
+			return nil
 		}},
 		stage{port.StepStartKernel, func() *port.Problem {
 			if owner == nil {
-				return c.launch(a, cfg, profile)
+				return c.launch(a, cfg, profile, runtime.GOOS)
 			}
 			p := c.launchTUN(a, owner, *cfg, profile)
 			if p == nil {
@@ -478,10 +498,7 @@ func (c *core) start(a *attempt, b *client.Bundle, cfg *mihomo.Config) (*port.Eg
 			return p
 		}},
 		stage{port.StepEstablish, func() *port.Problem {
-			if !c.manager.reachable(a.ctx, cfg.Selected, b.ControlPlane.ProbeHost) {
-				return reason(port.ProblemNodeUnreachable)
-			}
-			return nil
+			return c.manager.checkReachability(a.ctx, cfg.Selected, b.ControlPlane.ProbeHost)
 		}},
 		stage{port.StepVerifyEgress, func() *port.Problem {
 			c.mu.Lock()
@@ -493,7 +510,7 @@ func (c *core) start(a *attempt, b *client.Bundle, cfg *mihomo.Config) (*port.Eg
 	return observed, problem
 }
 
-func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profile) *port.Problem {
+func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profile, goos string) *port.Problem {
 	var journalFailed atomic.Bool
 	notify := func(e mihomo.Event) {
 		switch e.Kind {
@@ -510,6 +527,11 @@ func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profil
 			}
 		}
 	}
+	// Never reuse the temporary ports from validation. StartBinary
+	// chooses the launch ports on systems without the Windows pool split.
+	if goos == "windows" && !windowsListenerPorts(cfg, loopbackPortFree) {
+		return &port.Problem{Code: port.ProblemKernelStart, Detail: "no free TCP/UDP listener pair outside the default dynamic range"}
+	}
 	m, e := mihomo.StartBinary(a.ctx, mihomo.Options{DataDir: c.dir, Binary: c.opts.Kernel.Path, SHA256: c.opts.Kernel.SHA256, Clock: c.clock, Restart: &mihomo.RestartPolicy{}, Notify: notify}, *cfg)
 	if e != nil {
 		c.store.Exec("DELETE FROM system_changes WHERE kind='kernel' AND id=1")
@@ -519,8 +541,19 @@ func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profil
 		if a.ctx.Err() != nil {
 			return nil
 		}
-		return reason(port.ProblemKernelStart)
+		problem := reason(port.ProblemKernelStart)
+		switch {
+		case errors.Is(e, context.DeadlineExceeded):
+			problem.Detail = "kernel readiness deadline exceeded"
+		case errors.Is(e, mihomo.ErrConfigKernelReject):
+			problem.Detail = "staged configuration rejected"
+		case errors.Is(e, mihomo.ErrConfigGenerate):
+			problem.Detail = "could not generate launch configuration"
+		}
+		return problem
 	}
+	cfg.MixedPort = int(netip.MustParseAddrPort(m.MixedAddress()).Port())
+	cfg.DNSPort = int(netip.MustParseAddrPort(m.DNSAddress()).Port())
 	c.mu.Lock()
 	c.manager = &systemKernel{m}
 	c.running = *cfg
@@ -533,16 +566,16 @@ func (c *core) launch(a *attempt, cfg *mihomo.Config, profile diagnostics.Profil
 	}
 	return nil
 }
-func establish(ctx context.Context, m *mihomo.Manager, host string) bool {
+func establish(ctx context.Context, mixedAddress, host string) *port.Problem {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	d, e := proxy.SOCKS5("tcp", m.MixedAddress(), nil, &net.Dialer{})
+	d, e := proxy.SOCKS5("tcp", mixedAddress, nil, &net.Dialer{})
 	if e != nil {
-		return false
+		return &port.Problem{Code: port.ProblemNodeUnreachable, Detail: "SOCKS dialer initialization failed"}
 	}
 	conn, e := d.(proxy.ContextDialer).DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))
 	if e != nil {
-		return false
+		return &port.Problem{Code: port.ProblemNodeUnreachable, Detail: "mixed listener or SOCKS negotiation failed"}
 	}
 	defer conn.Close()
 	// The mixed listener can accept the tunnel before dialing the node.
@@ -550,7 +583,10 @@ func establish(ctx context.Context, m *mihomo.Manager, host string) bool {
 	// certificate verification or the rest of the handshake fails.
 	peer := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	_ = peer.HandshakeContext(ctx)
-	return peer.ConnectionState().Version != 0
+	if peer.ConnectionState().Version == 0 {
+		return &port.Problem{Code: port.ProblemNodeUnreachable, Detail: "probe did not send TLS ServerHello"}
+	}
+	return nil
 }
 
 func (c *core) connected(a *attempt, id string, eg *port.Egress, version int64) {
@@ -587,7 +623,7 @@ func (c *core) monitor(a *attempt, cfg mihomo.Config) {
 				failure = reason(port.ProblemKernelExited)
 				break
 			}
-			if m.reachable(a.ctx, id, b.ControlPlane.ProbeHost) {
+			if m.checkReachability(a.ctx, id, b.ControlPlane.ProbeHost) == nil {
 				misses = 0
 				continue
 			}

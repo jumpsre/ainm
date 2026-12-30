@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jumpsre/ainm/apps/desktop/port"
 	"github.com/jumpsre/ainm/packages/diagnostics"
 	"github.com/jumpsre/ainm/packages/mihomo"
 )
@@ -18,7 +19,7 @@ type kernelBackend interface {
 	Delay(context.Context, string, string, time.Duration) (time.Duration, error)
 	StreamTraffic(context.Context, func(mihomo.Traffic) error) error
 	closeConnections(context.Context) error
-	reachable(context.Context, string, string) bool
+	checkReachability(context.Context, string, string) *port.Problem
 }
 
 type systemKernel struct{ *mihomo.Manager }
@@ -26,8 +27,8 @@ type systemKernel struct{ *mihomo.Manager }
 func (m *systemKernel) reload(ctx context.Context, cfg mihomo.Config, _ string) error {
 	return m.Reload(ctx, cfg)
 }
-func (m *systemKernel) reachable(ctx context.Context, _, host string) bool {
-	return establish(ctx, m.Manager, host)
+func (m *systemKernel) checkReachability(ctx context.Context, _, host string) *port.Problem {
+	return establish(ctx, m.MixedAddress(), host)
 }
 func (m *systemKernel) closeConnections(ctx context.Context) error {
 	list, e := m.Connections(ctx)

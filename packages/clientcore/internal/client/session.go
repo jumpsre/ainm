@@ -195,11 +195,20 @@ func (c *Client) handle(e error) error {
 	return e
 }
 
-// A 403 leaves only the already-open event stream alive for its closing event.
+// A 403 leaves only the current event request alive for its closing event.
 func (c *Client) blockFromResponse(block *port.AccountBlock) {
-	if w := c.worker; w != nil && c.syncState.Channel == port.ChannelEvents {
+	if w := c.worker; w != nil && (w.opening || c.syncState.Channel == port.ChannelEvents) {
 		w.blockUntil = c.opts.Clock.Now().Add(2 * time.Second)
-		w.blockTimer = c.opts.Clock.NewTimer(2 * time.Second)
+		// Bound the wait even while openStream is still waiting for headers.
+		timer := c.opts.Clock.NewTimer(2 * time.Second)
+		w.blockWait.Go(func() {
+			defer timer.Stop()
+			select {
+			case <-timer.C():
+				w.stopStream()
+			case <-w.streamCtx.Done():
+			}
+		})
 	}
 	c.end("", block)
 }

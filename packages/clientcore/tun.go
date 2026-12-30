@@ -260,9 +260,11 @@ func (t *tunKernel) Delay(ctx context.Context, id, _ string, timeout time.Durati
 	}
 	return time.Duration(*r.Delay) * time.Millisecond, nil
 }
-func (t *tunKernel) reachable(ctx context.Context, id, _ string) bool {
-	_, err := t.Delay(ctx, id, "", 5*time.Second)
-	return err == nil
+func (t *tunKernel) checkReachability(ctx context.Context, id, _ string) *port.Problem {
+	if _, err := t.Delay(ctx, id, "", 5*time.Second); err != nil {
+		return reason(port.ProblemNodeUnreachable)
+	}
+	return nil
 }
 func (t *tunKernel) StreamTraffic(ctx context.Context, consume func(mihomo.Traffic) error) error {
 	tick := time.NewTicker(time.Second)

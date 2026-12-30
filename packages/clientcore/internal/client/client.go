@@ -193,7 +193,7 @@ func (c *Client) signed() bool {
 func (c *Client) end(reason port.EndReason, block *port.AccountBlock) error {
 	if c.worker != nil {
 		c.worker.stopRequests()
-		if c.worker.blockTimer == nil || block == nil {
+		if c.worker.blockUntil.IsZero() || block == nil {
 			c.worker.stopStream()
 		}
 	}

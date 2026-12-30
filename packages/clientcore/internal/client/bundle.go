@@ -224,7 +224,9 @@ func (c *Client) fetch(ctx context.Context, conditional bool, apply Apply) error
 	if seq < c.appliedFetch && c.bundle != nil {
 		if p != "" {
 			problem := &port.Problem{Code: p}
-			c.ack(ctx, v, "rejected", problem, nil)
+			if err := c.ack(ctx, v, "rejected", problem, nil); err != nil {
+				return err
+			}
 			return &port.Error{Code: port.ErrConfigRejected, Problem: problem}
 		}
 		if b.Version == c.bundle.Version {
@@ -246,7 +248,9 @@ func (c *Client) fetch(ctx context.Context, conditional bool, apply Apply) error
 		c.record("reject", map[string]int64{"version": v})
 		c.rejected = &port.RejectedConfig{Version: v, Problem: *problem, At: c.now()}
 		c.changed()
-		c.ack(ctx, v, status, problem, nil)
+		if err := c.ack(ctx, v, status, problem, nil); err != nil {
+			return err
+		}
 		return &port.Error{Code: port.ErrConfigRejected, Problem: problem}
 	}
 	c.Clock.(*trustedClock).advance(b.IssuedAt)
@@ -270,19 +274,24 @@ func (c *Client) fetch(ctx context.Context, conditional bool, apply Apply) error
 	c.bundle = b
 	c.rejected = nil
 	c.changed()
-	c.ack(ctx, v, status, nil, nil)
-	return nil
+	return c.ack(ctx, v, status, nil, nil)
 }
-func (c *Client) ack(ctx context.Context, v int64, status string, p *port.Problem, ip *string) {
+func (c *Client) ack(ctx context.Context, v int64, status string, p *port.Problem, ip *string) error {
 	var code any
 	if p != nil {
 		code = p.Code
 	}
-	// Delivery errors are advisory. Terminal authentication replies still end the session.
+	// Delivery failures are advisory, but a terminal reply has already
+	// changed the session in handle. Return it to this Fetch before the
+	// next request can only report NOT_SIGNED_IN.
 	_, e := c.authorized(ctx, "POST", "/config/ack", map[string]any{"version": v, "status": status, "error_code": code, "measured_egress_ip": ip}, nil, nil)
 	if e != nil {
 		c.store.Record(c.now(), port.LogApp, "warning", "ack_failed", map[string]int64{"version": v})
+		if e != staleResponse && c.session.Status != port.SessionSignedIn {
+			return e
+		}
 	}
+	return nil
 }
 func (c *Client) AckEgress(ctx context.Context, version int64, ip string) {
 	c.mu.Lock()

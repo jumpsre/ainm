@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/jumpsre/ainm/apps/desktop/port"
 	"github.com/jumpsre/ainm/packages/clientcore/internal/client"
+	"github.com/jumpsre/ainm/packages/diagnostics"
 	"github.com/jumpsre/ainm/packages/mihomo"
 )
 
@@ -194,6 +196,92 @@ func TestOfflineUnreadableProbeAndExpiry(t *testing.T) {
 	}
 }
 
+func TestLaunchAfterValidationPortsTaken(t *testing.T) {
+	// Exercise the Windows port selection with real TCP/UDP sockets
+	// and a real kernel even when the stack runner is Linux.
+	t.Run(runtime.GOOS, func(t *testing.T) { launchAfterPortsTaken(t, runtime.GOOS) })
+	if runtime.GOOS != "windows" {
+		t.Run("windows", func(t *testing.T) { launchAfterPortsTaken(t, "windows") })
+	}
+}
+
+func launchAfterPortsTaken(t *testing.T, goos string) {
+	probe := httptest.NewServer(http.NotFoundHandler())
+	defer probe.Close()
+	tlsProbe := httptest.NewTLSServer(http.NotFoundHandler())
+	defer tlsProbe.Close()
+	node := localNode(t, probe, tlsProbe)
+	defer node.Close()
+	o := offlineOptions(t, testKernel(t), node.URL, probe.URL)
+	v, err := New(o)
+	must(t, err)
+	defer v.Close()
+	c := v.(*core)
+	a, b, err := c.admit("chosen")
+	must(t, err)
+	defer c.finish(a, nil)
+	cfg := kernelConfig(b, a.id)
+	g, problem := c.validate(a.ctx, cfg)
+	if problem != nil {
+		t.Fatalf("validate: %+v", problem)
+	}
+	profile, err := diagnostics.NewProfile(g)
+	must(t, err)
+
+	// Model another process taking both ephemeral ports while -t runs.
+	// Keep the listeners until the real manager has finished starting.
+	for _, portNumber := range []int{g.MixedPort, g.DNSPort} {
+		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(portNumber)))
+		must(t, err)
+		defer listener.Close()
+		if portNumber == g.MixedPort {
+			// Control: the old configuration would point the SOCKS handshake
+			// at the competing listener. Confirm that it receives the greeting.
+			greeting := make(chan byte, 1)
+			go func() {
+				conn, err := listener.Accept()
+				if err != nil {
+					greeting <- 0
+					return
+				}
+				defer conn.Close()
+				var version [1]byte
+				_, _ = io.ReadFull(conn, version[:])
+				greeting <- version[0]
+			}()
+			problem := establish(a.ctx, listener.Addr().String(), cfg.ProbeHost)
+			if problem == nil || problem.Code != port.ProblemNodeUnreachable {
+				t.Fatalf("stale mixed port: %+v", problem)
+			}
+			select {
+			case version := <-greeting:
+				if version != 5 {
+					t.Fatalf("unexpected SOCKS version %d", version)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("competing listener never received SOCKS greeting")
+			}
+		}
+	}
+	if problem := c.launch(a, &cfg, profile, goos); problem != nil {
+		t.Fatalf("launch: %+v", problem)
+	}
+	for _, actual := range []int{cfg.MixedPort, cfg.DNSPort} {
+		if goos == "windows" && actual >= 49152 {
+			t.Fatalf("manager staged dynamic port %d", actual)
+		}
+		if actual == 0 || actual == g.MixedPort || actual == g.DNSPort {
+			t.Fatalf("launch reused unavailable port %d", actual)
+		}
+	}
+	if problem := c.manager.checkReachability(a.ctx, cfg.Selected, cfg.ProbeHost); problem != nil {
+		t.Fatalf("establish with launch ports: %+v", problem)
+	}
+	if proxy := c.Snapshot().LocalProxy; proxy == nil || proxy.Port != cfg.MixedPort || cfg.MixedPort == cfg.DNSPort {
+		t.Fatalf("published proxy %+v, mixed=%d dns=%d", proxy, cfg.MixedPort, cfg.DNSPort)
+	}
+}
+
 func TestConnectCancellationAndHealthMonitor(t *testing.T) {
 	// The probe can accept TCP and stall the HTTP reply. This isolates
 	// cancellation in verify_egress from a failed establish step.
@@ -230,10 +318,11 @@ func TestConnectCancellationAndHealthMonitor(t *testing.T) {
 		case <-entered:
 		case e := <-done:
 			cancel()
-			t.Fatalf("ended before verifying egress: %v", e)
+			s := c.Snapshot().Connection
+			t.Fatalf("ended before verifying egress (callerCancel=%t): %v, state=%s, problem=%+v", callerCancel, e, s.State, s.Problem)
 		case <-time.After(30 * time.Second):
 			cancel()
-			t.Fatal("verification never reached probe")
+			t.Fatalf("verification never reached probe (callerCancel=%t): step=%s", callerCancel, c.Snapshot().Connection.Step)
 		}
 		if s := c.Snapshot(); s.Connection.Step != port.StepVerifyEgress {
 			cancel()
@@ -256,6 +345,12 @@ func TestConnectCancellationAndHealthMonitor(t *testing.T) {
 		}
 		if c.Snapshot().Connection.State != port.StateDisconnected || c.Snapshot().LocalProxy != nil {
 			t.Fatal("cancelled kernel survived")
+		}
+		c.control.Lock()
+		pending := c.cleanup != nil
+		c.control.Unlock()
+		if pending {
+			t.Fatalf("kernel cleanup incomplete after cancellation (callerCancel=%t)", callerCancel)
 		}
 	}
 	stall.Store(false)
@@ -305,5 +400,41 @@ func TestConnectCancellationAndHealthMonitor(t *testing.T) {
 	must(t, <-done)
 	if c.Snapshot().Connection.State != port.StateDisconnected {
 		t.Fatal("reconnect continued")
+	}
+}
+
+func TestWindowsListenerPortsDuringStaging(t *testing.T) {
+	// Only the second and fourth candidates are available. Verify that
+	// the manager stages those exact ports outside the automatic pool.
+	cfg := mihomo.Config{
+		Mode: "global", Selected: "chosen", ProbeHost: "127.0.0.1", APIHosts: []string{"localhost"},
+		Allocations: []mihomo.Allocation{{ID: "chosen", Node: mihomo.Node{Protocol: "http", Server: "127.0.0.1", Port: 50000}}},
+		DNS:         mihomo.DNS{EnhancedMode: "fake-ip", Nameservers: []string{"127.0.0.1"}},
+	}
+	var free []int
+	calls := 0
+	if !windowsListenerPorts(&cfg, func(port int) bool {
+		calls++
+		if port < 32768 || port >= 49152 {
+			t.Fatalf("candidate in wrong range: %d", port)
+		}
+		if calls == 2 || calls == 4 {
+			free = append(free, port)
+			return true
+		}
+		return false
+	}) {
+		t.Fatal("no ports selected")
+	}
+	if calls != 4 || cfg.MixedPort == cfg.DNSPort || cfg.MixedPort != free[0] || cfg.DNSPort != free[1] {
+		t.Fatalf("selection ignored occupied ports: %+v", cfg)
+	}
+	staged, err := mihomo.Generate(cfg)
+	must(t, err)
+	if staged.MixedPort != cfg.MixedPort || staged.DNSPort != cfg.DNSPort {
+		t.Fatal("manager replaced explicit ports")
+	}
+	if !windowsListenerPorts(&cfg, func(int) bool { t.Fatal("reselected ports on reconnect"); return false }) {
+		t.Fatal("reconnect failed")
 	}
 }

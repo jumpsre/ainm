@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jumpsre/ainm/apps/desktop/port"
@@ -94,7 +95,7 @@ func superviseStream(ctx context.Context, clock port.Clock, body io.ReadCloser) 
 }
 
 // openStream requires the caller to cancel ctx when this synchronization ends.
-func (c *Client) openStream(ctx context.Context) (io.ReadCloser, error) {
+func (c *Client) openStream(ctx context.Context, w *syncWorker) (io.ReadCloser, error) {
 	if e := c.ensureToken(ctx); e != nil {
 		return nil, e
 	}
@@ -104,6 +105,7 @@ func (c *Client) openStream(ctx context.Context) (io.ReadCloser, error) {
 	}
 	for i := 0; i < 2; i++ {
 		gen, base, access := c.generation, c.server.BaseURL, c.tokens.Access
+		w.opening = true
 		c.mu.Unlock()
 		r, e := c.send(ctx, base, "GET", "/events", access, nil, h)
 		if e == nil {
@@ -114,7 +116,13 @@ func (c *Client) openStream(ctx context.Context) (io.ReadCloser, error) {
 			}
 		}
 		c.mu.Lock()
+		w.opening = false
 		if c.generation != gen {
+			// The server may already have subscribed this request before a
+			// concurrent 403. Only finishSync may consume that response.
+			if e == nil && c.awaitingBlock(w, gen) {
+				return r.Body, nil
+			}
 			if e == nil {
 				r.Body.Close()
 			}
@@ -211,7 +219,14 @@ func (c *Client) heartbeat(ctx context.Context, h Hooks) {
 type syncWorker struct {
 	stopStream, stopRequests context.CancelFunc
 	blockUntil               time.Time // protected by Client.mu, set only on a terminal 403
-	blockTimer               port.Timer
+	blockWait                sync.WaitGroup
+	opening                  bool
+	streamCtx                context.Context
+}
+
+func (c *Client) awaitingBlock(w *syncWorker, gen uint64) bool {
+	return c.worker == w && c.generation == gen+1 && c.session.Blocked != nil &&
+		w.streamCtx.Err() == nil && c.opts.Clock.Now().Before(w.blockUntil)
 }
 
 // finishSync consumes only the matching closing event on the existing stream.
@@ -219,19 +234,15 @@ type syncWorker struct {
 func (c *Client) finishSync(ctx context.Context, w *syncWorker, gen uint64, events <-chan event, first event) {
 	c.mu.Lock()
 	defer func() {
-		if w.blockTimer != nil {
-			w.blockTimer.Stop()
-		}
 		if c.worker == w {
 			c.worker = nil
 		}
 		c.mu.Unlock()
 		w.stopStream()
+		// No new deadline can start after detaching the worker under mu.
+		w.blockWait.Wait()
 	}()
-	for events != nil && ctx.Err() == nil && c.worker == w && c.generation == gen+1 && c.session.Blocked != nil {
-		if w.blockTimer == nil || !c.opts.Clock.Now().Before(w.blockUntil) {
-			return
-		}
+	for events != nil && c.awaitingBlock(w, gen) {
 		if block := accountEvent(first); block != nil && block.Kind == c.session.Blocked.Kind {
 			c.session.Blocked = block
 			c.changed()
@@ -240,9 +251,6 @@ func (c *Client) finishSync(ctx context.Context, w *syncWorker, gen uint64, even
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-		case <-w.blockTimer.C():
-			c.mu.Lock()
-			return
 		case e, ok := <-events:
 			first = e
 			if !ok {
@@ -265,7 +273,7 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 		stopStream()
 		return
 	}
-	w := &syncWorker{stopStream: stopStream, stopRequests: stopRequests}
+	w := &syncWorker{streamCtx: streamCtx, stopStream: stopStream, stopRequests: stopRequests}
 	c.worker = w
 	gen := c.generation
 	c.mu.Unlock()
@@ -285,21 +293,19 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 		if c.bundle != nil {
 			poll = time.Duration(c.bundle.Sync.PollSeconds) * time.Second
 		}
-		if h.LoadProbe && (!probeRead || c.probe.EgressURL == "" || c.bundle != nil && !strings.EqualFold(c.bundle.ControlPlane.ProbeHost, c.probe.ProbeHost)) && !now.Before(probeAt) {
-			probeRead = true
-			c.fetchProbe(ctx)
-			probeAt = now.Add(poll)
-			if ctx.Err() != nil || c.generation != gen || c.session.Status != port.SessionSignedIn {
-				c.mu.Unlock()
-				return
-			}
-		}
+		// Closing events are live-only. Subscribe before requesting probe
+		// metadata, which can itself return ACCOUNT_DISABLED on restore.
+		opened := false
 		if events == nil && !now.Before(reconnectAt) {
-			body, e := c.openStream(streamCtx)
+			body, e := c.openStream(streamCtx, w)
 			if e == nil {
 				events = superviseStream(streamCtx, c.Clock, body)
+				if c.generation != gen {
+					c.mu.Unlock()
+					return
+				}
 				c.syncState.Channel = port.ChannelEvents
-				c.fetch(ctx, true, h.Apply)
+				opened = true
 			} else if c.generation == gen && c.signed() {
 				c.syncState.Channel = port.ChannelPolling
 			}
@@ -309,6 +315,22 @@ func (c *Client) RunSync(ctx context.Context, h Hooks) {
 		if c.generation != gen {
 			c.mu.Unlock()
 			return
+		}
+		if h.LoadProbe && (!probeRead || c.probe.EgressURL == "" || c.bundle != nil && !strings.EqualFold(c.bundle.ControlPlane.ProbeHost, c.probe.ProbeHost)) && !now.Before(probeAt) {
+			probeRead = true
+			c.fetchProbe(ctx)
+			probeAt = now.Add(poll)
+			if ctx.Err() != nil || c.generation != gen || c.session.Status != port.SessionSignedIn {
+				c.mu.Unlock()
+				return
+			}
+		}
+		if opened {
+			c.fetch(ctx, true, h.Apply)
+			if c.generation != gen {
+				c.mu.Unlock()
+				return
+			}
 		}
 		var renewAt time.Time
 		if c.bundle != nil {
