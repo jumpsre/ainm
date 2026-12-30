@@ -55,6 +55,7 @@ type Manager struct {
 	env                                        []string
 	cfg                                        Generated
 	cmd                                        *exec.Cmd
+	startupLog                                 string
 	client                                     *http.Client
 	ctx                                        context.Context
 	cancel                                     context.CancelFunc
@@ -100,7 +101,9 @@ func (m *Manager) stage(ctx context.Context, g Generated) (string, error) {
 		defer stop()
 		cmd := exec.CommandContext(ctx, m.binary, "-t", "-d", m.dir, "-f", f.Name())
 		cmd.Env = m.env
-		if err = cmd.Run(); err != nil {
+		output := new(startupOutput)
+		cmd.Stdout, cmd.Stderr = output, output
+		if _, err = output.finish(cmd.Run()); err != nil {
 			err = fmt.Errorf("%w: mihomo -t: %w", ErrConfigKernelReject, err)
 		}
 	}
@@ -214,6 +217,8 @@ func (m *Manager) launch(ctx context.Context, attempt int) error {
 	}
 	cmd := exec.Command(m.binary, "-d", m.dir, "-f", m.active)
 	cmd.Env = m.env
+	output := new(startupOutput)
+	cmd.Stdout, cmd.Stderr = output, output
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -221,28 +226,46 @@ func (m *Manager) launch(ctx context.Context, attempt int) error {
 	m.event("started", attempt, nil)
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	err := m.awaitStartup(ctx)
+	if err != nil {
+		// Shutdown can interrupt startup before supervise owns Wait.
+		done := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(done)
+		}()
+		_ = stopProcess(cmd.Process, done, m.gracefulStop())
+		<-done
+		m.cmd = nil
+	}
+	m.startupLog, err = output.finish(err)
+	return err
+}
+
+// StartupLog returns the sanitized startup output of the latest launch.
+func (m *Manager) StartupLog() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.startupLog
+}
+
+func (m *Manager) awaitStartup(ctx context.Context) error {
+	// First establish that the initial ApplyConfig has reached the
+	// listeners. The controller alone may start even before ApplyConfig.
 	tick := time.NewTicker(40 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		err := m.ready(ctx, m.cfg)
 		if err == nil {
-			return nil
+			break
 		}
 		select {
 		case <-ctx.Done():
-			// Shutdown can interrupt startup before supervise owns Wait.
-			done := make(chan struct{})
-			go func() {
-				_ = cmd.Wait()
-				close(done)
-			}()
-			_ = stopProcess(cmd.Process, done, m.gracefulStop())
-			<-done
-			m.cmd = nil
 			return errors.Join(ctx.Err(), err)
 		case <-tick.C:
 		}
 	}
+	return m.applyAndCheck(ctx, m.active, m.cfg)
 }
 
 func (m *Manager) supervise() {
@@ -389,9 +412,17 @@ func (m *Manager) ready(ctx context.Context, g Generated) error {
 	}
 	return m.selectAllocation(ctx, g.selected)
 }
-func (m *Manager) apply(ctx context.Context, path string) error {
+
+// In v1.19.34 hub/route/configs.go waits for executor.ApplyConfig.
+// Its mutex serializes applications through tunnel.OnRunning, including
+// provider initialization. Issue one synchronous PUT, then verify the
+// resulting listeners and selectors for both system proxy and TUN.
+func (m *Manager) applyAndCheck(ctx context.Context, path string, g Generated) error {
 	body, _ := json.Marshal(map[string]string{"path": path})
-	return m.request(ctx, "PUT", "/configs?force=true", body, nil)
+	if err := m.request(ctx, "PUT", "/configs?force=true", body, nil); err != nil {
+		return fmt.Errorf("waiting for kernel initialization: %w", err)
+	}
+	return m.ready(ctx, g)
 }
 func (m *Manager) Reload(ctx context.Context, c Config) error {
 	m.mu.Lock()
@@ -419,10 +450,7 @@ func (m *Manager) replace(ctx context.Context, g Generated) error {
 	if err != nil {
 		return err
 	}
-	if err = m.apply(ctx, path); err == nil {
-		err = m.ready(ctx, g)
-	}
-	if err != nil {
+	if err = m.applyAndCheck(ctx, path, g); err != nil {
 		return m.rollback(path, errors.Join(ErrConfigKernelReject, err))
 	}
 	return m.commitConfig(path, g)
@@ -432,10 +460,7 @@ func (m *Manager) replace(ctx context.Context, g Generated) error {
 func (m *Manager) rollback(path string, cause error) error {
 	ctx, cancel := context.WithTimeout(m.ctx, 4*time.Second)
 	defer cancel()
-	revert := m.apply(ctx, m.active)
-	if revert == nil {
-		revert = m.ready(ctx, m.cfg)
-	}
+	revert := m.applyAndCheck(ctx, m.active, m.cfg)
 	if revert != nil {
 		_ = m.cmd.Process.Kill()
 	}

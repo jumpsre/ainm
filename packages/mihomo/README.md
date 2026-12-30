@@ -8,7 +8,17 @@
 
 Linux helper 在每次启动和热更新时设置 `Config.TUN = &mihomo.TUNOptions{RegisteredUID: uid, ResolverUID: resolverUID}`。UID 取自本地登记与账户检查，`ResolverUID` 为 `nil` 时仅接管登记用户。TUN 形式的两个返回端口均为零。生成器解析并固定节点地址，校验 DNS 上游，并将管理 API 解析出的每个地址加入路由排除列表。三种策略模式都由内核的 `rule` 模式执行，`MATCH` 实现默认代理或直连，从而在全局和直连策略下也能执行 IPv6 拒绝规则。优先级 9041 的 DNS 路由规则由 helper 安装。
 
-`StartBinary(ctx, opts, cfg)` 接收 `Options.Binary` 和 `Options.SHA256`（可执行文件的十六进制小写摘要）。调用方应提供自己控制的可执行文件路径。`Options.DataDir` 是已存在的数据目录，为空时使用系统临时目录。每个实例新建仅当前用户可访问的运行目录。启动时先校验摘要并运行 `-t`，再校验摘要并启动进程，等待控制器返回预期版本、模式和端口，并设置选择项。内核继承调用方的 `SSL_CERT_FILE`。
+`StartBinary(ctx, opts, cfg)` 接收 `Options.Binary` 和 `Options.SHA256`（可执行文件的十六进制小写摘要）。调用方应提供自己控制的可执行文件路径。`Options.DataDir` 是已存在的数据目录，为空时使用系统临时目录。每个实例新建仅当前用户可访问的运行目录。启动时先校验摘要并运行 `-t`，再校验摘要并启动进程，确认版本、模式、监听器和选择项，再同步应用同一份配置并复核结果。内核继承调用方的 `SSL_CERT_FILE`。
+
+### 就绪条件（v1.19.34）
+
+[控制器在首次应用配置前启动](https://github.com/MetaCubeX/mihomo/blob/0455d0d28c4526937380505153e65a843d8612e8/hub/hub.go#L54-L65)。[ApplyConfig](https://github.com/MetaCubeX/mihomo/blob/0455d0d28c4526937380505153e65a843d8612e8/hub/executor/executor.go#L84-L120) 更新监听器后还要加载 provider、执行 GC，才调用 OnRunning。此时之前的 [Inner 状态只允许内部连接](https://github.com/MetaCubeX/mihomo/blob/0455d0d28c4526937380505153e65a843d8612e8/tunnel/tunnel.go#L270-L273)。
+
+系统代理和 TUN 启动及自动重启时，先确认首次应用已走到监听器更新，再发送一次 [PUT /configs?force=true](https://github.com/MetaCubeX/mihomo/blob/0455d0d28c4526937380505153e65a843d8612e8/hub/route/configs.go#L452-L454)。该请求同步调用同一互斥锁保护的 ApplyConfig，因而会等首次应用结束，并在本次 OnRunning 之后返回。启动为此多应用一次配置，沿用 8 秒启动期限。重载和回滚直接使用各自的同步 PUT。三条路径均在响应成功后复核就绪条件。升级内核时应复核上述顺序和互斥范围。
+
+`TestKernelDuringProviderInit` 仅在测试中向生成结果加入回环 HTTP provider。启动和重载都等到 provider 请求挂起且控制器配置请求已发出，确认 Manager 尚未返回，再放行 provider，要求首次经 mixed 的 GET 得到目标服务的 204。
+
+`StartupLog()` 返回最近一次启动的标准输出和错误输出摘要。每行最多处理前 4096 字节，只保留最后 32 行匹配的固定事件和错误短语，丢弃节点、凭据、路径等动态内容。启动及 `-t` 失败时错误附带可用摘要。就绪后停止收集，仍排空管道。
 
 独立的归档入口 `Unpack(ctx, cache, dir)` 读取当前平台锁定的官方归档，校验后解压到调用方准备好的空私有目录，返回可执行文件路径。`Start(ctx, cache, cfg)` 将归档解压到实例目录并启动。缓存布局为 `<cache>/v1.19.34/<官方文件名>`。空缓存路径优先采用 `AINM_MIHOMO_CACHE`，其次为用户缓存中的 `ainm-test/mihomo`。设置该环境变量后，缺少归档即返回错误。其余环境缺少归档时可从官方发布页下载。
 

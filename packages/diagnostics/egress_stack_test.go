@@ -150,11 +150,7 @@ func TestStackEgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := m.Stop(); err != nil {
-			t.Error(err)
-		}
-	}()
+	defer stopKernel(t, m)
 	clock := &testClock{time.Unix(1000, 0)}
 	r := Request{Profile: profile(t, c), ProbeHost: c.ProbeHost, EgressURL: probe, Critical: []port.DiagKind{port.DiagEgress, port.DiagDNS}, AllowIPv6: c.IPv6, TTL: 2 * time.Minute}
 	for _, role := range []string{"a", "b", "decoy"} {

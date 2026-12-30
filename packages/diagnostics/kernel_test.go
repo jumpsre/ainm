@@ -43,12 +43,19 @@ func startKernel(t *testing.T, ctx context.Context, c mihomo.Config) *mihomo.Man
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := m.Stop(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { stopKernel(t, m) })
 	return m
+}
+
+func stopKernel(t *testing.T, m *mihomo.Manager) {
+	t.Helper()
+	pid := m.PID()
+	if err := m.Stop(); err != nil {
+		t.Error(err)
+	}
+	if t.Failed() {
+		t.Logf("Mihomo %s pid=%d mixed=%s startup:\n%s", mihomo.Version, pid, m.MixedAddress(), m.StartupLog())
+	}
 }
 
 func profile(t *testing.T, c mihomo.Config) Profile {
