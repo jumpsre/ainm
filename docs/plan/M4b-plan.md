@@ -8,6 +8,7 @@
 > 修订（2026-12-29，feature `M4b6`）：M4b5 的任务全部合入，最终验证中 `tests/backend` 全部通过但用时 634 秒，超过 `go test` 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒；M4b 未改后端）。产品经理 2026-12-29："批准"。该检查加 `-timeout 30m`，测试内容不变；只含一个任务 M4b-RP2，在报告中补记此修订（D-029）。
 > 修订（2026-12-29，feature `M4b7`）：M4b6 本地最终验证通过，首次 GitHub CI（run 52518189538）中 helper 特权测试失败于测试脚本本身：命名空间里以 `systemd-resolve` 身份启动的 systemd-resolved 无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 `/run/ainm` 的时序问题。产品经理 2026-12-29："批准 M4b7"。新增 M4b-PVfix（Codex）修 `apps/helper/testdata/privileged.py`，验证内容不减（D-030）。
 > 修订（2026-12-30，feature `M4b8`）：M4b7 本地最终验证通过，第二次 GitHub CI（run 52539151711）中 systemd 安装测试与 TUN 主体都通过，两个 Linux 平台都失败于"内网解析器"一项：登记用户发往 10.77.0.1:53 的查询没有进隧道。原因是产品缺陷：9041 规则查的表 2042 是内核的表，不含被排除的内网网段，查询落回主表从物理网卡发出（不用 systemd-resolved、DNS 指向家里路由器的系统单用户也会泄露）。产品经理 2026-12-30："好，继续"（答复 M4b8 提议）。新增 M4b-RTfix（Codex）：helper 自建表 2041，只含经 `ainm0` 的默认路由（IPv4 与 IPv6），9041 规则改查 2041；清理一并删除表 2041；特权测试补残留检查，脚本出错时输出子进程的错误输出。契约 README 随之修订（消息格式与版本不变）；M4b-RP3（Claude）在报告中补记 M4b7 与 M4b8（D-031）。
+> 修订（2026-12-30，feature `M4b9`）：M4b8 本地最终验证通过，CI run 52584025478 四次尝试中 helper 特权测试在两个 Linux 平台上全部通过（D-031 已证明），但没有一次六个平台同时通过：macOS Runner 多次排不上，另有与 M4b8 无关的偶发失败——管理后台浏览器测试的颜色对比度检查（两次，位置不同；列表刷新时行被调暗到 70% 不透明度，扫描恰在此时）、Windows 上 `TestConnectCancellationAndHealthMonitor`（CONNECT_FAILED 早于出口验证）、macOS arm64 上 `TestKernelDirect/management`（HTTP 502），以及本地见过的 TestApp 第 6 步（经 403 得知停用时没有原因）。产品经理 2026-12-30："批准 M4b9"。新增 M4b-FKweb（Claude）、M4b-FKcc（Codex）、M4b-FKdg（Codex）修偶发失败，检查项一项不少；M4b-RP4（Claude）报告补记（D-032）。
 > 依据：
 > - 产品经理 2026-12-14："安装linux跟windows的先做"；"按推荐来，写 M4a 和 M4b 的计划"（六项决定，见第 2 节）；"测试机授权按推荐来"（第 8 节）。
 > - 里程碑 `docs/plan/12-milestones.md` M4；ADR-02（`docs/architecture/03-architecture.md`）；TUN 设计（`04-mihomo-integration.md` 4.1、5）；`docs/contracts/09-api-contract.md` 第 5 节；`docs/security/11-security.md` 第 4、7、8 条。
@@ -215,6 +216,10 @@
 | M4b-DNSfix（M4b5）解析器进隧道时经 systemd-resolved 把 `ainm0` 设为全部查询的去处；单元与特权测试 | Codex | `apps/helper`、`packages/mihomo` | — |
 | M4b-RTfix（M4b8）9041 规则改查 helper 自建的表 2041（经 `ainm0` 的默认路由）；清理删除表 2041；特权测试补残留检查并输出子进程错误 | Codex | `apps/helper` | — |
 | M4b-RP3（M4b8）报告补记 M4b7 与 M4b8 | Claude | `docs/m4b` | RTfix |
+| M4b-FKweb（M4b9）管理后台浏览器测试的无障碍扫描等列表与动画静止后再扫 | Claude | `tests/e2e/web` | — |
+| M4b-FKcc（M4b9）客户端核心：Windows 上连接取消测试的偶发失败；经 403 得知停用时补上原因 | Codex | `packages/clientcore` | — |
+| M4b-FKdg（M4b9）诊断：macOS arm64 上 `TestKernelDirect/management` 的 502 | Codex | `packages/diagnostics` | — |
+| M4b-RP4（M4b9）报告补记 M4b9 | Claude | `docs/m4b` | FKweb、FKcc、FKdg |
 | M4b-RP 报告与人工清单 | Claude | `docs/m4b` | E2E |
 
 - `tests/e2e/client/stack.py` 已冻结，不改动。
@@ -248,6 +253,11 @@
   - 单元测试用替身（不碰真实 netlink）覆盖规则所查的表与清理；
   - 特权测试：内网解析器一项（登记用户发往 10.77.0.1:53 的查询进隧道、由内核回答）通过；停止、强杀、`RestoreNetwork`、卸载之后 IPv4 与 IPv6 的表 2041 都为空；脚本里的子进程失败时输出其标准输出与错误输出；
   - HP 原有本地检查全部通过。
+- **偶发失败（M4b9）：** 找到并消除原因，不靠放宽断言、删检查、加重试掩盖；修后用重复运行证明（本地能复现的平台）：
+  - FKweb：`scan()` 在列表不忙（无 `aria-busy`、无进度条）且页面动画结束后再扫描；扫描范围与规则不变；
+  - FKcc：`TestConnectCancellationAndHealthMonitor` 在 Windows 上失败的原因查明并修复（产品或测试，按实际原因）；经 403 得知停用、而事件流随后送来 `account.disabled` 时，阻止页显示原因（`port.AccountBlock.Reason` 的说明不变：事件始终没到时仍为 nil）；有单元测试复现竞态；
+  - FKdg：`TestKernelDirect/management` 返回 502 的原因查明并修复；
+  - 特权测试与 CI 六个平台由 feature 级 CI 门禁证明。
 - **UIfix（M4b4）：** 设置页（及其他可滚动页面）顶栏有不透明背景，滚动时内容不从顶栏后透出；界面测试或截图在 960×690 下证明。
 - **HP，本地（非特权）：**
   - schema 的正反例：未知字段、缺参数、超长、`selected` 不在列表里；

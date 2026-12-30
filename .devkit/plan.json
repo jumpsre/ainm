@@ -1,6 +1,6 @@
 {
-  "feature": "M4b8",
-  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。 M4b7（D-030，产品经理\"批准 M4b7\"）：首次 GitHub CI（run 52518189538）helper 特权测试失败于测试脚本：命名空间里以 systemd-resolve 身份启动的 systemd-resolved 因无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 /run/ainm 的时序问题。M4b-PVfix（Codex）修 apps/helper/testdata/privileged.py，验证内容不减；M4b6 的任务结果保留，M4b6 废弃。 M4b8（D-031，产品经理\"好，继续\"答复 M4b8 提议）：第二次 GitHub CI（run 52539151711）helper 特权测试在 amd64 与 arm64 上失败于内网解析器一项——9041 规则查内核的表 2042，该表不含被排除的内网网段，登记用户发往内网解析器的 53 端口查询落回主表从物理网卡发出（产品缺陷）。M4b-RTfix（Codex）：helper 自建表 2041，只含经 ainm0 的默认路由（IPv4 与 IPv6），9041 规则改查 2041，清理一并删除表 2041，特权测试补残留检查并在子进程失败时输出其错误；契约 README 随之修订（消息格式与版本不变）。M4b-RP3（Claude）在报告中补记 M4b7 与 M4b8。M4b7 的任务结果保留，M4b7 废弃。",
+  "feature": "M4b9",
+  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。 M4b7（D-030，产品经理\"批准 M4b7\"）：首次 GitHub CI（run 52518189538）helper 特权测试失败于测试脚本：命名空间里以 systemd-resolve 身份启动的 systemd-resolved 因无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 /run/ainm 的时序问题。M4b-PVfix（Codex）修 apps/helper/testdata/privileged.py，验证内容不减；M4b6 的任务结果保留，M4b6 废弃。 M4b8（D-031，产品经理\"好，继续\"答复 M4b8 提议）：第二次 GitHub CI（run 52539151711）helper 特权测试在 amd64 与 arm64 上失败于内网解析器一项——9041 规则查内核的表 2042，该表不含被排除的内网网段，登记用户发往内网解析器的 53 端口查询落回主表从物理网卡发出（产品缺陷）。M4b-RTfix（Codex）：helper 自建表 2041，只含经 ainm0 的默认路由（IPv4 与 IPv6），9041 规则改查 2041，清理一并删除表 2041，特权测试补残留检查并在子进程失败时输出其错误；契约 README 随之修订（消息格式与版本不变）。M4b-RP3（Claude）在报告中补记 M4b7 与 M4b8。M4b7 的任务结果保留，M4b7 废弃。 M4b9（D-032，产品经理\"批准 M4b9\"）：M4b8 的 CI run 52584025478 四次尝试中 helper 特权测试全部通过，但六个平台从未同时通过；修与 M4b8 无关的偶发失败——管理后台浏览器测试颜色对比度（列表刷新时调暗）、Windows 上 TestConnectCancellationAndHealthMonitor、macOS arm64 上 TestKernelDirect/management 的 502、TestApp 第 6 步经 403 得知停用时没有原因。找到并消除原因，不放宽断言、不删检查、不靠重试掩盖。M4b-RP4 报告补记。M4b8 的任务结果保留，M4b8 废弃。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -121,65 +121,122 @@
   ],
   "tasks": [
     {
-      "id": "M4b-RTfix",
-      "owner": "codex",
+      "id": "M4b-FKweb",
+      "owner": "claude",
       "depends": [],
       "paths": [
-        "apps/helper"
+        "tests/e2e/web"
       ],
       "context": [
         ".ai/PROJECT.md",
         "docs/plan/M4b-plan.md",
         "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/README.md",
-        "packages/contracts/helper/helper-ipc.schema.json",
-        "docs/security/11-security.md"
+        "docs/design/10-ui-ux.md",
+        "docs/plan/M3n-plan.md"
       ],
-      "objective": "修内网解析器的 DNS 泄露（D-031）。现状：apps/helper/network_linux.go 的 DNS() 加 9041 规则 `uidrange U-U ipproto udp|tcp dport 53 table 2042`，而表 2042 是 Mihomo 内核的表，由于 route-exclude-address 不含 10/8、172.16/12、192.168/16 等内网网段，发往内网解析器（如 10.77.0.1、家里路由器）的查询在 2042 中无路由，落回主表从物理网卡发出。CI run 52539151711 的特权测试 privileged.py:462（registered user 的 'tunnel' 查询）因此在 amd64 与 arm64 上失败。修法：helper 自建表 2041，内核起来且 ainm0 启用后加 `default dev ainm0 table 2041`（IPv4 与 IPv6）；9041 规则改为 table 2041；清理（启动时、内核意外退出后、StopCore、连接断开、RestoreNetwork、restore、uninstall）删除表 2041 的全部路由（表不存在不算错误，与现有 2042 的 hasTable/flush 方式一致）；DNS 刷新不得删表 2041 的路由。单元测试用替身覆盖规则所查的表与清理。特权测试 apps/helper/testdata/privileged.py：补停止、强杀、RestoreNetwork、卸载后 IPv4 与 IPv6 表 2041 为空的检查；run() 在子进程失败时输出其 stdout 与 stderr（便于 CI 诊断）。按 packages/contracts/helper/README.md（已修订）实现；不改契约与 packages/mihomo；不带 helper 标签的测试不得触碰真实 netlink/systemctl/resolvectl/D-Bus；特权测试不在本地运行。",
+      "objective": "tests/e2e/web/console.spec.mjs 的 scan(page, where) 在 CI 中偶发报 color-contrast（run 52584025478 第 2 次：light 'allocation wizard' 表头 th；第 3 次：phone 'IP history' 的 .bg-(--tint-success) 与 --color-fg-muted 文字；同一位置其他尝试通过）。原因：apps/admin-web 的 ListState 在列表忙时（aria-busy）过 BUSY_AFTER_MS 后显示进度条并把行调暗为 opacity-70，至少保持 BUSY_AT_LEAST_MS；Runner 变慢时扫描落在这一状态。修法：scan() 在 axe analyze 之前等待页面静止——没有 [aria-busy=true]、没有 [data-testid=list-progress]、document.getAnimations() 中非无限循环的动画都已结束（限时等待，超时则失败并说明在等什么）；不改扫描标签、不过滤违规、不改产品代码。所有 scan 调用点受益；若有调用点依赖忙状态下扫描，说明并处理。",
       "acceptance": [
-        "9041 规则（udp/tcp 53，IPv4 与 IPv6）查表 2041；ainm0 启用后表 2041 有经 ainm0 的默认路由（IPv4 与 IPv6）",
-        "所有清理路径删除表 2041 的路由，表不存在不算错误；有单元测试",
-        "特权测试补表 2041 残留检查，run() 失败时输出子进程 stdout/stderr；验证内容不减",
-        "go vet（含 -tags helper）通过，HP 原有本地测试全部通过；特权测试由 feature 级 CI 门禁证明，不作为本任务的未验证项"
+        "scan() 在列表不忙、无进度条、有限动画结束后才扫描；超时失败并说明原因",
+        "扫描标签与严重级别过滤不变，不排除任何规则或元素",
+        "不改 apps/admin-web"
+      ],
+      "checks": [
+        [
+          "node",
+          "--check",
+          "tests/e2e/web/console.spec.mjs"
+        ],
+        [
+          "grep",
+          "-q",
+          "aria-busy",
+          "tests/e2e/web/console.spec.mjs"
+        ]
+      ]
+    },
+    {
+      "id": "M4b-FKcc",
+      "owner": "codex",
+      "depends": [],
+      "paths": [
+        "packages/clientcore"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M4b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "apps/desktop/port/snapshot.go",
+        "apps/desktop/port/errors.go",
+        "packages/contracts/openapi/client-v1.yaml",
+        "docs/contracts/09-api-contract.md"
+      ],
+      "objective": "两处偶发失败，查明真实原因后修复，不放宽断言、不加重试掩盖：(1) Windows amd64 CI（run 52584025478 第 2 次尝试）packages/clientcore TestConnectCancellationAndHealthMonitor 在 offline_test.go:233 失败：'ended before verifying egress: CONNECT_FAILED'（Connect 在到达出口验证前就失败；同一测试在 Linux/macOS/Windows arm64 及其他尝试通过；同包 TestConnectionFailures、TestOfflineUnreadableProbeAndExpiry 通过）。分析 Connect 在 verify_egress 之前的步骤在 Windows 上可能失败的原因（如本地端口、内核启动/就绪、上一轮循环的残留、计时器替身），按原因修产品或测试；让失败信息带出具体步骤与原因便于诊断。(2) 客户端经 403 ACCOUNT_DISABLED 得知停用时 AccountBlock.Reason 为 nil，tests/e2e/client/app/app_test.go 第 6 步（等阻止页显示管理员原因）约 1/40 失败。现有 blockFromResponse 只在 syncState.Channel 为 events 时保留事件流 2 秒等关闭事件，且事件到达后是否把原因补进已有的阻止状态需核实。修法：经 403 得知停用后，若随后（同一流或保留窗口内）收到 account.disabled，则把原因补进阻止状态并通知界面；分析为何窗口内未收到（通道不是 events、窗口太短、已结束会话丢弃事件等）并修复。port.AccountBlock 的说明不变（事件始终未到时仍为 nil），不改 API 契约。两处都要有能复现竞态/时序的单元测试。",
+      "acceptance": [
+        "Windows 上 TestConnectCancellationAndHealthMonitor 失败的原因在报告中有代码依据，并已修复",
+        "经 403 得知停用、随后收到 account.disabled 时阻止状态带上原因，有单元测试复现竞态",
+        "不放宽断言、不删检查；port 与 API 契约不变",
+        "go vet 通过，clientcore 全部测试通过（含 -count 重复运行证明稳定）"
       ],
       "checks": [
         [
           "go",
           "-C",
-          "apps/helper",
+          "packages/clientcore",
           "vet",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "vet",
-          "-tags",
-          "helper",
-          "./..."
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "test",
-          "-count=1",
           "./..."
         ],
         [
           "python3",
-          "-m",
-          "py_compile",
-          "apps/helper/testdata/privileged.py"
+          "tests/e2e/client/stack.py",
+          "packages/clientcore",
+          "--stack",
+          "--users",
+          "8"
         ]
       ]
     },
     {
-      "id": "M4b-RP3",
+      "id": "M4b-FKdg",
+      "owner": "codex",
+      "depends": [],
+      "paths": [
+        "packages/diagnostics"
+      ],
+      "context": [
+        ".ai/PROJECT.md",
+        "docs/plan/M4b-plan.md",
+        "docs/plan/REVIEW-STANDARD.md",
+        "packages/contracts/helper/README.md"
+      ],
+      "objective": "macOS arm64 CI（run 52584025478 第 1 次尝试，该平台第一次运行 M4b 代码）packages/diagnostics TestKernelDirect/management 失败：kernel_test.go:211 'service not reached: HTTP 502'（经内核 mixed 端口的 HTTP 代理访问 127.0.0.1 上的 httptest 服务，APIHosts=[127.0.0.1]，规则 IP-CIDR 127.0.0.1/32 DIRECT；同组 LAN、policy、direct 子测试与 macos-amd64 均通过；management 是内核启动后的第一个子测试）。查明 Mihomo 返回 502 的原因（例如内核刚启动时 DIRECT 拨号或接口探测未就绪、macOS 上 auto-detect/interface 绑定对回环的影响、子测试之间的内核/端口复用），按原因修产品或测试；若属于产品（诊断在内核刚启动时误报），修产品并补测试。失败信息应带出内核日志中相关行便于诊断。不放宽断言、不加重试掩盖。",
+      "acceptance": [
+        "502 的原因在报告中有代码或日志依据，并已修复",
+        "不放宽断言、不删检查",
+        "go vet 通过，diagnostics 全部测试通过（TestKernelDirect 重复运行稳定）"
+      ],
+      "checks": [
+        [
+          "go",
+          "-C",
+          "packages/diagnostics",
+          "vet",
+          "./..."
+        ],
+        [
+          "python3",
+          "tests/e2e/client/stack.py",
+          "packages/diagnostics",
+          "--stack"
+        ]
+      ]
+    },
+    {
+      "id": "M4b-RP4",
       "owner": "claude",
       "depends": [
-        "M4b-RTfix"
+        "M4b-FKweb",
+        "M4b-FKcc",
+        "M4b-FKdg"
       ],
       "paths": [
         "docs/m4b"
@@ -189,28 +246,22 @@
         "docs/plan/M4b-plan.md",
         "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "在 docs/m4b/report.md 补记 M4b7（D-030：首次 CI 特权测试失败于测试脚本，PVfix）与 M4b8（D-031：第二次 CI 发现内网解析器查询经表 2042 落回主表的产品缺陷，RTfix 自建表 2041）：任务表、计划提交、偏差与修订、CI 特权测试一节；说明 RTfix 只由 CI 特权测试验证，测试机 E2E 走 systemd-resolved 路径未覆盖此项。",
+      "objective": "在 docs/m4b/report.md 补记 M4b9（D-032）：CI run 52584025478 四次尝试的结果（helper 特权测试全部通过；macOS Runner 排不上；各偶发失败及其位置），FKweb、FKcc、FKdg 查明的原因与修复；任务表、计划提交、偏差与修订、残余风险（只由 CI 证明的平台项）。不写未发生的 CI 结果。",
       "acceptance": [
-        "报告记录 M4b7 与 M4b8 的原因、证据与处理",
+        "报告记录 M4b9 的原因、证据与处理",
         "不写未发生的 CI 结果"
       ],
       "checks": [
         [
           "grep",
           "-q",
-          "D-030",
+          "D-032",
           "docs/m4b/report.md"
         ],
         [
           "grep",
           "-q",
-          "D-031",
-          "docs/m4b/report.md"
-        ],
-        [
-          "grep",
-          "-q",
-          "2041",
+          "52584025478",
           "docs/m4b/report.md"
         ]
       ]
