@@ -176,3 +176,7 @@ M4b7 本地最终验证通过，第二次 GitHub CI（run 52539151711）中 syst
 ## D-032 修 CI 的偶发失败（2026-12-30）
 
 M4b8 本地最终验证通过（7bb8b02）。CI run 52584025478 四次尝试中 helper 特权测试在 amd64 与 arm64 上全部通过（D-031 的修复已证明），但没有一次六个平台同时通过：macOS Runner 多次排不上（作业等待 15 分钟后取消，未执行任何步骤）；另有与 M4b8 无关、每处只出现过一两次的失败——管理后台浏览器测试颜色对比度（第 2、3 次尝试，位置不同；`ListState` 刷新时把行调暗到 70% 不透明度）、Windows amd64 `TestConnectCancellationAndHealthMonitor`（CONNECT_FAILED 早于出口验证）、macOS arm64 `TestKernelDirect/management`（HTTP 502，该平台第一次运行 M4b 代码）；加上本地见过的 TestApp 第 6 步（经 403 得知停用时没有原因）。产品经理答复"批准 M4b9"：M4b-FKweb（Claude）、M4b-FKcc（Codex）、M4b-FKdg（Codex）找到并消除原因，不放宽断言、不删检查、不靠重试掩盖；M4b-RP4 报告补记（feature `M4b9`；M4b8 的任务结果保留）。
+
+## D-033 内核初始化完成后才算就绪（2026-12-30）
+
+M4b9 中 M4b-FKweb（19a3bc8）与 M4b-FKcc（ee3a86a）已合入。M4b-FKdg 四次尝试都未过审核：它查明 macOS arm64 上 `TestKernelDirect/management` 的 HTTP 502 来自产品竞态——Mihomo v1.19.34 先启动控制接口，ApplyConfig 在加载 provider、GC 之后才调用 OnRunning，此前隧道只接受内部连接，外来连接在匹配规则前即被关闭、HTTP 代理返回 502；`packages/mihomo` 的 `ready()` 只检查版本、模式、端口与节点选择，这些在该窗口内已全部成立（Linux 上用人为挂起的 provider 对照复现；原始 macOS 运行没有内核日志，不能百分之百确认）。客户端连接的第一步经内核建立连接，同样可能落入该窗口。修复须改 `packages/mihomo`，超出 FKdg 的写入范围。产品经理答复"批准 M4b10"：M4b-KRfix（Codex，`packages/mihomo`、`packages/diagnostics`）让启动与重载在内核完成初始化、接受外来连接后才返回成功，接出内核启动输出，保留对照测试；M4b-RP4 转入 M4b10（feature `M4b10`；M4b9 已合入的任务结果保留，FKdg 的候选不合入）。
