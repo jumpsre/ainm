@@ -180,3 +180,7 @@ M4b8 本地最终验证通过（7bb8b02）。CI run 52584025478 四次尝试中 
 ## D-033 内核初始化完成后才算就绪（2026-12-30）
 
 M4b9 中 M4b-FKweb（19a3bc8）与 M4b-FKcc（ee3a86a）已合入。M4b-FKdg 四次尝试都未过审核：它查明 macOS arm64 上 `TestKernelDirect/management` 的 HTTP 502 来自产品竞态——Mihomo v1.19.34 先启动控制接口，ApplyConfig 在加载 provider、GC 之后才调用 OnRunning，此前隧道只接受内部连接，外来连接在匹配规则前即被关闭、HTTP 代理返回 502；`packages/mihomo` 的 `ready()` 只检查版本、模式、端口与节点选择，这些在该窗口内已全部成立（Linux 上用人为挂起的 provider 对照复现；原始 macOS 运行没有内核日志，不能百分之百确认）。客户端连接的第一步经内核建立连接，同样可能落入该窗口。修复须改 `packages/mihomo`，超出 FKdg 的写入范围。产品经理答复"批准 M4b10"：M4b-KRfix（Codex，`packages/mihomo`、`packages/diagnostics`）让启动与重载在内核完成初始化、接受外来连接后才返回成功，接出内核启动输出，保留对照测试；M4b-RP4 转入 M4b10（feature `M4b10`；M4b9 已合入的任务结果保留，FKdg 的候选不合入）。
+
+## D-034 M4b 合入 main 并发布客户端 0.2.0（2026-12-30）
+
+M4b 交付（feature `M4b10`，d919cb5，CI 52667373240 六个平台通过）。产品经理："m4b请合并到main分支以及部署，然后推进M4c"。main 已快进到 d919cb5。服务端自 M3n 以来没有改动（`services/api`、`apps/admin-web`、`deploy`、`packages/design-tokens` 无差异），不重新部署。客户端安装包版本仍为 0.1.1，产品经理对发布方式答复"现在发 v0.2.0"：feature `V020` 把版本改为 0.2.0 并写发布说明，交付后快进 main、建草稿 Release，核对后由产品经理决定公开（`docs/plan/V020-plan.md`）。之后推进 M4c。

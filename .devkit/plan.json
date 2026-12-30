@@ -1,6 +1,6 @@
 {
-  "feature": "M4b10",
-  "requirements": "M4b3 按已确认的 docs/plan/M4b-plan.md（产品经理批准，D-024）：helper IPC 契约 packages/contracts/helper 1.0.1-m4b（StartCoreParams.probe_port，D-025）；Linux ainm-helper 系统服务（apps/helper：IPC 只服务登记 UID、固定操作 Status/StartCore/StopCore/RestoreNetwork/ApplyPolicy(not_available)/Select/Delay/Traffic/Connections/CloseConnections/Logs、内核随 StartCore 连接、install/uninstall/restore、systemd 加固）；生成器 TUN 形式（include-uid、redir-host+respect-rules+sniffer、IPv6、无监听、固定路由表 2042 与规则 9041/9042、公网地址检查）；客户端核心内核后端接口与 TUN 连接方式、退回与失败、诊断；port 扩展（SetConnectionMode/InstallHelper/UninstallHelper、ConnectionMode/ActiveMode/HelperState、Options.Helper、新问题码与错误码）；桌面壳构建变量；打包（仅 Linux 包带 helper）与 CI 特权测试（只在 GitHub 托管 Linux Runner）；界面（设置连接方式、服务安装/更新/移除、横幅）；测试机全链路 tests/e2e/client/tun.py；报告。不做严格保护、Windows/macOS helper；服务端不变。 M4b-MH 已在废弃的 feature M4b 中合入（0ac5fcf），不重做。 测试机改为 Ubuntu 47.96.142.70（客户端）与 Windows 118.31.65.98（临时节点）（D-026）；HP、CC、SH、PK、UI 已在 M4b2 合入，M4b3 只含 E2E 与 RP。 M4b4（D-027，产品经理\"批准 M4b4，按 B\"）：M4b-HPfix（Codex）修 helper 停止内核与规则清理并补特权测试；M4b-UIfix（Claude）顶栏不透明；E2E 探测服务改用 https://ipinfo.io/；M4b3 废弃，E2E 与 RP 转入 M4b4。 M4b5（D-028，产品经理\"批准 M4b5\"）：M4b-DNSfix（Codex）解析器进隧道时经 systemd-resolved 把 ainm0 设为全部查询去处；HPfix、UIfix 已在 M4b4 合入；M4b4 废弃，E2E 与 RP 转入 M4b5。 M4b6（D-029，产品经理\"批准\"）：最终验证中 tests/backend 全部通过但用时 634 秒，超过 go test 默认 10 分钟时限（开发机虚拟机整体变慢约 1.5 倍，M3n 时 420 秒）；该检查加 -timeout 30m，测试内容不变；M4b5 的任务结果保留，M4b5 废弃。 M4b7（D-030，产品经理\"批准 M4b7\"）：首次 GitHub CI（run 52518189538）helper 特权测试失败于测试脚本：命名空间里以 systemd-resolve 身份启动的 systemd-resolved 因无法再丢弃权限而退出；arm64 上 systemd 安装后立即检查 /run/ainm 的时序问题。M4b-PVfix（Codex）修 apps/helper/testdata/privileged.py，验证内容不减；M4b6 的任务结果保留，M4b6 废弃。 M4b8（D-031，产品经理\"好，继续\"答复 M4b8 提议）：第二次 GitHub CI（run 52539151711）helper 特权测试在 amd64 与 arm64 上失败于内网解析器一项——9041 规则查内核的表 2042，该表不含被排除的内网网段，登记用户发往内网解析器的 53 端口查询落回主表从物理网卡发出（产品缺陷）。M4b-RTfix（Codex）：helper 自建表 2041，只含经 ainm0 的默认路由（IPv4 与 IPv6），9041 规则改查 2041，清理一并删除表 2041，特权测试补残留检查并在子进程失败时输出其错误；契约 README 随之修订（消息格式与版本不变）。M4b-RP3（Claude）在报告中补记 M4b7 与 M4b8。M4b7 的任务结果保留，M4b7 废弃。 M4b9（D-032，产品经理\"批准 M4b9\"）：M4b8 的 CI run 52584025478 四次尝试中 helper 特权测试全部通过，但六个平台从未同时通过；修与 M4b8 无关的偶发失败——管理后台浏览器测试颜色对比度（列表刷新时调暗）、Windows 上 TestConnectCancellationAndHealthMonitor、macOS arm64 上 TestKernelDirect/management 的 502、TestApp 第 6 步经 403 得知停用时没有原因。找到并消除原因，不放宽断言、不删检查、不靠重试掩盖。M4b-RP4 报告补记。M4b8 的任务结果保留，M4b8 废弃。 M4b10（D-033，产品经理\"批准 M4b10\"）：FKdg 查明 502 来自产品竞态——Mihomo 控制接口在 ApplyConfig 调用 OnRunning 之前即可回答，Manager.ready 的检查此时已全部成立，首个外来连接被关闭并返回 502；修复需改 packages/mihomo。M4b-KRfix（Codex）让启动与重载在内核完成初始化后才返回成功并接出内核启动输出；M4b-RP4 转入 M4b10。M4b9 已合入的 FKweb、FKcc 保留，FKdg 候选不合入，M4b9 废弃。",
+  "feature": "V020",
+  "requirements": "V020（D-034，产品经理\"m4b请合并到main分支以及部署\"，发布方式\"现在发 v0.2.0\"）：按 docs/plan/V020-plan.md 把客户端版本改为 0.2.0（apps/desktop/internal/shell 的 Version 与 apps/desktop/mygo.json），新增 docs/releases/v0.2.0.md 发布说明（内容以 docs/m4b/report.md 为准）。服务端不变不部署。交付后快进 main、建 v0.2.0 草稿 Release，由产品经理决定公开。",
   "locked_context": [
     ".ai/DECISIONS.md",
     ".ai/PROJECT.md",
@@ -117,105 +117,56 @@
     "docs/plan/M3n-plan.md",
     "docs/plan/M4b-plan.md",
     "packages/contracts/helper/helper-ipc.schema.json",
-    "packages/contracts/helper/README.md"
+    "packages/contracts/helper/README.md",
+    "docs/plan/V020-plan.md"
   ],
   "tasks": [
     {
-      "id": "M4b-KRfix",
-      "owner": "codex",
+      "id": "V020-VER",
+      "owner": "claude",
       "depends": [],
       "paths": [
-        "packages/mihomo",
-        "packages/diagnostics"
+        "apps/desktop/internal/shell",
+        "apps/desktop/mygo.json",
+        "docs/releases"
       ],
       "context": [
         ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
-        "docs/plan/REVIEW-STANDARD.md",
-        "packages/contracts/helper/README.md",
-        "docs/architecture/04-mihomo-integration.md"
-      ],
-      "objective": "修内核启动就绪竞态（D-033）。现象：macOS arm64 CI（run 52584025478 第 1 次尝试）packages/diagnostics TestKernelDirect/management 在 kernel_test.go:211 'service not reached: HTTP 502'。已查明（M4b9 的 FKdg 候选，提交 219f28a，可用 `git show 219f28a:packages/diagnostics/kernel-startup.md` 与 `git show 219f28a -- packages/diagnostics` 查看其分析、对照测试 TestKernelDuringProviderInit 与 logKernelOnFailure）：Mihomo v1.19.34 先启动控制器，ApplyConfig 在更新代理/规则/监听器后加载 provider、GC，最后才 OnRunning；此前 tunnel 处于 Inner 状态，外来连接在匹配规则前被关闭，HTTP 代理返回 502。packages/mihomo/manager.go 的 ready() 只检查 /version、/configs 的模式与端口、DNS TCP、节点选择，在该窗口内全部成立，所以 Manager.launch 过早返回；客户端连接的 establish 步骤同样可能落入该窗口。要求：(1) Manager 的启动（系统代理形式与 TUN 形式）与重载在内核完成初始化、隧道接受外来连接之后才返回成功，判断依据要有锁定版本 Mihomo 源码或实测依据（可选思路：接出子进程输出并等待初始化完成的日志、经控制器同步应用配置后再判定、或其他可靠信号；不得用固定延时或对失败请求重试来掩盖），超时则启动失败并带出原因；(2) 接出内核子进程的标准输出与标准错误（有界保留、脱敏遵守现有日志规则），启动失败及 diagnostics 测试失败时可带出相关行；(3) 把 FKdg 的对照测试（人为挂起 provider 延长初始化）纳入并改为断言修复后：Manager 返回前不会就绪、返回后首个经 mixed 的请求不是 502；(4) TUN 形式（helper 使用）同样适用，不破坏 apps/helper 的现有测试；(5) 不改契约与 packages/mihomo 的生成器语义，现有测试全部通过。",
-      "acceptance": [
-        "启动与重载在内核完成初始化后才返回成功，依据在报告中写明，不用固定延时或重试掩盖",
-        "对照测试证明修复后不再出现初始化窗口内的 502",
-        "内核启动输出被接出，失败时可带出相关行",
-        "系统代理与 TUN 两种形式都覆盖；mihomo、diagnostics 现有测试全部通过"
-      ],
-      "checks": [
-        [
-          "go",
-          "-C",
-          "packages/mihomo",
-          "vet",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/mihomo",
-          "--stack"
-        ],
-        [
-          "go",
-          "-C",
-          "packages/diagnostics",
-          "vet",
-          "./..."
-        ],
-        [
-          "python3",
-          "tests/e2e/client/stack.py",
-          "packages/diagnostics",
-          "--stack"
-        ],
-        [
-          "go",
-          "-C",
-          "apps/helper",
-          "test",
-          "-count=1",
-          "./..."
-        ]
-      ]
-    },
-    {
-      "id": "M4b-RP4",
-      "owner": "claude",
-      "depends": [
-        "M4b-KRfix"
-      ],
-      "paths": [
-        "docs/m4b"
-      ],
-      "context": [
-        ".ai/PROJECT.md",
-        "docs/plan/M4b-plan.md",
+        "docs/plan/V020-plan.md",
+        "docs/m4b/report.md",
         "docs/plan/REVIEW-STANDARD.md"
       ],
-      "objective": "在 docs/m4b/report.md 补记 M4b9（D-032）：CI run 52584025478 四次尝试的结果（helper 特权测试全部通过；macOS Runner 排不上；各偶发失败及其位置），FKweb、FKcc 查明的原因与修复，FKdg 未过审核的原因（修复超出范围）及 M4b10（D-033）KRfix 的原因与修复；任务表、计划提交、偏差与修订、残余风险（只由 CI 证明的平台项）。不写未发生的 CI 结果。",
+      "objective": "按 docs/plan/V020-plan.md 第 1 节：apps/desktop/internal/shell/options.go 的 Version 与 apps/desktop/mygo.json 的 version 改为 0.2.0（测试里作为任意示例值的 0.1.1 可保留）；新增 docs/releases/v0.2.0.md 发布说明（中文，格式参照 GitHub 上 v0.1.1 的说明：本版变化、构建与核对（CI 运行号与提交留占位，由发布时填写）、各平台文件表（文件名带 0.2.0）、Linux 压缩包安装方法、使用前请注意（未签名、Linux TUN 需要安装服务并授权、多用户电脑域名查询不经过代理、Windows/macOS 仍只有系统代理模式、严格保护尚未提供）），内容以 docs/m4b/report.md 为准，不写未发生的事。",
       "acceptance": [
-        "报告记录 M4b9 的原因、证据与处理",
-        "不写未发生的 CI 结果"
+        "Version 与 mygo.json 均为 0.2.0，桌面程序测试通过",
+        "发布说明存在且与 M4b 报告一致，不写未发生的 CI 结果"
       ],
       "checks": [
         [
           "grep",
           "-q",
-          "D-032",
-          "docs/m4b/report.md"
+          "\"version\": \"0.2.0\"",
+          "apps/desktop/mygo.json"
         ],
         [
           "grep",
           "-q",
-          "52584025478",
-          "docs/m4b/report.md"
+          "Version = \"0.2.0\"",
+          "apps/desktop/internal/shell/options.go"
         ],
         [
-          "grep",
-          "-q",
-          "D-033",
-          "docs/m4b/report.md"
+          "test",
+          "-f",
+          "docs/releases/v0.2.0.md"
+        ],
+        [
+          "go",
+          "-C",
+          "apps/desktop",
+          "test",
+          "-short",
+          "-count=1",
+          "./internal/shell/..."
         ]
       ]
     }
