@@ -23,8 +23,27 @@ async function shoot(page, layout, name) {
   await page.screenshot({ path: join(dir, `${layout}-${name}.png`) });
 }
 
-/** Fails on accessibility problems that axe rates serious or critical. */
+/**
+ * What the page is still doing, in the browser: lists that are loading, their progress bar (which stays a
+ * moment after the load and dims the rows, docs/plan/M3n-plan.md 2.2), and animations and transitions that
+ * will end but have not. Ones that repeat for ever, like the placeholder rows' pulse, never end and don't count.
+ */
+function unsettled() {
+  const name = (el) => (el ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${typeof el.className === "string" && el.className ? `.${el.className.trim().split(/\s+/).join(".")}` : ""}` : "?");
+  const waiting = [];
+  for (const el of document.querySelectorAll('[aria-busy="true"]')) waiting.push(`busy: ${name(el)}`);
+  for (const el of document.querySelectorAll('[data-testid="list-progress"]')) waiting.push(`progress bar in: ${name(el.parentElement)}`);
+  for (const animation of document.getAnimations()) {
+    if (animation.playState !== "running" && !animation.pending) continue;
+    if (animation.effect?.getComputedTiming().endTime === Infinity) continue;
+    waiting.push(`${animation.transitionProperty ? `transition of ${animation.transitionProperty}` : `animation ${animation.animationName ?? animation.id}`} on: ${name(animation.effect?.target)}`);
+  }
+  return waiting;
+}
+
+/** Fails on accessibility problems that axe rates serious or critical, in the page once it has come to rest. */
 async function scan(page, where) {
+  await expect.poll(() => page.evaluate(unsettled), { message: `${where}: the page did not come to rest for the accessibility scan; still waiting for`, timeout: 10_000 }).toEqual([]);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   const grave = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(grave.map((v) => `${where}: ${v.id} (${v.impact}) — ${v.help}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
