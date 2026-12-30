@@ -14,7 +14,7 @@ import (
 )
 
 // Version is the client's version; mygo.json carries the same (tested).
-const Version = "0.1.1"
+const Version = "0.2.0"
 
 // AppName and Identifier are the program's name and identifier
 // (mygo.json). Identifier is also the credential store's service.
